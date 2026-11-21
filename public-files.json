@@ -1,0 +1,45 @@
+{
+  "version": 1,
+  "directory": "media-look",
+  "sourceFiles": [
+    ".gitattributes",
+    ".gitignore",
+    ".github",
+    "package-lock.json",
+    "mcp/package-lock.json",
+    "test",
+    "ui-guard.json",
+    "docs/installation.md",
+    "docs/installation.en.md",
+    "scripts/ocr-bench.mjs",
+    "scripts/ocr-bench-synthetic.mjs",
+    "scripts/ocr-cloud-bench.mjs",
+    "scripts/check-windows-pdf.mjs",
+    "scripts/vendor-pdfjs.mjs",
+    "scripts/ui-check.sh",
+    "scripts/public-release.mjs",
+    "scripts/privacy.mjs",
+    "public-files.json"
+  ],
+  "packageFiles": {
+    ".": [
+      "lib",
+      "locale",
+      "cordis.patch.yml",
+      "README.md",
+      "README.en.md",
+      "LICENSE",
+      "LICENSES/Apache-2.0.txt",
+      "NOTICE",
+      "scripts/install-ocr.mjs",
+      "scripts/ocr-install-lock.json",
+      "scripts/ocr-smoke.mjs"
+    ],
+    "mcp": [
+      "server.js",
+      "README.md",
+      "README.en.md",
+      "test"
+    ]
+  }
+}

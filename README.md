@@ -1,0 +1,224 @@
+# media look
+
+简体中文 | [English](README.en.md)
+
+media look 让模型直接查看本机文件和网页：给它一个图片、视频、音频、PDF、Office 文档、文件夹、压缩包、网页，或者屏幕截图，它把内容转成模型能直接读的图片和带位置的文字。结果里的位置可以原样复制，让模型继续放大或搜索。
+
+它有两个入口，读取逻辑相同：
+
+- DeepSeek Harness 插件 `@miint-sunny/dsh-media-look`（本仓库根目录）。装好后会话里多出 `look`、`look_zoom`、`look_find`、`look_fetch` 四个工具，插件页有配置页。
+- MCP 服务器 `media-look`，在源码仓库的 `mcp/` 目录，不在插件包里，给 Claude Code、Codex 等 MCP 客户端用。
+
+在 DeepSeek Harness 里请只用插件入口，不要再接 MCP，避免出现两份同名工具。
+
+## 安装、更新和卸载
+
+目前尚未发布到 npm。从 [GitHub Releases](https://github.com/Miint-Sunny/dsh-media-look/releases) 下载 `miint-sunny-dsh-media-look-0.1.0.tgz`，在 DSH「插件」页添加该文件的绝对路径，例如 `/absolute/path/miint-sunny-dsh-media-look-0.1.0.tgz`。示例路径是占位值，请换成实际路径。运行所需的依赖已经打在 tgz 里，安装时不联网。
+
+发布到 npm 后，在「插件」页添加完整包名 `@miint-sunny/dsh-media-look`。仅按 npm 包名安装的插件提供更新按钮；使用本地 `.tgz` 安装时，先卸载旧包，再添加新 `.tgz` 的绝对路径。卸载可在「插件」页完成。卸载不会自动删除数据目录 `~/.media-look/`；需要保留设置或缓存时请保留该目录。
+
+安装完成后，插件行 `media-look` 应显示「运行中」。详细步骤和命令行用法见源码仓库中的 `docs/installation.md`；MCP 入口的安装说明见源码仓库中的 `mcp/README.md`。
+
+## 需要什么
+
+- 仅支持 macOS，已验证 Apple 芯片。Windows 还不支持；Intel Mac 尚未验证。
+- DeepSeek Harness 桌面端：`>=0.2.2-rc.2 <0.3.0-0`（见 `package.json` 的 `engines.dsh`，范围外版本不加载）；已在 App 0.2.2-rc.5 上验证。插件使用 App 自带的运行时；MCP 入口需要 Node.js 22.19 以上。
+- 网页可以直接请求；需要浏览器渲染时使用本机 Chrome。
+- 音视频处理需要 ffmpeg 和 ffprobe，本机转写可选 speech，视频网站下载需要 yt-dlp。默认从 `/opt/homebrew/bin/` 查找，可在配置中填写可执行文件的绝对路径。
+- 云端功能可选，需要对应提供方的 API 密钥。见[云端和密钥](#云端和密钥)。
+- 旧版 Office 等格式需要 LibreOffice 套件（`doc.office.kit`）；iWork 文档需要对应的 Pages、Keynote 或 Numbers 应用。
+
+## 支持的内容
+
+| 类型 | 返回内容 | 位置写法 |
+| --- | --- | --- |
+| 图片：png、jpg、webp、gif、heic、avif、svg、tiff、bmp | 缩到合适大小、填充白色背景的图；长截图分段；动图只给第一帧 | `@x,y,w,h` |
+| 视频：本机文件，或允许网站的链接（先下载） | 关键帧宫格（每格标注时间）和对白节选 | `1:20`、`1:20-1:45`，可再加 `@x,y,w,h` |
+| 音频 | 带时间的转写 | 同上 |
+| 网页和文章 | 按标题分节的正文、目录和图片列表；需要时截图 | `sec2.1`、`img3`、`@x,y,w,h` |
+| 网络图片 | 下载后按图片处理 | `@x,y,w,h` |
+| 屏幕和窗口 | 主屏、指定显示器或某个窗口的截图 | `@x,y,w,h` |
+| 文件夹 | 目录清单：每项的类型和概览，子文件夹只列名称和项数 | `item3` |
+| ZIP 压缩包 | 条目清单；放大某一条目时解压到私有临时目录再查看 | `item3` |
+| 文字版和扫描版 PDF | 文字层、页数、大纲，按页查看正文或页面图 | `p3`、`p3-5`、`p3@0,0,1,0.3` |
+| Word（DOCX、DOC、ODT、RTF、Pages） | 按标题读正文和文内图片，可查看排版后的页面 | `sec2.1`、`img1`、`p2` |
+| 幻灯片（PPTX、PPT、ODP、Keynote） | 标题、正文、讲者备注和单页图 | `s5`、`s5@0,0,1,0.5` |
+| 表格（XLSX、XLS、ODS、CSV、TSV、Numbers） | 按表预览，查找返回单元格 | `Sheet1!B3`、`Sheet1!A1:F20` |
+| EPUB | 目录、章节和插图 | `sec2`、`img1` |
+| 字幕（SRT、VTT、ASS） | 字幕正文和时间段 | `1:20-1:45` |
+| 文本（TXT、Markdown、LOG、JSON） | 按标题或分段读正文，能识别 GBK 等旧编码 | `sec1`、`sec2.1` |
+
+`@x,y,w,h` 的四个数是 0 到 1 的相对坐标，以图片或页面左上角为原点。一节超过 3,000 个字（`doc.textChunkChars`）会切成续段 `secN#2`、`secN#3`。加密的 PDF 和 zip 会提示需要密码。`.tar`、`.7z`、`.rar` 暂不支持。
+
+视频下载只允许 `download.allowedHosts` 里的网站，默认是 B 站（bilibili.com、b23.tv）。下载的视频、屏幕截图和解压出的 ZIP 条目保留 24 小时，帧图、转写、网页正文和截图等缓存保留 14 天，缓存总量上限 2 GB。
+
+## 四个工具
+
+| 工具 | 做什么 |
+| --- | --- |
+| `look` | 查看目录、正文和预览。`about` 指定想找的内容，`dryRun` 只探测大小、时长和预计费用 |
+| `look_zoom` | 按位置查看页、幻灯片、表格范围、文中插图、网页小节或时间段 |
+| `look_find` | 按词搜索文档、网页、图片或音视频，返回页、区域、单元格、小节或时间；扫描页和图片会做文字识别 |
+| `look_fetch` | 把本机文档导出为 Markdown，网页导出正文和截图，下载视频或文件直链。直链必须给 `saveTo`；指定的保存位置不覆盖已有文件 |
+
+每个结果包含类型和基本信息、素材文字、图片、可以直接复制的下一步调用和耗时。长视频转写、下载这类耗时任务，MCP 入口等 40 秒后先返回「后台运行中」，用相同参数再调用即可取结果；DSH 入口等任务完成。
+
+## 屏幕和窗口
+
+`look(target="screen")` 截主屏，`screen:2` 截第二块显示器；`look(target="window")` 列出可见窗口，`window:3` 截第 3 个。用系统自带的 `screencapture`。截图返回给当前会话的模型，保存在缓存里 24 小时，不发送到其他服务。
+
+需要 macOS 的屏幕录制权限：在「系统设置 → 隐私与安全性 → 屏幕与系统录音」里为运行 media look 的应用开启（DSH 入口是 DeepSeek Harness；MCP 入口是启动 MCP 客户端的应用，如终端），开启后重新打开该应用。配置页的「允许查看屏幕和窗口」（`look.screen.enabled`）默认开启。
+
+## 文档和辅助识别
+
+PDF、图片等先由会话模型看页面图和已有文字。要搜索文字、读公式、表格或插图时，用 `assist` 参数请求辅助：
+
+- `assist="ocr"`：提取文字，本机 PaddleOCR 返回逐行文字和行框。`look_find` 查扫描页时会自动做。
+- `assist="layout"`：解析公式、表格和带位置的插图，优先用本机 LightOnOCR-3，本机未安装或处理失败时使用云端。
+- `assist="cloud"`：只用云端重新解析这一页，用于本机结果有误时。
+
+```text
+look(target="/资料/论文.pdf")
+look_zoom(target="/资料/论文.pdf", at="p3")
+look_zoom(target="/资料/论文.pdf", at="p3@0,0.4,1,0.35", assist="layout")
+look_find(target="/资料/论文.pdf", query="延期")
+```
+
+当前会话模型不支持图片输入时，查看单页会自动做版面解析。一次主动查词最多补识别 50 页（`ocr.maxPagesPerCall`），还有剩余时结果会给出续查调用。Pages、Keynote、Numbers 通过对应 App 导出，首次使用可能需要在「系统设置 → 隐私与安全性 → 自动化」里授权。
+
+## 本机模型安装
+
+PDF 文字层、网页、图片、文件夹这些不需要额外模型。下面两类本机模型要单独安装，都是可选的。
+
+### 本机语音转写（speech）
+
+| 内容 | 来源 | 体积 |
+| --- | --- | --- |
+| speech 0.0.29 | Homebrew | 约 82 MB |
+| MOSS INT5（中文、英文等，默认引擎） | 由 speech 在首次使用时下载到 `~/Library/Caches/qwen3-speech/models/` | 约 1.05 GB |
+| Parakeet v3 CoreML INT8（欧洲语言） | 同上，模型 `aufklarer/Parakeet-TDT-v3-CoreML-INT8-30s` | 约 641 MB |
+
+先运行 `brew install speech ffmpeg`，再在配置里确认 `asr.moss.command` 和 `asr.parakeet.command` 指向 `speech`。下载视频网站的链接还要 `brew install yt-dlp`。没有 speech 时，视频和音频仍可抽帧，转写只能用云端。
+
+### 本机 OCR 和版面解析
+
+需要 macOS arm64、Homebrew Python 3.13（`/opt/homebrew/bin/python3.13`）和 uv（`/opt/homebrew/bin/uv`），可以用 `brew install python@3.13 uv` 安装。安装脚本在插件目录里，用 App 自带的运行时跑，不需要另装 Node：
+
+```sh
+cd ~/.dsh/profiles/desktop/node_modules/@miint-sunny/dsh-media-look
+# 只核对清单和远端文件信息，不下载
+ELECTRON_RUN_AS_NODE=1 "/Applications/DeepSeek Harness.app/Contents/MacOS/DeepSeek Harness" scripts/install-ocr.mjs --preflight
+# 确认下面的清单后再下载
+ELECTRON_RUN_AS_NODE=1 "/Applications/DeepSeek Harness.app/Contents/MacOS/DeepSeek Harness" scripts/install-ocr.mjs --install
+```
+
+需要走代理时，在这两条命令前加 `NODE_USE_ENV_PROXY=1 HTTPS_PROXY=<你的代理地址>`。
+
+安装位置固定为 `~/.media-look/ocr/`，总下载量约 2.18 GB：
+
+| 内容 | 来源 | 体积 |
+| --- | --- | --- |
+| 行识别环境 `venv/`：PaddleOCR 3.7.0、ONNX Runtime 1.31.1 及依赖，共 67 个 wheel | PyPI | 约 141 MB |
+| 版面解析环境 `vlm-venv/`：mlx-vlm 0.7.11 及依赖，共 73 个 wheel | PyPI | 约 253 MB |
+| PP-OCRv6 small 检测与识别模型 | Hugging Face，`PaddlePaddle/PP-OCRv6_small_det_onnx`、`PP-OCRv6_small_rec_onnx` | 约 32 MB |
+| 韩文检测与识别模型 | Hugging Face，`PaddlePaddle/PP-OCRv5_mobile_det_onnx`、`korean_PP-OCRv5_mobile_rec_onnx` | 约 18 MB |
+| LightOnOCR-3-0.8B（版面解析） | Hugging Face，`lightonai/LightOnOCR-3-0.8B` | 约 1.74 GB |
+
+所有文件的版本和 SHA-256 校验值固定在 `scripts/ocr-install-lock.json`，校验不符或某组体积超出批准值 20% 就中止。安装记录写在 `~/.media-look/ocr/manifest.json`。运行时不联网。安装时会自动复验一次。处理耗时取决于设备和页面内容。
+
+解释器和模型路径可用 `ocr.local.python`、`ocr.local.modelsDir`、`ocr.layout.python`、`ocr.layout.modelsDir` 改；使用自定义 `MEDIA_LOOK_HOME` 时，要把它们指回已安装的位置。
+
+## 设置
+
+DSH 入口：插件页 → media look，分「本地和云端」「额度」「网页」三个选项卡。设置写在数据目录的 `config.json`，两个入口共用；保存前逐项校验，有一处不合格就都不写，旧文件留作 `config.json.prev`，配置文件损坏时可以在页面上恢复。DSH 入口在没有调用和后台任务时按新配置重新加载，MCP 入口下次启动时读取。
+
+数据目录默认 `~/.media-look`，环境变量 `MEDIA_LOOK_HOME` 可以换。里面有：`config.json`、`cache/`（缓存和费用账本）、`private/`（cookie 副本和 MCP 的密钥文件，不会被当作媒体读取）、`sources.jsonl`（下载过的视频来源清单）、`ocr/`（本机 OCR）。
+
+| 设置 | 默认 | 说明 |
+| --- | --- | --- |
+| 运行位置（`router.runLocation`、`ocr.runLocation`、`ocr.layout.runLocation`），分别管语音转写、文字识别、版面解析 | 自动 | 「只用本机」从不发起云端请求；「云端优先」在线就先用云端，离线、没有密钥或超出每日上限时改用本机 |
+| 仅本地处理（`offlineOnly`） | 关 | 开启后拒绝所有云端请求（转写、文字识别、网页存档），优先于运行位置设置 |
+| 允许查看屏幕和窗口（`look.screen.enabled`） | 开 | 关闭后 `screen`、`window` 写法报错 |
+| 云端费用上限（`cloud.maxCostPerDay`） | 10 元 / 天 | 估算值，实际费用以提供方账单为准 |
+| 每天上传分钟数（`cloud.maxMinutesPerDay`） | 30 分钟 | 云端转写上传的音视频时长 |
+| 时区（`cloud.timeZone`） | Asia/Shanghai | 每日 0 点重置 |
+| 云端转写引擎（`router.cloudAsr`） | MiMo | 自动模式下电池供电且在线时优先用它 |
+| 本机慢任务阈值（`router.slowSeconds`） | 40 秒 | 电源供电时，预计超过这个时间可改用云端 |
+| 允许读取的目录（`allowedRoots`、`mcp.allowedRoots`） | DSH 工作区；MCP 为主目录 | 其他位置无法读取；插件自己写出的目录（截图、下载、解压）始终可读 |
+| 不读取的路径（`deniedPaths`） | `~/.ssh`、`~/.dsh/.credentials.yaml`、`~/Library/Cookies` 等 | 一律不读，包括指向这些位置的软链接 |
+| 文件夹最多列出项数（`look.folder.maxItems`） | 200 | 超过时写明还有多少项 |
+| 最大页数 / 页面图 DPI / 表格预览行数（`doc.maxPages`、`doc.renderDpi`、`doc.sheetPreviewRows`） | 1000 / 144 / 30 | |
+| 返回的图片数（`look.budget.lookImages`、`look.budget.zoomImages`） | 4 / 6 | `look` 和 `look_zoom` 每次返回的图片数上限 |
+| 素材文字上限（`look.budget.textChars`） | 6000 字 | 每次结果 |
+| 网页请求超时 / 页面大小上限（`web.timeoutSeconds`、`web.maxPageMB`） | 15 秒 / 10 MB | |
+| 网页正文缓存 / 读取级别记忆（`web.cacheMinutes`、`web.siteMemoryDays`） | 60 分钟 / 7 天 | |
+| Cookie 副本（`web.cookies`、`download.cookiesFile`） | 空 | 需要登录的网站，登记 Netscape 格式的 cookie 副本文件；不读浏览器的 cookie 库 |
+| 允许 Clash Fake IP（`web.allowFakeIpRange`） | 开 | 允许域名解析到 198.18.0.0/15，继续拒绝私网、回环、其他保留地址和 Fake IP 字面量 |
+| 网页存档（`web.archive.enabled`） | 关 | 开启后，网页读取失败时只向 Internet Archive 查询已有快照，每天最多 20 次，不提交新存档 |
+
+其余字段（引擎地址、超时、并发等）见 `lib/config.js`；配置写错字段或类型时，启动就报错并写明字段。
+
+## 云端和密钥
+
+云端是可选的，用于语音转写、文字识别和版面解析。使用云端会上传音频或页面图并计费，结果里写明去向和估算费用。
+
+| 用途 | 提供方 | 默认模型 |
+| --- | --- | --- |
+| 语音转写 | MiMo、OpenAI、Gemini、MOSS Pro | MiMo 为默认云端引擎 |
+| 文字识别、版面解析 | Gemini（默认）、OpenAI（`ocr.cloud.provider` 设为 `openai`） | `gemini-3.1-flash-lite`、`gpt-6.1-terra` |
+
+- **DSH 入口**的 MiMo（模型页叫 Xiaomi）、OpenAI、Gemini 转写和文字识别都直接跟随 DSH「设置 → 模型」，按每次请求实时使用该提供方配置的 API 密钥和接口地址（含 MiMo 的 Token Plan 路由或自定义地址），不读密钥文件，也不再使用已废弃的 `dsh.keys`。模型页没有那一家时，该提供方不可用，只用本机；用「登录」方式接入的提供方（如 `openai-codex`）暂不支持。MOSS Pro 不在模型页里，DSH 入口从 DSH 凭据库按 `asr['moss-pro'].apiKeyEnv`（默认 `MOSS_API_KEY`）读取，可直接在 media look 设置页保存或移除。
+- **MCP 入口**从数据目录的 `private/keys.env`（可用顶层 `keysFile` 改）读，每行 `KEY=VALUE`，`#` 开头是注释，建议权限 600；接口地址使用配置中的默认值或自定义 `baseURL`。常用名称：`MIMO_API_KEY`、`OPENAI_API_KEY`、`GEMINI_API_KEY`、`MOSS_API_KEY`。文件修改后下次调用就生效，值不会写进日志和结果。
+- Gemini 请使用已开通结算的付费层密钥：免费层上传的内容会被用于改进模型。
+- MiMo 支持按量计费密钥和 Token Plan 密钥：DSH 入口跟随模型页里选用的 Xiaomi 路由或自定义接口地址；MCP 入口在使用 Token Plan 密钥（以 `tp-` 开头）时要把 `asr.mimo.baseURL` 改成 `https://token-plan-cn.xiaomimimo.com/v1`。
+- 转写与文字识别共用 `cloud.maxCostPerDay`：转写按选中模型在 `asr.<引擎>.models` 中的每分钟报价扣减；文字识别按选中模型在 `ocr.cloud.<提供方>.prices` 中的每页估算单价（例如 `gemini-3.1-flash-lite` 0.02 元、`gpt-6.1-terra` 0.15 元，各模型依据见 `docs/cloud-engines.md`）扣减。在 DSH 入口若选中的文字识别模型已从模型页移除或不支持图片输入，将自动改用推荐模型并按推荐模型单价计费。
+
+## 路由规则
+
+选「自动」时，按电源和网络选引擎：
+
+- 电源供电且在线：语音转写用本机（中文、英文、日文、韩文用 MOSS，其他欧洲语言用 Parakeet）。
+- 电池供电且在线：用云端（默认 MiMo），本机作备用。
+- 电源供电且离线：只用本机。
+- 电池供电且离线：不转写，只返回画面。
+
+电池供电时，抽帧和静音检测会降低 ffmpeg 的优先级，更省电、更慢。MCP 入口的客户端仍会收到工具结果，页面图和文字会进入客户端的会话；「仅本地处理」只限制 media look 自己发起的云端请求。
+
+## 网页读取
+
+依次尝试：直接请求 → 登记过的 cookie 副本 → 本机无头 Chrome → Chrome 加 cookie 副本，每种方式都检查是否取得正文，结果写明失败原因、最终使用的读取方式和抓取时间。遇到验证页不会绕过，也不解决验证码；识别出付费墙就不再尝试。全部失败时，结果会说明改用另存 PDF、截图或登记 cookie 副本。
+
+网页请求使用 HTTP(S)，默认端口为 80 和 443。地址校验拒绝本机、内网和保留地址，Clash Fake IP 例外由 `web.allowFakeIpRange` 控制。无头浏览器每次用临时空白配置，用完删除，网页不能下载文件。
+
+`look` 默认不返回网页图片，正文超出预算时只给节选并列出小节位置；`look_zoom(at='sec2')` 继续读，`img1` 查看文中图片，`@0,0,1,0.3` 查看整页截图顶部。开启网页存档后得到的是历史快照，结果会标明日期和来源，只有正文和小节，没有图片和截图。
+
+## 已知限制
+
+- Windows 还不支持；Intel Mac 尚未验证。屏幕和窗口需要 macOS 系统权限，本机模型需要另外安装。
+- 视频下载默认只允许 B 站；其他网站要在 `download.allowedHosts` 里加。单个视频上限 512 MB、时长上限 120 分钟。
+- 文件夹和压缩包的 `look_find` 只按文件名搜索，不读内容。
+- 远端 PDF 和 Office 文件要先用 `look_fetch(target, saveTo)` 保存到本机再查看。
+- 在 DeepSeek Harness 里，为子智能体指定识图模型，需要先在「插件 → 子智能体」开启「允许 Agent 为子智能体选择模型」；media look 自己不启动子智能体。
+
+## 遇到问题
+
+可以直接联系提供插件的人。公开仓库开放后，也可以在 [GitHub Issues](https://github.com/Miint-Sunny/dsh-media-look/issues) 提交问题。请提供 DSH App 版本、插件名和版本、macOS 版本与芯片、操作步骤、实际结果和期望结果，以及「插件」页中未运行的行和报错原文；截图也可以。请勿提交 API 密钥、令牌、Cookie 或私人聊天。
+
+## 开发
+
+源码仓库里，插件的依赖装在根目录，MCP 入口的依赖装在 `mcp/`。克隆以后先照锁文件装依赖，再跑测试：
+
+```sh
+npm ci --legacy-peer-deps --ignore-scripts
+npm ci --prefix mcp --ignore-scripts
+npm test
+cd mcp && npm test
+```
+
+`--legacy-peer-deps` 不能省：DSH 的 peer 依赖由 App 提供，不从 npm 装。
+
+Release 附的 tgz 从干净克隆打：照上面装好根目录的依赖，再运行 `npm pack`。`package.json` 的 `bundleDependencies` 让 npm 把 `node_modules` 里的 defuddle、linkedom、puppeteer-core 和它们的依赖打进包，所以打包前 `node_modules` 要和 `package-lock.json` 一致；开发依赖不进包。
+
+## 许可
+
+本插件以 [MIT 许可](LICENSE)发布。移植自 dsh-video-lens 的部分，上游许可和署名见 [NOTICE](NOTICE)。插件包里附带的第三方依赖各按自己的许可发布，清单也在 NOTICE 里。

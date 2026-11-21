@@ -1,0 +1,135 @@
+{
+  "model": "aufklarer/Parakeet-TDT-v3-CoreML-INT8-30s",
+  "revision": "8054d9f680cfa4c0012876ed71e854fb20dd563b",
+  "files": [
+    {
+      "type": "file",
+      "path": "config.json",
+      "size": 372,
+      "oid": "4237693ff896e8999b00616d8a002113535a1f5f"
+    },
+    {
+      "type": "file",
+      "path": "decoder.mlmodelc/analytics/coremldata.bin",
+      "size": 243,
+      "oid": "c68e147320e8b8a073e856f8695e6c4aeb1d45e5d6ce4d1a8fddda66aaff5914",
+      "lfs": {
+        "oid": "c68e147320e8b8a073e856f8695e6c4aeb1d45e5d6ce4d1a8fddda66aaff5914",
+        "size": 243,
+        "pointerSize": 130
+      }
+    },
+    {
+      "type": "file",
+      "path": "decoder.mlmodelc/coremldata.bin",
+      "size": 403,
+      "oid": "e27b659e7e6bcc617f5e6c05701c721b87589cbe2453f87157f6358f29840c9b",
+      "lfs": {
+        "oid": "e27b659e7e6bcc617f5e6c05701c721b87589cbe2453f87157f6358f29840c9b",
+        "size": 403,
+        "pointerSize": 130
+      }
+    },
+    {
+      "type": "file",
+      "path": "decoder.mlmodelc/model.mil",
+      "size": 10207,
+      "oid": "479eb2c5f7bba8d38f442964631b214f3352625c"
+    },
+    {
+      "type": "file",
+      "path": "decoder.mlmodelc/weights/weight.bin",
+      "size": 23604992,
+      "oid": "48adf0f0d47c406c8253d4f7fef967436a39da14f5a65e66d5a4b407be355d41",
+      "lfs": {
+        "oid": "48adf0f0d47c406c8253d4f7fef967436a39da14f5a65e66d5a4b407be355d41",
+        "size": 23604992,
+        "pointerSize": 130
+      }
+    },
+    {
+      "type": "file",
+      "path": "encoder.mlmodelc/analytics/coremldata.bin",
+      "size": 243,
+      "oid": "e4629f1149c11c12e55393d525c2037c2530254a8e97c97306f37ba950fbc829",
+      "lfs": {
+        "oid": "e4629f1149c11c12e55393d525c2037c2530254a8e97c97306f37ba950fbc829",
+        "size": 243,
+        "pointerSize": 130
+      }
+    },
+    {
+      "type": "file",
+      "path": "encoder.mlmodelc/coremldata.bin",
+      "size": 364,
+      "oid": "763731b5bb684458833b27de8571d93b9114553c0a2dcebb18d620b29d542919",
+      "lfs": {
+        "oid": "763731b5bb684458833b27de8571d93b9114553c0a2dcebb18d620b29d542919",
+        "size": 364,
+        "pointerSize": 130
+      }
+    },
+    {
+      "type": "file",
+      "path": "encoder.mlmodelc/model.mil",
+      "size": 1594073,
+      "oid": "4ce3b49d59d3c4a981cdb5aa33e2e4a16c041e7b"
+    },
+    {
+      "type": "file",
+      "path": "encoder.mlmodelc/weights/weight.bin",
+      "size": 602637376,
+      "oid": "1fc4dadd1b17f2587dbdcc4d721bbfd7d41b3d8c4e281a4db09e522dfb5da841",
+      "lfs": {
+        "oid": "1fc4dadd1b17f2587dbdcc4d721bbfd7d41b3d8c4e281a4db09e522dfb5da841",
+        "size": 602637376,
+        "pointerSize": 130
+      }
+    },
+    {
+      "type": "file",
+      "path": "joint.mlmodelc/analytics/coremldata.bin",
+      "size": 243,
+      "oid": "dc67ec8784edac962c8ce9a2321473a013c6d00aba1ef65c2a1ac9823167f063",
+      "lfs": {
+        "oid": "dc67ec8784edac962c8ce9a2321473a013c6d00aba1ef65c2a1ac9823167f063",
+        "size": 243,
+        "pointerSize": 130
+      }
+    },
+    {
+      "type": "file",
+      "path": "joint.mlmodelc/coremldata.bin",
+      "size": 392,
+      "oid": "fb2605341d8ddb91060e129d8c57be0618d05f13e32636571c78ac2eacd059bc",
+      "lfs": {
+        "oid": "fb2605341d8ddb91060e129d8c57be0618d05f13e32636571c78ac2eacd059bc",
+        "size": 392,
+        "pointerSize": 130
+      }
+    },
+    {
+      "type": "file",
+      "path": "joint.mlmodelc/model.mil",
+      "size": 5748,
+      "oid": "e8b693772cf7ac40983096dd08f412f3f425a398"
+    },
+    {
+      "type": "file",
+      "path": "joint.mlmodelc/weights/weight.bin",
+      "size": 12642764,
+      "oid": "4e0e63d840032f7f07ddb1d64446051166281e5491bf22da8a945c41f6eedb3e",
+      "lfs": {
+        "oid": "4e0e63d840032f7f07ddb1d64446051166281e5491bf22da8a945c41f6eedb3e",
+        "size": 12642764,
+        "pointerSize": 130
+      }
+    },
+    {
+      "type": "file",
+      "path": "vocab.json",
+      "size": 159466,
+      "oid": "f880a433782f313006050b8f3c55d06c5e6c2469"
+    }
+  ]
+}

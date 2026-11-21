@@ -1,0 +1,40 @@
+{
+  "name": "media-look",
+  "version": "0.0.1",
+  "private": true,
+  "description": "media look 的 MCP 入口：为模型读取图片、视频、音频、网页、文档、文件夹和 ZIP 压缩包；macOS 上还能截取屏幕和窗口。",
+  "type": "module",
+  "bin": {
+    "media-look": "./server.js"
+  },
+  "scripts": {
+    "test": "node --test test/*.test.js"
+  },
+  "engines": {
+    "node": ">=22.19.0"
+  },
+  "dependencies": {
+    "@deepseek-ai/schemastery": "3.18.5",
+    "@modelcontextprotocol/server": "2.4.0",
+    "sharp": "0.35.5",
+    "zod": "4.6.7"
+  },
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/Miint-Sunny/dsh-media-look.git",
+    "directory": "mcp"
+  },
+  "bugs": {
+    "url": "https://github.com/Miint-Sunny/dsh-media-look/issues"
+  },
+  "homepage": "https://github.com/Miint-Sunny/dsh-media-look/tree/main/mcp#readme",
+  "publishConfig": {
+    "access": "public"
+  },
+  "files": [
+    "server.js",
+    "README.md",
+    "README.en.md",
+    "test"
+  ]
+}

@@ -1,0 +1,224 @@
+# media look
+
+[简体中文](README.md) | English
+
+media look lets a model view local files and web pages directly. Give it an image, video, audio file, PDF, Office document, folder, archive, web page or a screenshot, and it turns the content into images and positioned text the model can read. The positions in a result can be copied as they are to zoom in or search further.
+
+It has two entry points with the same reading logic:
+
+- The DeepSeek Harness plugin `@miint-sunny/dsh-media-look` (the repository root). It adds four tools to a session, `look`, `look_zoom`, `look_find` and `look_fetch`, and a settings page in the plugin page.
+- The MCP server `media-look`, in the `mcp/` directory of the source repository and not part of the plugin package, for MCP clients such as Claude Code and Codex.
+
+Inside DeepSeek Harness, use only the plugin entry. Do not also connect the MCP server, or the same tools appear twice.
+
+## Install, update and uninstall
+
+The package has not been published to npm yet. Download `miint-sunny-dsh-media-look-0.1.0.tgz` from [GitHub Releases](https://github.com/Miint-Sunny/dsh-media-look/releases), then add its absolute path on the DSH Plugins page, for example `/absolute/path/miint-sunny-dsh-media-look-0.1.0.tgz`. The example path is a placeholder; replace it with your file's path. The tgz already carries the dependencies the plugin needs, so installing it does not go online.
+
+After publication on npm, add the full package name `@miint-sunny/dsh-media-look` on the Plugins page. Only installations made by npm package name have an update button. For a local `.tgz` installation, uninstall the old package and add the new archive's absolute path. You can also uninstall from the Plugins page. Uninstalling does not automatically delete `~/.media-look/`; keep that directory if you want to retain settings or cached files.
+
+After installation, the `media-look` plugin row should show Running. Detailed steps and CLI usage are in `docs/installation.en.md` in the source repository; MCP installation instructions are in `mcp/README.en.md` in the source repository.
+
+## Requirements
+
+- macOS only, verified on Apple silicon. Windows is not supported yet; Intel Macs have not been verified.
+- DeepSeek Harness desktop app: `>=0.2.2-rc.2 <0.3.0-0` (see `engines.dsh` in `package.json`; versions outside this range will not load the plugin); verified on App 0.2.2-rc.5. The plugin uses the App's runtime; the MCP entry requires Node.js 22.19 or later.
+- Web pages can be fetched directly. Browser rendering uses a local Chrome installation.
+- Audio/video processing requires ffmpeg and ffprobe. Local transcription optionally uses speech, and video-site downloads require yt-dlp. The default location is `/opt/homebrew/bin/`; executable paths can be configured explicitly.
+- Cloud features are optional and require the provider's API key. See [Cloud and keys](#cloud-and-keys).
+- Legacy Office formats require LibreOffice Kit (`doc.office.kit`); iWork documents require Pages, Keynote or Numbers respectively.
+
+## Supported inputs
+
+| Type | What the model gets | Position format |
+| --- | --- | --- |
+| Images: png, jpg, webp, gif, heic, avif, svg, tiff, bmp | A resized image on a white background; long screenshots split into segments; animated images give the first frame only | `@x,y,w,h` |
+| Video: a local file, or a link from an allowed site (downloaded first) | A keyframe grid (each frame stamped with its time) and dialogue excerpts | `1:20`, `1:20-1:45`, optionally plus `@x,y,w,h` |
+| Audio | A timed transcript | Same |
+| Web pages and articles | Body text split by heading, a table of contents and an image list; a screenshot when needed | `sec2.1`, `img3`, `@x,y,w,h` |
+| Web images | Downloaded and viewed as images | `@x,y,w,h` |
+| Screen and windows | A screenshot of the main display, a chosen display or one window | `@x,y,w,h` |
+| Folders | A listing with the type and overview of each item; subfolders show only name and item count | `item3` |
+| ZIP archives | An entry listing; zooming into one entry extracts it to a private temporary folder | `item3` |
+| Text-layer and scanned PDF | Text layer, page count and outline; body text or page images by page | `p3`, `p3-5`, `p3@0,0,1,0.3` |
+| Word (DOCX, DOC, ODT, RTF, Pages) | Body by heading and images in the text; laid-out pages | `sec2.1`, `img1`, `p2` |
+| Slides (PPTX, PPT, ODP, Keynote) | Title, body, speaker notes and single-slide images | `s5`, `s5@0,0,1,0.5` |
+| Spreadsheets (XLSX, XLS, ODS, CSV, TSV, Numbers) | Per-sheet preview; search returns cells | `Sheet1!B3`, `Sheet1!A1:F20` |
+| EPUB | Contents, chapters and illustrations | `sec2`, `img1` |
+| Subtitles (SRT, VTT, ASS) | Subtitle text and time ranges | `1:20-1:45` |
+| Text (TXT, Markdown, LOG, JSON) | Body by heading or segment; older encodings such as GBK are detected | `sec1`, `sec2.1` |
+
+The four numbers in `@x,y,w,h` are relative coordinates from 0 to 1, with the origin at the top-left of the image or page. A section longer than 3,000 characters (`doc.textChunkChars`) is split into continuations `secN#2`, `secN#3`. Encrypted PDFs and zip files report that a password is required. `.tar`, `.7z` and `.rar` are not supported.
+
+Video download is limited to the sites in `download.allowedHosts`; the default is Bilibili (bilibili.com, b23.tv). Downloaded videos, screenshots and extracted ZIP entries are kept for 24 hours. Frames, transcripts, web text and web screenshots are cached for 14 days, with a 2 GB total limit.
+
+## The four tools
+
+| Tool | What it does |
+| --- | --- |
+| `look` | Shows the listing, body text and a preview. `about` names what to look for; `dryRun` only probes size, duration and estimated cost |
+| `look_zoom` | Shows a page, slide, spreadsheet range, in-text image, web section or time range by position |
+| `look_find` | Searches a document, web page, image or audio/video by keyword and returns pages, regions, cells, sections or times; scanned pages and images get text recognition |
+| `look_fetch` | Exports a local document to Markdown, exports a web page as text plus screenshot, or downloads a video or a direct file link. A direct link needs `saveTo`; a given save path never overwrites an existing file |
+
+Each result contains the type and basic information, the extracted text, images, next calls you can copy, and the elapsed time. For long tasks such as long-video transcription or downloads, the MCP entry returns "running in the background" after 40 seconds; call again with the same arguments to get the result. The DSH entry waits for the task to finish.
+
+## Screen and windows
+
+`look(target="screen")` captures the main display and `screen:2` the second one. `look(target="window")` lists visible windows and `window:3` captures the third. It uses the system `screencapture`. The screenshot is returned to the current session's model and kept in the cache for 24 hours; it is not sent to any other service.
+
+macOS Screen Recording permission is required. In System Settings → Privacy & Security → Screen & System Audio Recording, enable it for the app that runs media look (DeepSeek Harness for the DSH entry; for the MCP entry, the app that starts the MCP client, such as Terminal), then reopen that app. The setting "Allow viewing the screen and windows" (`look.screen.enabled`) is on by default.
+
+## Documents and assisted recognition
+
+The session model first looks at page images and any existing text. To search text or read formulas, tables or figures, request help with the `assist` argument:
+
+- `assist="ocr"`: extracts text. The local PaddleOCR returns text per line with line boxes. `look_find` does this automatically for scanned pages.
+- `assist="layout"`: parses formulas, tables and figures with positions. It prefers the local LightOnOCR-3 and uses the cloud when the local model is not installed or fails.
+- `assist="cloud"`: re-reads the page using the cloud only, for when the local result is wrong.
+
+```text
+look(target="/docs/paper.pdf")
+look_zoom(target="/docs/paper.pdf", at="p3")
+look_zoom(target="/docs/paper.pdf", at="p3@0,0.4,1,0.35", assist="layout")
+look_find(target="/docs/paper.pdf", query="deadline")
+```
+
+When the session model does not accept image input, viewing a single page runs layout parsing automatically. One active search recognises at most 50 more pages (`ocr.maxPagesPerCall`); if pages remain, the result gives a call to continue. Pages, Keynote and Numbers are exported through the matching app, and the first use may ask for permission in System Settings → Privacy & Security → Automation.
+
+## Installing the local models
+
+PDF text layers, web pages, images and folders need no extra models. The two groups below are installed separately and are optional.
+
+### Local speech transcription (speech)
+
+| Item | Source | Size |
+| --- | --- | --- |
+| speech 0.0.29 | Homebrew | about 82 MB |
+| MOSS INT5 (Chinese, English and others; the default engine) | Downloaded by speech on first use to `~/Library/Caches/qwen3-speech/models/` | about 1.05 GB |
+| Parakeet v3 CoreML INT8 (European languages) | Same location; model `aufklarer/Parakeet-TDT-v3-CoreML-INT8-30s` | about 641 MB |
+
+Run `brew install speech ffmpeg` first, then check that `asr.moss.command` and `asr.parakeet.command` point to `speech`. Downloading from video sites also needs `brew install yt-dlp`. Without speech, video and audio still get frames; transcription is available only through the cloud.
+
+### Local OCR and layout parsing
+
+Needs macOS arm64, Homebrew Python 3.13 (`/opt/homebrew/bin/python3.13`) and uv (`/opt/homebrew/bin/uv`), available with `brew install python@3.13 uv`. The install script is in the plugin directory and runs on the App's bundled runtime, so no separate Node is needed:
+
+```sh
+cd ~/.dsh/profiles/desktop/node_modules/@miint-sunny/dsh-media-look
+# checks the list and remote file info only; downloads nothing
+ELECTRON_RUN_AS_NODE=1 "/Applications/DeepSeek Harness.app/Contents/MacOS/DeepSeek Harness" scripts/install-ocr.mjs --preflight
+# download after you have reviewed the list below
+ELECTRON_RUN_AS_NODE=1 "/Applications/DeepSeek Harness.app/Contents/MacOS/DeepSeek Harness" scripts/install-ocr.mjs --install
+```
+
+If you need a proxy, put `NODE_USE_ENV_PROXY=1 HTTPS_PROXY=<your proxy address>` before these commands.
+
+The install location is fixed at `~/.media-look/ocr/`, about 2.18 GB in total:
+
+| Item | Source | Size |
+| --- | --- | --- |
+| Line-recognition environment `venv/`: PaddleOCR 3.7.0, ONNX Runtime 1.31.1 and dependencies, 67 wheels | PyPI | about 141 MB |
+| Layout environment `vlm-venv/`: mlx-vlm 0.7.11 and dependencies, 73 wheels | PyPI | about 253 MB |
+| PP-OCRv6 small detection and recognition models | Hugging Face, `PaddlePaddle/PP-OCRv6_small_det_onnx`, `PP-OCRv6_small_rec_onnx` | about 32 MB |
+| Korean detection and recognition models | Hugging Face, `PaddlePaddle/PP-OCRv5_mobile_det_onnx`, `korean_PP-OCRv5_mobile_rec_onnx` | about 18 MB |
+| LightOnOCR-3-0.8B (layout parsing) | Hugging Face, `lightonai/LightOnOCR-3-0.8B` | about 1.74 GB |
+
+Versions and SHA-256 checksums of every file are pinned in `scripts/ocr-install-lock.json`. The install stops on a checksum mismatch or when a group exceeds its approved size by 20%. The install record is written to `~/.media-look/ocr/manifest.json`. Nothing is fetched at run time. The install runs a check once at the end. Processing time depends on the device and page content.
+
+The interpreter and model paths can be changed with `ocr.local.python`, `ocr.local.modelsDir`, `ocr.layout.python` and `ocr.layout.modelsDir`. If you set a custom `MEDIA_LOOK_HOME`, point them back to the installed location.
+
+## Settings
+
+DSH entry: Plugins → media look, with three tabs: "Local and cloud", "Quota" and "Web". Settings are stored in `config.json` in the data directory and shared by both entries. Every field is validated before saving, and if one fails nothing is written. The previous file is kept as `config.json.prev`, and a damaged config can be restored from the page. The DSH entry reloads with the new settings when no call or background task is running; the MCP entry reads them at its next start.
+
+The data directory is `~/.media-look` by default; the environment variable `MEDIA_LOOK_HOME` changes it. It holds `config.json`, `cache/` (caches and the cost ledger), `private/` (cookie copies and the MCP key file; never read as media), `sources.jsonl` (list of downloaded video sources) and `ocr/` (local OCR).
+
+| Setting | Default | Notes |
+| --- | --- | --- |
+| Run location (`router.runLocation`, `ocr.runLocation`, `ocr.layout.runLocation`) for transcription, text recognition and layout parsing | Auto | "Local only" never sends cloud requests; "Cloud first" uses the cloud when online, and falls back to local when offline, without a key, or over the daily limit |
+| Local processing only (`offlineOnly`) | Off | Refuses all cloud requests (transcription, text recognition, web archive); overrides the item above |
+| Allow viewing the screen and windows (`look.screen.enabled`) | On | When off, `screen` and `window` return an error |
+| Daily cloud cost limit (`cloud.maxCostPerDay`) | 10 CNY / day | An estimate; the provider's bill is authoritative |
+| Daily upload minutes (`cloud.maxMinutesPerDay`) | 30 minutes | Audio/video length uploaded for cloud transcription |
+| Time zone (`cloud.timeZone`) | Asia/Shanghai | Resets at 00:00 |
+| Cloud transcription engine (`router.cloudAsr`) | MiMo | Preferred in Auto mode on battery while online |
+| Local slow-task threshold (`router.slowSeconds`) | 40 seconds | On power, tasks estimated to take longer may use the cloud |
+| Readable folders (`allowedRoots`, `mcp.allowedRoots`) | DSH workspace; home folder for MCP | Other places are unreadable; folders the plugin writes (screenshots, downloads, extracted entries) are always readable |
+| Never-read paths (`deniedPaths`) | `~/.ssh`, `~/.dsh/.credentials.yaml`, `~/Library/Cookies`, etc. | Never read, including symlinks pointing there |
+| Max folder items listed (`look.folder.maxItems`) | 200 | Beyond that the result says how many remain |
+| Max pages / page image DPI / spreadsheet preview rows (`doc.maxPages`, `doc.renderDpi`, `doc.sheetPreviewRows`) | 1000 / 144 / 30 | |
+| Images returned (`look.budget.lookImages`, `look.budget.zoomImages`) | 4 / 6 | Per `look` / `look_zoom` call |
+| Extracted text limit (`look.budget.textChars`) | 6000 characters | Per result |
+| Web request timeout / page size limit (`web.timeoutSeconds`, `web.maxPageMB`) | 15 s / 10 MB | |
+| Web text cache / reading-level memory (`web.cacheMinutes`, `web.siteMemoryDays`) | 60 minutes / 7 days | |
+| Cookie copies (`web.cookies`, `download.cookiesFile`) | Empty | For sites that need sign-in, register a Netscape-format cookie copy; browser cookie stores are never read |
+| Allow Clash Fake IP (`web.allowFakeIpRange`) | On | Allows DNS answers in 198.18.0.0/15. Private, loopback and other reserved addresses and Fake IP literals are refused. |
+| Web archive (`web.archive.enabled`) | Off | When on and a page fails to load, only queries the Internet Archive for an existing snapshot, up to 20 times a day; nothing is submitted for archiving |
+
+Other fields (engine addresses, timeouts, concurrency) are defined in `lib/config.js`. A wrong field or type makes startup fail with the field name.
+
+## Cloud and keys
+
+The cloud is optional and covers speech transcription, text recognition and layout parsing. Using it uploads audio or page images and costs money; the result states the destination and the estimated cost.
+
+| Use | Provider | Default model |
+| --- | --- | --- |
+| Speech transcription | MiMo, OpenAI, Gemini, MOSS Pro | MiMo is the default cloud engine |
+| Text recognition, layout parsing | Gemini (default), OpenAI (set `ocr.cloud.provider` to `openai`) | `gemini-3.1-flash-lite`, `gpt-6.1-terra` |
+
+- **The DSH entry** follows Settings → Models directly for MiMo (listed as Xiaomi), OpenAI, and Gemini across both speech transcription and text recognition: on every request it reads the configured API key and base URL (including MiMo Token Plan routes or custom URLs) from the Models page, without reading a key file or the removed `dsh.keys` field. If a provider is not added on the Models page, it is unavailable and local processing is used; providers connected through OAuth sign-in (such as `openai-codex`) are not supported. MOSS Pro is not on the Models page, so the DSH entry reads it from the DSH credential store via `asr['moss-pro'].apiKeyEnv` (default `MOSS_API_KEY`), editable directly on media look's settings page.
+- **The MCP entry** reads `private/keys.env` in the data directory (change it with the top-level `keysFile`), one `KEY=VALUE` per line, `#` for comments, permission 600 recommended, and uses the configured endpoint `baseURL`. Common names: `MIMO_API_KEY`, `OPENAI_API_KEY`, `GEMINI_API_KEY`, `MOSS_API_KEY`. Edits take effect on the next call, and values are never written to logs or results.
+- For Gemini, use a paid-tier key with billing enabled: content uploaded on the free tier is used to improve the model.
+- MiMo supports pay-as-you-go keys and Token Plan keys: the DSH entry automatically follows the Xiaomi route or custom URL selected on the Models page; on the MCP entry, a Token Plan key (starting with `tp-`) needs `asr.mimo.baseURL` set to `https://token-plan-cn.xiaomimimo.com/v1`.
+- Transcription and text recognition share `cloud.maxCostPerDay`: transcription deducts by the selected model's per-minute rate in `asr.<engine>.models`, and text recognition deducts by the selected model's per-page estimate in `ocr.cloud.<provider>.prices` (e.g., 0.02 CNY for `gemini-3.1-flash-lite` and 0.15 CNY for `gpt-6.1-terra`; model price details are in `docs/cloud-engines.md`). On the DSH entry, if the selected text-recognition model is removed from the Models page or no longer accepts images, it automatically falls back to the recommended model and uses its rate.
+
+## Routing rules
+
+In Auto mode the engine depends on power and network:
+
+- On power and online: speech transcription runs locally (MOSS for Chinese, English, Japanese and Korean; Parakeet for other European languages).
+- On battery and online: the cloud (MiMo by default), with local as the fallback.
+- On power and offline: local only.
+- On battery and offline: no transcription; only frames are returned.
+
+On battery, frame extraction and silence detection run ffmpeg at a lower priority, which saves energy and is slower. The MCP client still receives tool results, so page images and text enter the client's session; "Local processing only" restricts only the cloud requests media look makes itself.
+
+## Web reading
+
+Tried in order: direct request → registered cookie copy → local headless Chrome → Chrome with the cookie copy. Each step checks whether body text was obtained, and the result lists each failure reason, the level finally used and the fetch time. Verification pages are not bypassed and CAPTCHAs are not solved; once a paywall is detected, no further attempts are made. When everything fails, the result suggests saving the page as PDF, taking a screenshot, or registering a cookie copy.
+
+Web requests use HTTP(S) on ports 80 and 443 by default. The address guard refuses local, private and reserved addresses, with the Clash Fake IP exception controlled by `web.allowFakeIpRange`. The headless browser uses a blank temporary profile, removes it afterwards and refuses page-triggered downloads.
+
+`look` does not return web images by default. When the text exceeds the budget it returns an excerpt with section positions; continue with `look_zoom(at='sec2')`, view an in-text image with `img1`, and the top of the full-page screenshot with `@0,0,1,0.3`. With the web archive on, the result is a historical snapshot with its date and source, containing text and sections only, without images or screenshots.
+
+## Known limitations
+
+- Windows is not supported yet; Intel Macs have not been verified. Screen and window capture require macOS permissions, and local models must be installed separately.
+- Video download is limited to Bilibili by default; add other sites to `download.allowedHosts`. A single video is limited to 512 MB and 120 minutes.
+- `look_find` on folders and archives searches file names only, not contents.
+- Remote PDF and Office files must first be saved locally with `look_fetch(target, saveTo)`.
+- In DeepSeek Harness, choosing an image-capable model for a subagent requires turning on "Allow Agent to choose models for subagents" under Plugins → Subagents first; media look does not start subagents itself.
+
+## Get help
+
+Contact the person who provided the plugin. Once the public repository is available, you can also open a [GitHub Issue](https://github.com/Miint-Sunny/dsh-media-look/issues). Include the DSH App version, plugin name and version, macOS version and chip, steps, actual and expected results, and any plugin rows that are not running with their exact errors. Screenshots are welcome. Do not include API keys, tokens, cookies or private conversations.
+
+## Development
+
+In the source repository the plugin's dependencies live in the root and the MCP entry's in `mcp/`. After cloning, install from the lockfiles, then run the tests:
+
+```sh
+npm ci --legacy-peer-deps --ignore-scripts
+npm ci --prefix mcp --ignore-scripts
+npm test
+cd mcp && npm test
+```
+
+Keep `--legacy-peer-deps`: the DSH App provides the peer dependencies, which are not installed from npm.
+
+Build the tgz attached to a release from a clean clone: install the root dependencies as above, then run `npm pack`. `bundleDependencies` in `package.json` makes npm pack defuddle, linkedom, puppeteer-core and their dependencies from `node_modules` into the package, so `node_modules` must match `package-lock.json` when you pack; development dependencies stay out.
+
+## License
+
+This plugin is released under the [MIT license](LICENSE). The parts ported from dsh-video-lens carry the upstream license and attribution in [NOTICE](NOTICE). The third-party dependencies bundled in the plugin package keep their own licenses; NOTICE lists them as well.

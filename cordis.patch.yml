@@ -1,0 +1,3 @@
+- insert:
+    - id: media-look
+      name: '@miint-sunny/dsh-media-look'

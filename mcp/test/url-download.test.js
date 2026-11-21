@@ -1,0 +1,233 @@
+import test from 'node:test'
+import assert from 'node:assert/strict'
+import { existsSync } from 'node:fs'
+import { mkdir, rm, writeFile } from 'node:fs/promises'
+import { setTimeout as sleep } from 'node:timers/promises'
+import { downloadCacheFixture } from './fixtures/download-cache.js'
+import { nextCall } from './fixtures/tool-call.js'
+
+const options = { timeout: 20000, skip: !existsSync('/opt/homebrew/bin/ffmpeg') }
+const url = 'https://www.bilibili.com/video/BVsynthetic/?p=1&spm_id_from=fixture'
+const zoom = target => ({ target, at: '0:00-0:01' })
+const find = target => ({ target, query: '0:00' })
+const succeeds = result => assert.equal(result.kind, 'media', result.lines?.join('\n'))
+function missing(result) {
+  assert.equal(result.kind, 'error')
+  assert.match(result.lines.join('\n'), /先用 look.*链接/)
+  assert.doesNotMatch(result.lines.join('\n'), /本地文件|本地路径/)
+}
+
+test('K-O01 视频 look 的下一步保留原链接，缓存 zoom/find 和本地流程均可用且不重下载', options, async t => {
+  const f = await downloadCacheFixture(t)
+  const looked = await f.service.look({ target: url })
+  succeeds(looked)
+  const step = looked.next.map(nextCall).find(call => call?.name === 'look_zoom')
+  assert.equal(step?.target, url)
+  assert.deepEqual(f.calls, ['metadata', 'download'])
+  f.forbidDownload()
+  // A new service has no prior in-memory URL job: the persisted download index supplies the mapping.
+  const service = f.makeService()
+  const detail = await service.zoom(step)
+  succeeds(detail)
+  assert.ok(detail.images.length)
+  const hit = await service.find(find(url))
+  succeeds(hit)
+  assert.ok(hit.ui.hits.items.length)
+  assert.ok(hit.next.map(nextCall).every(call => !call || call.target === url))
+  for (const other of ['https://www.bilibili.com/video/BVother/', 'https://www.bilibili.com/video/BVsynthetic/?p=2']) {
+    missing(await service.zoom(zoom(other)))
+    missing(await service.find(find(other)))
+  }
+  succeeds(await service.zoom(zoom(f.input)))
+  succeeds(await service.find(find(f.input)))
+  assert.deepEqual(f.calls, ['metadata', 'download'])
+})
+
+test('K-O01 未下载的 URL 只提示先 look，不发元信息请求或下载', options, async t => {
+  const f = await downloadCacheFixture(t)
+  f.forbidDownload()
+  missing(await f.service.zoom(zoom(url)))
+  missing(await f.service.find(find(url)))
+  assert.deepEqual(f.calls, [])
+})
+
+test('K-O01 已下载短链接和规范链接对应同一缓存，旧登记仍按 url 可读', options, async t => {
+  const f = await downloadCacheFixture(t), short = 'https://b23.tv/fixture'
+  succeeds(await f.service.look({ target: short }))
+  f.forbidDownload()
+  const canonical = (await f.downloads.read()).records[0].url
+  for (const target of [short, canonical]) {
+    succeeds(await f.service.zoom(zoom(target)))
+    succeeds(await f.service.find(find(target)))
+  }
+  await f.downloads.change(records => { for (const record of records) delete record.sourceUrl })
+  succeeds(await f.service.find({ target: canonical, query: '0:01' }))
+  missing(await f.service.find({ target: 'https://b23.tv/other', query: '0:00' }))
+  assert.deepEqual(f.calls, ['metadata', 'download'])
+})
+
+for (const state of ['missing', 'changed', 'expired', 'downloading']) {
+  test(`K-O01 URL 缓存 ${state} 后不复用先前 zoom/find 的结果`, options, async t => {
+    const f = await downloadCacheFixture(t)
+    succeeds(await f.service.look({ target: url }))
+    succeeds(await f.service.zoom(zoom(url)))
+    succeeds(await f.service.find(find(url)))
+    f.forbidDownload()
+    const record = (await f.downloads.read()).records[0]
+    if (state === 'missing') await rm(record.path)
+    if (state === 'changed') await writeFile(record.path, 'changed synthetic media')
+    if (state === 'expired') f.setNow(record.expiresAt)
+    if (state === 'downloading') await f.downloads.change(records => { records[0].status = 'downloading' })
+    missing(await f.service.zoom(zoom(url)))
+    missing(await f.service.find(find(url)))
+    assert.deepEqual(f.calls, ['metadata', 'download'])
+  })
+}
+
+for (const state of ['missing', 'expired']) {
+  test(`K-O01 URL 缓存 ${state} 后按提示再次 look 会重新下载并恢复下一步`, options, async t => {
+    const f = await downloadCacheFixture(t)
+    succeeds(await f.service.look({ target: url }))
+    const record = (await f.downloads.read()).records[0]
+    if (state === 'missing') await rm(record.path)
+    else f.setNow(record.expiresAt)
+    missing(await f.service.zoom(zoom(url)))
+    missing(await f.service.find(find(url)))
+    const recovered = await f.service.look({ target: url })
+    succeeds(recovered)
+    assert.deepEqual(f.calls, ['metadata', 'download', 'metadata', 'download'])
+    const step = recovered.next.map(nextCall).find(call => call?.name === 'look_zoom')
+    assert.equal(step?.target, url)
+    f.forbidDownload()
+    succeeds(await f.service.zoom(step))
+    succeeds(await f.service.find(find(url)))
+  })
+}
+
+test('fix#172 同一视频链接缓存有效时再次 look 直接复用缓存，不调用下载器，下一步仍保留原链接', options, async t => {
+  const f = await downloadCacheFixture(t)
+  const first = await f.service.look({ target: url })
+  succeeds(first)
+  assert.deepEqual(f.calls, ['metadata', 'download'])
+  f.forbidDownload()
+  const canonical = (await f.downloads.read()).records[0].url
+  for (const [label, target, service] of [
+    ['same service & URL', url, f.service],
+    ['fresh service & URL', url, f.makeService()],
+    ['fresh service & canonical URL', canonical, f.makeService()],
+  ]) {
+    const again = await service.look({ target })
+    succeeds(again)
+    const step = again.next.map(nextCall).find(call => call?.name === 'look_zoom')
+    assert.equal(step?.target, target, label)
+  }
+  assert.deepEqual(f.calls, ['metadata', 'download'])
+})
+
+test('fix#172 短链接下载后，同一短链接和规范链接再次 look 均直接复用缓存', options, async t => {
+  const f = await downloadCacheFixture(t), short = 'https://b23.tv/fixture'
+  succeeds(await f.service.look({ target: short }))
+  assert.deepEqual(f.calls, ['metadata', 'download'])
+  f.forbidDownload()
+  const canonical = (await f.downloads.read()).records[0].url
+  for (const target of [short, canonical]) {
+    const again = await f.service.look({ target })
+    succeeds(again)
+    const step = again.next.map(nextCall).find(call => call?.name === 'look_zoom')
+    assert.equal(step?.target, target)
+  }
+  assert.deepEqual(f.calls, ['metadata', 'download'])
+})
+
+for (const state of ['changed', 'downloading']) {
+  test(`fix#172 URL 缓存 ${state} 后再次 look 会重新下载并恢复下一步`, options, async t => {
+    const f = await downloadCacheFixture(t)
+    succeeds(await f.service.look({ target: url }))
+    const record = (await f.downloads.read()).records[0]
+    if (state === 'changed') await writeFile(record.path, 'changed synthetic media')
+    else await f.downloads.change(records => { records[0].status = 'downloading' })
+    missing(await f.service.zoom(zoom(url)))
+    missing(await f.service.find(find(url)))
+    const recovered = await f.service.look({ target: url })
+    succeeds(recovered)
+    assert.deepEqual(f.calls, ['metadata', 'download', 'metadata', 'download'])
+    const step = recovered.next.map(nextCall).find(call => call?.name === 'look_zoom')
+    assert.equal(step?.target, url)
+    f.forbidDownload()
+    succeeds(await f.service.zoom(step))
+    succeeds(await f.service.find(find(url)))
+  })
+}
+
+test('fix#172 下载进行中再次 look 仍是后台运行中且不重复下载，完成后再 look 直接复用缓存', options, async t => {
+  const gate = Promise.withResolvers()
+  const f = await downloadCacheFixture(t, { waitMs: 50, beforeDownload: () => gate.promise })
+  const first = await f.service.look({ target: url })
+  assert.equal(first.kind, 'pending')
+  assert.equal(first.title, '【后台运行中】')
+  const second = await f.service.look({ target: url })
+  assert.equal(second.kind, 'pending')
+  assert.equal(second.title, '【后台运行中】')
+  assert.deepEqual(f.calls, ['metadata', 'download'])
+  gate.resolve()
+  let finished
+  for (let i = 0; i < 200; i++) {
+    finished = await f.service.look({ target: url })
+    if (finished.kind !== 'pending') break
+    await sleep(25)
+  }
+  succeeds(finished)
+  assert.deepEqual(f.calls, ['metadata', 'download'])
+  f.forbidDownload()
+  const reused = await f.service.look({ target: url })
+  succeeds(reused)
+  const step = reused.next.map(nextCall).find(call => call?.name === 'look_zoom')
+  assert.equal(step?.target, url)
+  assert.deepEqual(f.calls, ['metadata', 'download'])
+})
+
+test('两个查看参数并发读同一下载，各自得到结果，只取一次视频', options, async t => {
+  const f = await downloadCacheFixture(t)
+  const [first, second] = await Promise.all([
+    f.service.look({ target: url }),
+    f.makeService().look({ target: url, about: 'sample' }),
+  ])
+  succeeds(first)
+  succeeds(second)
+  assert.deepEqual(f.calls, ['metadata', 'download'])
+  assert.notDeepEqual(first.lines, second.lines)
+})
+
+test('短链接和规范链接同时首次查看，只保存一份且都能继续放大', options, async t => {
+  const f = await downloadCacheFixture(t)
+  const short = 'https://b23.tv/fixture'
+  const results = await Promise.all([url, short].map(target => f.makeService().look({ target })))
+  for (const result of results) succeeds(result)
+  assert.equal(f.calls.filter(call => call === 'download').length, 1)
+  f.forbidDownload()
+  for (const target of [url, short]) succeeds(await f.service.zoom(zoom(target)))
+})
+
+test('缓存命中保留标题和来源，完整查看会延长保留期', options, async t => {
+  const f = await downloadCacheFixture(t)
+  const first = await f.service.look({ target: url })
+  succeeds(first)
+  const [record] = (await f.downloads.read()).records
+  f.forbidDownload()
+  f.setNow(record.expiresAt - 1)
+  const repeat = await f.service.look({ target: url })
+  succeeds(repeat)
+  assert.deepEqual(repeat.material, first.material)
+  assert.ok((await f.downloads.read()).records[0].expiresAt > record.expiresAt)
+})
+
+test('下载文件被普通目录替代后，重新下载并保留替代目录', options, async t => {
+  const f = await downloadCacheFixture(t)
+  succeeds(await f.service.look({ target: url }))
+  const [old] = (await f.downloads.read()).records
+  await rm(old.path)
+  await mkdir(old.path)
+  succeeds(await f.service.look({ target: url }))
+  assert.equal(f.calls.filter(call => call === 'download').length, 2)
+  assert.ok(existsSync(old.path))
+})

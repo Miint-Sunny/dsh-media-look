@@ -1,0 +1,112 @@
+%PDF-1.7
+%ту╧╙
+1 0 obj
+<< /Type /Catalog /Pages 2 0 R /Outlines 16 0 R /Names << /Dests << /Names [(scan) [13 0 R /Fit]] >> >> /OpenAction << /S /JavaScript /JS (app.alert\(\047fixture\047\)) >> >>
+endobj
+2 0 obj
+<< /Type /Pages /Count 3 /Kids [10 0 R 13 0 R 15 0 R] >>
+endobj
+3 0 obj
+<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>
+endobj
+4 0 obj
+<< /Type /FontDescriptor /FontName /STSong-Light /Flags 6 /FontBBox [-250 -143 600 857] /ItalicAngle 0 /Ascent 880 /Descent -120 /CapHeight 720 /StemV 80 >>
+endobj
+5 0 obj
+<< /Type /Font /Subtype /CIDFontType0 /BaseFont /STSong-Light /CIDSystemInfo << /Registry (Adobe) /Ordering (GB1) /Supplement 4 >> /FontDescriptor 4 0 R /DW 1000 >>
+endobj
+6 0 obj
+<< /Type /Font /Subtype /Type0 /BaseFont /STSong-Light /Encoding /UniGB-UCS2-H /DescendantFonts [5 0 R] >>
+endobj
+7 0 obj
+<<  /Length 344 >>
+stream
+/CIDInit /ProcSet findresource begin
+12 dict begin
+begincmap
+/CIDSystemInfo << /Registry (Adobe) /Ordering (UCS) /Supplement 0 >> def
+/CMapName /Fixture def /CMapType 2 def
+1 begincodespacerange <00> <FF> endcodespacerange
+3 beginbfchar <41> <222B> <42> <2211> <43> <221E> endbfchar
+endcmap CMapName currentdict /CMap defineresource pop end end
+endstream
+endobj
+8 0 obj
+<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica /ToUnicode 7 0 R >>
+endobj
+9 0 obj
+<<  /Length 81 >>
+stream
+BT /F1 16 Tf 60 720 Td (alpine 45) Tj 0 -30 Td /F2 16 Tf <65875b5768078bb0> Tj ET
+endstream
+endobj
+10 0 obj
+<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] /Resources << /Font << /F1 3 0 R /F2 6 0 R >> >> /Contents 9 0 R >>
+endobj
+11 0 obj
+<< /Type /XObject /Subtype /Image /Width 12 /Height 8 /ColorSpace /DeviceRGB /BitsPerComponent 8 /Length 288 >>
+stream
+000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000ссссссссс000000000ссссссссс000000000ссссссссс000000000ссссссссс000000000ссссссссс
+endstream
+endobj
+12 0 obj
+<<  /Length 31 >>
+stream
+q 80 0 0 55 20 15 cm /Scan Do Q
+endstream
+endobj
+13 0 obj
+<< /Type /Page /Parent 2 0 R /MediaBox [0 0 150 90] /Resources << /XObject << /Scan 11 0 R >> >> /Contents 12 0 R >>
+endobj
+14 0 obj
+<<  /Length 36 >>
+stream
+BT /FM 14 Tf 20 80 Td <414243> Tj ET
+endstream
+endobj
+15 0 obj
+<< /Type /Page /Parent 2 0 R /MediaBox [0 0 200 150] /CropBox [5 10 185 130] /Rotate 90 /Resources << /Font << /FM 8 0 R >> >> /Contents 14 0 R >>
+endobj
+16 0 obj
+<< /Type /Outlines /First 17 0 R /Last 19 0 R /Count 3 >>
+endobj
+17 0 obj
+<< /Title <FEFF6B636587> /Parent 16 0 R /First 18 0 R /Last 18 0 R /Count 1 /Next 19 0 R /Dest [10 0 R /Fit] >>
+endobj
+18 0 obj
+<< /Title <FEFF626B63CF96445F55> /Parent 17 0 R /Dest (scan) >>
+endobj
+19 0 obj
+<< /Title (External bookmark) /Parent 16 0 R /Prev 17 0 R /A << /S /URI /URI (https://example.invalid/) >> >>
+endobj
+20 0 obj
+<< /Title <FEFF540862100020005000440046> /Author (Media Look Fixture) >>
+endobj
+xref
+0 21
+0000000000 65535 f 
+0000000015 00000 n 
+0000000205 00000 n 
+0000000277 00000 n 
+0000000347 00000 n 
+0000000519 00000 n 
+0000000699 00000 n 
+0000000821 00000 n 
+0000001217 00000 n 
+0000001304 00000 n 
+0000001436 00000 n 
+0000001573 00000 n 
+0000002007 00000 n 
+0000002090 00000 n 
+0000002223 00000 n 
+0000002311 00000 n 
+0000002474 00000 n 
+0000002548 00000 n 
+0000002676 00000 n 
+0000002756 00000 n 
+0000002882 00000 n 
+trailer
+<< /Size 21 /Root 1 0 R /Info 20 0 R >>
+startxref
+2971
+%%EOF

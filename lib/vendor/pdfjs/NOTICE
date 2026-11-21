@@ -1,0 +1,8 @@
+Mozilla PDF.js, pdfjs-dist 6.5.438
+Copyright 2024 Mozilla Foundation
+https://github.com/mozilla/pdf.js
+Apache License 2.0. See LICENSE.
+
+The two legacy modules, CMaps and Foxit standard fonts are unmodified files from
+the npm distribution recorded in manifest.json. See cmaps/LICENSE and
+standard_fonts/LICENSE_FOXIT for the accompanying third-party notices.

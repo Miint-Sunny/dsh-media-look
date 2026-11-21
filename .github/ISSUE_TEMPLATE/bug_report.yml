@@ -1,0 +1,56 @@
+name: 问题报告 / Bug report
+description: 报告安装或使用问题 / Report an installation or usage problem
+title: "[Bug] "
+body:
+  - type: markdown
+    attributes:
+      value: |
+        请勿提交 API 密钥、令牌、Cookie 或私人聊天。截图前请遮盖个人信息。
+        Do not include API keys, tokens, cookies or private conversations. Redact personal information from screenshots.
+  - type: input
+    id: dsh-version
+    attributes:
+      label: DSH App 版本 / DSH App version
+      description: 仅使用 MCP 时请填写客户端名称、版本和 Node.js 版本 / For MCP only, enter the client name, client version and Node.js version.
+    validations:
+      required: true
+  - type: input
+    id: plugin-version
+    attributes:
+      label: 插件名和版本 / Plugin name and version
+      placeholder: "@miint-sunny/dsh-media-look 0.1.0"
+    validations:
+      required: true
+  - type: input
+    id: system
+    attributes:
+      label: macOS 版本和芯片 / macOS version and chip
+      placeholder: macOS 15.0, Apple M2
+    validations:
+      required: true
+  - type: textarea
+    id: steps
+    attributes:
+      label: 做了什么 / Steps to reproduce
+      description: 包括安装方式：npm 包名或本地 tgz / Include how you installed it, by npm package name or local tgz.
+    validations:
+      required: true
+  - type: textarea
+    id: actual
+    attributes:
+      label: 看到什么 / Actual result
+    validations:
+      required: true
+  - type: textarea
+    id: expected
+    attributes:
+      label: 期望什么 / Expected result
+    validations:
+      required: true
+  - type: textarea
+    id: plugin-rows
+    attributes:
+      label: 未运行的插件行和报错 / Plugin rows not running and exact errors
+      description: 请复制插件页的行名与报错原文，或上传已遮盖个人信息的截图；没有时填写“无” / Copy the row names and errors from the Plugins page, or attach a redacted screenshot. Write “None” if there are no failed rows.
+    validations:
+      required: true

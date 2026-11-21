@@ -1,0 +1,16 @@
+# 离线核对「复用 DSH 模型页的 key」：三家路由照模型页的凭据名，接口地址指向本机的抓包服务（probe-reuse.mjs），请求不出网。
+- id: llm-pi-ai
+  config:
+    providers:
+      google:
+        apiKeyEnv: GOOGLE_API_KEY
+        baseURL: http://127.0.0.1:3197
+      openai:
+        apiKeyEnv: OPENAI_API_KEY
+        baseURL: http://127.0.0.1:3197
+      xiaomi:
+        apiKeyEnv: XIAOMI_API_KEY
+        baseURL: http://127.0.0.1:3197
+- insert:
+    - id: probe-reuse
+      name: ./probe-reuse.mjs

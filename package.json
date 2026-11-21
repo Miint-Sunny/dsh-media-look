@@ -1,0 +1,88 @@
+{
+  "name": "@miint-sunny/dsh-media-look",
+  "version": "0.1.0",
+  "license": "MIT",
+  "publishConfig": {
+    "access": "public"
+  },
+  "description": "为模型读取图片、视频、音频、网页、文档、文件夹和 ZIP 压缩包；macOS 上还能截取屏幕和窗口。DSH 插件入口提供 look、look_zoom、look_find、look_fetch 四个工具，和 mcp/ 里的 MCP 入口共用核心。",
+  "type": "module",
+  "main": "lib/index.js",
+  "exports": {
+    ".": "./lib/index.js",
+    "./client": {
+      "default": "./lib/client.js"
+    },
+    "./locale/*.json": "./locale/*.json",
+    "./cordis.patch.yml": "./cordis.patch.yml",
+    "./package.json": "./package.json"
+  },
+  "files": [
+    "lib",
+    "locale",
+    "cordis.patch.yml",
+    "README.md",
+    "README.en.md",
+    "LICENSE",
+    "LICENSES/Apache-2.0.txt",
+    "NOTICE",
+    "scripts/install-ocr.mjs",
+    "scripts/ocr-install-lock.json",
+    "scripts/ocr-smoke.mjs"
+  ],
+  "engines": {
+    "node": ">=22.19.0",
+    "dsh": ">=0.2.2-rc.2 <0.3.0-0"
+  },
+  "scripts": {
+    "test": "node --test test/*.test.js test/*.test.mjs",
+    "export:public": "node scripts/public-release.mjs export",
+    "public:check": "node scripts/public-release.mjs check",
+    "public:sync": "node scripts/public-release.mjs sync"
+  },
+  "dsh": {
+    "bundle": {
+      "patch": "./cordis.patch.yml"
+    },
+    "client": {
+      "platform": "web",
+      "inject": [
+        "@deepseek-ai/dsh-client-locale",
+        "@deepseek-ai/dsh-client-ui-renderer",
+        "@deepseek-ai/dsh-client-ui-tool",
+        "@deepseek-ai/dsh-client-ui-plugin-manager"
+      ]
+    }
+  },
+  "peerDependencies": {
+    "@deepseek-ai/cordis": "~4.1.0",
+    "@deepseek-ai/dsh-credentials": ">=0.2.2-rc.2 <0.3.0-0",
+    "@deepseek-ai/dsh-llm": ">=0.2.2-rc.2 <0.3.0-0",
+    "@deepseek-ai/dsh-session": ">=0.2.2-rc.2 <0.3.0-0",
+    "@deepseek-ai/dsh-tools": ">=0.2.2-rc.2 <0.3.0-0",
+    "@deepseek-ai/schemastery": "^3.18.4",
+    "sharp": "0.35.5"
+  },
+  "dependencies": {
+    "defuddle": "0.19.6",
+    "linkedom": "0.18.15",
+    "puppeteer-core": "25.16.0"
+  },
+  "bundleDependencies": [
+    "defuddle",
+    "linkedom",
+    "puppeteer-core"
+  ],
+  "devDependencies": {
+    "@deepseek-ai/schemastery": "3.18.5",
+    "dsh-ui-guard": "https://github.com/Miint-Sunny/dsh-ui-guard/releases/download/v0.1.0/dsh-ui-guard-0.1.0.tgz"
+  },
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/Miint-Sunny/dsh-media-look.git"
+  },
+  "bugs": {
+    "url": "https://github.com/Miint-Sunny/dsh-media-look/issues"
+  },
+  "homepage": "https://github.com/Miint-Sunny/dsh-media-look#readme"
+}

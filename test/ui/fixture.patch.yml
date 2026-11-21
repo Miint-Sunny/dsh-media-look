@@ -1,0 +1,14 @@
+# 检查卡片用的临时网页 profile：脚本模型、预设结果，会话记录不压缩，方便直接读。
+- id: agent-default-model
+  config:
+    provider: look-fixture
+    model: scripted
+- id: session-persistence-jsonl
+  config:
+    root: !!js dshHomePath('sessions')
+    compression: none
+- insert:
+    - id: look-fixture
+      name: ./look-fixture.mjs
+    - id: look-stub
+      name: ./look-stub.mjs

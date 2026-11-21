@@ -1,0 +1,492 @@
+import test from 'node:test'
+import assert from 'node:assert/strict'
+import http from 'node:http'
+import dgram from 'node:dgram'
+import { once } from 'node:events'
+import { access, mkdir, mkdtemp, readdir, rm } from 'node:fs/promises'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
+import puppeteer from 'puppeteer-core'
+import sharp from 'sharp'
+import Schema from '@deepseek-ai/schemastery'
+import { createConfig } from '../../lib/config.js'
+import { createLookup } from '../../lib/look/web/address.js'
+import { startGuardProxy } from '../../lib/look/web/proxy.js'
+import { createChrome } from '../../lib/look/web/chrome.js'
+
+const defaults = createConfig(Schema).resolveConfig({})
+const chromeAvailable = await access(defaults.web.chrome.path).then(() => true, () => false)
+// 假的 launch 不看路径；本机没装 Chrome 或 Edge 时默认路径为空，渲染在启动前就报未找到，所以这些用例给固定路径。
+const fakeChrome = { path: '/fixture/Google Chrome' }
+const deferred = () => { let resolve; const promise = new Promise(done => { resolve = done }); return { promise, resolve } }
+async function fixture(t, { launch = puppeteer.launch, allowedPorts = [80,443], chrome = {}, web = {}, lookup } = {}) {
+  const tmpRoot = await mkdtemp(join(tmpdir(), 'media-look-chrome-test-'))
+  const config = { ...defaults, web: { ...defaults.web, ...web, allowedPorts, chrome: { ...defaults.web.chrome, ...chrome } } }
+  let proxy, starts = 0
+  const instance = createChrome({ config, tmpRoot, launch, proxy: async options => {
+    starts++
+    proxy = await startGuardProxy({ ...options, lookup: lookup ?? createLookup({ lookup: (_host,_opts,cb) => cb(null,[{ address:'10.0.0.1', family:4 }]) }) })
+    return proxy
+  } })
+  t.after(async () => { await instance.close(); await rm(tmpRoot, { recursive:true, force:true }) })
+  return { instance, tmpRoot, get proxy() { return proxy }, get starts() { return starts } }
+}
+async function serve(t, handler) {
+  const server = http.createServer(handler); server.listen(0, '127.0.0.1'); await once(server, 'listening')
+  t.after(() => new Promise(resolve => { server.closeAllConnections(); server.close(resolve) }))
+  return server.address().port
+}
+const localLookup = createLookup({ lookup: (host,_opts,cb) => cb(null,[{ address:host === 'article.test' || host === 'other.test' ? '127.0.0.1' : '10.0.0.1', family:4 }]), isAllowed: ip => ip === '127.0.0.1' })
+function recordingLaunch(records, customize) {
+  return async options => {
+    const browser = await puppeteer.launch(options)
+    records.push({ process:browser.process(), profile:options.userDataDir })
+    if (customize) {
+      const newPage = browser.newPage.bind(browser)
+      browser.newPage = async () => { const page = await newPage(); await customize(page, browser); return page }
+    }
+    return browser
+  }
+}
+function dead(child) { assert.ok(child.exitCode !== null || child.signalCode !== null, '浏览器进程应已退出') }
+
+test('代理按需启动，close之前没渲染就不启动', async t => {
+  const f = await fixture(t)
+  assert.equal(f.starts, 0)
+  await f.instance.close()
+  assert.equal(f.starts, 0)
+  await assert.rejects(f.instance.render('https://article.test/'), { code:'fetch_failed' })
+})
+test('真的Chrome：主文档已返回403时，后续超时保留拒绝状态', { skip:!chromeAvailable }, async t => {
+  const port = await serve(t, (req,res) => {
+    if (req.url === '/pending.png') return
+    res.writeHead(403, { 'Content-Type':'text/html' })
+    res.end('<title>Forbidden</title><img src="/pending.png">')
+  })
+  let mainStatus
+  const launch = recordingLaunch([], async page => {
+    const goto = page.goto.bind(page)
+    page.goto = async (url, options) => {
+      const response = await goto(url, { ...options, waitUntil:'domcontentloaded' })
+      mainStatus = response.status()
+      // 图片请求保持打开，从主响应到达后开始计算等待 load 的时间。
+      await page.waitForFunction(() => document.readyState === 'complete', { timeout:100 })
+      return response
+    }
+  })
+  const f = await fixture(t, { allowedPorts:[port], lookup:localLookup, launch })
+  await assert.rejects(f.instance.render(`http://article.test:${port}/`), { code:'fetch_failed', webReason:'timeout', httpStatus:403 })
+  assert.equal(mainStatus, 403)
+})
+
+test('真的Chrome：脚本和子框架访问本机秘密服务器都被代理阻挡', { skip:!chromeAvailable }, async t => {
+  let hits = 0
+  const port = await serve(t, (_req,res) => { hits++; res.end('secret') })
+  const records = []
+  const f = await fixture(t, { allowedPorts:[port,443], launch:recordingLaunch(records, async page => {
+    page.goto = async () => {
+      await page.setContent(`<title>隔离网页</title><script>fetch('http://127.0.0.1:${port}/secret').catch(()=>{})</script><iframe src="http://127.0.0.1:${port}/secret-frame"></iframe>`, { waitUntil:'networkidle0' })
+      return { status:() => 200, headers:() => ({}) }
+    }
+  }) })
+  const result = await f.instance.render('https://article.test/')
+  assert.equal(result.title, '隔离网页')
+  assert.equal(hits, 0)
+  assert.ok(f.proxy.blocked() >= 2)
+  assert.ok(result.notes.some(note => note.includes('安全限制')))
+  dead(records[0].process)
+  assert.deepEqual(await readdir(f.tmpRoot), [])
+})
+
+test('真的Chrome：浏览器自己发起的请求不出代理，只连网页请求过的主机', { skip:!chromeAvailable }, async t => {
+  const asked = []
+  const lookup = createLookup({ lookup: (host,_opts,cb) => { asked.push(host); cb(null,[{ address:host === 'article.test' || host === 'other.test' ? '127.0.0.1' : '10.0.0.1', family:4 }]) }, isAllowed: ip => ip === '127.0.0.1' })
+  let imageHits = 0
+  const imagePort = await serve(t, (_req,res) => { imageHits++; res.writeHead(200,{ 'Content-Type':'image/svg+xml' }); res.end('<svg xmlns="http://www.w3.org/2000/svg" width="4" height="4"/>') })
+  // 页面正文拖 3 秒才结束，让 Chrome 的后台服务有时间发请求。
+  const port = await serve(t, (_req,res) => {
+    res.writeHead(200,{ 'Content-Type':'text/html; charset=utf-8' })
+    res.write(`<title>本机页</title><img src="http://other.test:${imagePort}/a.svg">`)
+    setTimeout(() => res.end('<p>完</p>'), 3000)
+  })
+  const f = await fixture(t, { allowedPorts:[port,imagePort], lookup })
+  const result = await f.instance.render(`http://article.test:${port}/`)
+  assert.equal(result.title, '本机页')
+  assert.equal(imageHits, 1)
+  assert.deepEqual([...new Set(asked)].sort(), ['article.test','other.test'])
+  assert.equal(f.proxy.blocked(), 0)
+  assert.ok(!result.notes.some(note => note.includes('安全限制')))
+})
+
+test('真的Chrome：网页触发的下载被拒绝，不写进下载目录', { skip:!chromeAvailable }, async t => {
+  const home = await mkdtemp(join(tmpdir(), 'media-look-chrome-home-'))
+  t.after(() => rm(home, { recursive:true, force:true }))
+  await mkdir(join(home, 'Downloads'))
+  let downloads = 0
+  const port = await serve(t, (req,res) => {
+    if (req.url === '/note') { downloads++; res.writeHead(200,{ 'Content-Type':'text/plain', 'Content-Disposition':'attachment; filename="media-look-probe.txt"' }); res.end('planted'); return }
+    res.writeHead(200,{ 'Content-Type':'text/html; charset=utf-8' })
+    res.end(`<title>下载页</title><script>const a=document.createElement('a');a.href='/note';a.download='';document.documentElement.append(a);a.click()</script>`)
+  })
+  // 把 Chrome 的家目录指到临时目录，没拦住时文件也只会落在这里。
+  const launch = options => puppeteer.launch({ ...options, env:{ ...options.env, HOME:home, CFFIXED_USER_HOME:home } })
+  const f = await fixture(t, { allowedPorts:[port], lookup:localLookup, launch })
+  const result = await f.instance.render(`http://article.test:${port}/`)
+  assert.equal(result.title, '下载页')
+  await new Promise(resolve => setTimeout(resolve, 500))
+  assert.deepEqual(await readdir(join(home, 'Downloads')), [])
+})
+
+test('真的Chrome：渲染后的 HTML 超过 web.maxPageMB 时报 too_large，不交出正文', { skip:!chromeAvailable }, async t => {
+  const port = await serve(t, (_req,res) => {
+    res.writeHead(200,{ 'Content-Type':'text/html; charset=utf-8' })
+    res.end(`<title>大页</title><script>document.documentElement.append('字'.repeat(1200000))</script>`)
+  })
+  const f = await fixture(t, { allowedPorts:[port], lookup:localLookup, web:{ maxPageMB:1 } })
+  await assert.rejects(f.instance.render(`http://article.test:${port}/`), { code:'too_large' })
+})
+
+test('启动 Chrome 时不接管宿主进程的 SIGINT、SIGTERM、SIGHUP，也不允许下载', async t => {
+  const seen = []
+  const f = await fixture(t, { chrome: fakeChrome, launch: async options => { seen.push(options); throw new Error('不真的启动') } })
+  await assert.rejects(f.instance.render('https://article.test/'))
+  assert.equal(seen.length, 1)
+  assert.equal(seen[0].handleSIGINT, false); assert.equal(seen[0].handleSIGTERM, false); assert.equal(seen[0].handleSIGHUP, false)
+  assert.deepEqual(seen[0].downloadBehavior, { policy:'deny' })
+})
+
+test('真的Chrome：顶层私有地址拒绝为blocked_url而非网页403', { skip:!chromeAvailable }, async t => {
+  let hits = 0
+  const port = await serve(t, (_req,res) => { hits++; res.end('secret') })
+  const f = await fixture(t, { allowedPorts:[port] })
+  await assert.rejects(f.instance.render(`http://127.0.0.1:${port}/secret`), { code:'blocked_url' })
+  assert.equal(hits, 0)
+  assert.deepEqual(await readdir(f.tmpRoot), [])
+})
+
+test('真的Chrome：页面超时后进程与临时配置目录都已清理', { skip:!chromeAvailable }, async t => {
+  const reached = deferred()
+  const port = await serve(t, () => reached.resolve())
+  const records = []
+  const f = await fixture(t, { allowedPorts:[port], lookup:localLookup, chrome:{ pageTimeoutSeconds:2 }, launch:recordingLaunch(records) })
+  const result = f.instance.render(`http://article.test:${port}/hang`)
+  const rejected = assert.rejects(result, error => error.code === 'fetch_failed' && error.webReason === 'timeout' && /超时/.test(error.message))
+  await rejected
+  assert.equal(records.length, 1)
+  dead(records[0].process)
+  assert.deepEqual(await readdir(f.tmpRoot), [])
+})
+
+test('真的Chrome：取消与close会清理在途渲染并拒绝排队请求', { skip:!chromeAvailable }, async t => {
+  const reached = deferred()
+  const port = await serve(t, () => reached.resolve())
+  const records = []
+  const f = await fixture(t, { allowedPorts:[port], lookup:localLookup, chrome:{ maxBrowsers:1 }, launch:recordingLaunch(records) })
+  const controller = new AbortController()
+  const first = f.instance.render(`http://article.test:${port}/hang`, { signal:controller.signal })
+  const firstRejected = assert.rejects(first, { code:'fetch_failed' })
+  await reached.promise
+  const queued = f.instance.render(`http://article.test:${port}/queued`)
+  const queuedRejected = assert.rejects(queued, { code:'fetch_failed' })
+  controller.abort()
+  await f.instance.close()
+  await Promise.all([firstRejected,queuedRejected])
+  assert.equal(records.length, 1)
+  dead(records[0].process)
+  assert.deepEqual(await readdir(f.tmpRoot), [])
+})
+
+test('三个render最多两个同时运行，第三个等前一个退出再开始', async t => {
+  const entered = [deferred(),deferred(),deferred()]
+  const released = [deferred(),deferred(),deferred()]
+  let launches = 0, running = 0, peak = 0
+  const launch = async () => {
+    const index = launches++; running++; peak = Math.max(peak,running)
+    return { process:() => null, async close() { running-- }, async newPage() { return {
+      async setViewport() {}, async setRequestInterception() {}, on() {}, async setBypassServiceWorker() {},
+      async goto() { entered[index].resolve(); await released[index].promise; return { status:() => 200, headers:() => ({}) } },
+      async evaluate() { return 0 }, async content() { return '<title>完成</title>' }, async title() { return '完成' }, url:() => 'https://article.test/',
+    } } }
+  }
+  const f = await fixture(t, { chrome: fakeChrome, launch })
+  const jobs = [0,1,2].map(() => f.instance.render('https://article.test/'))
+  await Promise.all([entered[0].promise,entered[1].promise])
+  assert.equal(launches, 2)
+  released[0].resolve(); await entered[2].promise
+  released[1].resolve(); released[2].resolve()
+  assert.equal((await Promise.all(jobs)).length, 3)
+  assert.equal(peak, 2)
+  assert.equal(running, 0)
+  // 每次渲染单开一个守卫代理。
+  assert.equal(f.starts, 3)
+  assert.deepEqual(await readdir(f.tmpRoot), [])
+})
+
+test('真的Chrome：截图按配置截断，保留Chrome自身UA，WebRTC只允许代理', { skip:!chromeAvailable }, async t => {
+  const records = []
+  let commandLine, ua
+  const f = await fixture(t, { chrome:{ maxScreenshotHeight:300, viewportWidth:400 }, launch:recordingLaunch(records, async (page,browser) => {
+    const cdp = await browser.target().createCDPSession()
+    commandLine = (await cdp.send('Browser.getBrowserCommandLine')).arguments
+    await cdp.detach()
+    page.goto = async () => {
+      await page.setContent('<title>长页</title><div style="height:1200px">正文</div>')
+      ua = await page.evaluate(() => navigator.userAgent)
+      return { status:() => 200, headers:() => ({}) }
+    }
+  }) })
+  const result = await f.instance.render('https://article.test/', { screenshot:true })
+  assert.equal(result.screenshot.readUInt32BE(16), 400)
+  assert.equal(result.screenshot.readUInt32BE(20), 300)
+  assert.equal(result.screenshotTruncated, true)
+  assert.ok(result.notes.some(note => /截断/.test(note)))
+  assert.match(ua, /HeadlessChrome\/\d+\./)
+  assert.doesNotMatch(ua,/media-look/)
+  assert.ok(commandLine.includes('--webrtc-ip-handling-policy=disable_non_proxied_udp'))
+  assert.ok(commandLine.includes('--proxy-bypass-list=<-loopback>'))
+})
+
+test('真的Chrome：cookie只送匹配站点，跳转到其他主机不携带', { skip:!chromeAvailable }, async t => {
+  const seen = []
+  const port = await serve(t, (req,res) => {
+    seen.push({ host:req.headers.host, cookie:req.headers.cookie ?? '' })
+    if (req.url === '/start') { res.writeHead(302, { location:`http://other.test:${port}/end` }); res.end() }
+    else res.end('<title>终点</title><p>正文</p>')
+  })
+  const f = await fixture(t, { allowedPorts:[port], lookup:localLookup })
+  await f.instance.render(`http://article.test:${port}/start`, { cookies:[
+    { name:'session', value:'private-value', domain:'article.test', path:'/', secure:false, httpOnly:true, expires:0, hostOnly:true },
+    { name:'wrong', value:'must-not-send', domain:'other.test', path:'/', secure:false, httpOnly:false, expires:0, hostOnly:true },
+  ] })
+  assert.equal(seen.find(item => item.host.startsWith('article.test')).cookie, 'session=private-value')
+  assert.ok(seen.filter(item => item.host.startsWith('other.test')).every(item => item.cookie === ''))
+})
+
+test('真的Chrome：父域cookie只能发给起始授权主机，兄弟域跳转不携带', { skip:!chromeAvailable }, async t => {
+  const seen = []
+  const port = await serve(t, (req,res) => {
+    seen.push({ host:req.headers.host, cookie:req.headers.cookie ?? '' })
+    if (req.url === '/chapter/start') { res.writeHead(302, { location:`http://other.example.test:${port}/chapter/end` }); res.end() }
+    else res.end('<title>兄弟域正文</title>')
+  })
+  const lookup = createLookup({ lookup:(host,_opts,cb) => cb(null,[{ address:['app.example.test','other.example.test'].includes(host) ? '127.0.0.1' : '10.0.0.1',family:4 }]),isAllowed:ip => ip === '127.0.0.1' })
+  const f = await fixture(t, { allowedPorts:[port],lookup,web:{ cookies:[{ hosts:['app.example.test'],file:'/unused-approved-cookie-copy' }] } })
+  await f.instance.render(`http://app.example.test:${port}/chapter/start`, { cookies:[
+    { name:'session',value:'parent-domain-secret',domain:'example.test',path:'/chapter',secure:false,httpOnly:true,expires:0,hostOnly:false },
+    { name:'expired',value:'expired-secret',domain:'example.test',path:'/chapter',secure:false,httpOnly:true,expires:1,hostOnly:false },
+    { name:'otherPath',value:'wrong-path-secret',domain:'example.test',path:'/private',secure:false,httpOnly:true,expires:0,hostOnly:false },
+  ] })
+  assert.equal(seen.find(item => item.host.startsWith('app.example.test')).cookie,'session=parent-domain-secret')
+  const sibling = seen.filter(item => item.host.startsWith('other.example.test'))
+  assert.ok(sibling.length > 0)
+  assert.ok(sibling.every(item => item.cookie === ''))
+})
+
+test('真的Chrome：后续API请求使用自己的path cookie，HTTP不发送Secure cookie', { skip:!chromeAvailable }, async t => {
+  const seen = new Map()
+  const port = await serve(t,(req,res) => {
+    seen.set(req.url,req.headers.cookie ?? '')
+    if (req.url === '/article') {
+      res.writeHead(200,{ 'content-type':'text/html' })
+      res.end('<title>文章</title><script>fetch("/api/session").then(response=>response.text()).then(text=>document.body.dataset.session=text)</script>')
+    } else res.end('session-ready')
+  })
+  const f = await fixture(t,{ allowedPorts:[port],lookup:localLookup })
+  await f.instance.render(`http://article.test:${port}/article`,{ cookies:[
+    { name:'root',value:'plain',domain:'article.test',path:'/',secure:false,httpOnly:true,expires:0,hostOnly:true },
+    { name:'api',value:'session',domain:'article.test',path:'/api',secure:false,httpOnly:true,expires:0,hostOnly:true },
+    { name:'httpsOnly',value:'secure',domain:'article.test',path:'/',secure:true,httpOnly:true,expires:0,hostOnly:true },
+  ] })
+  assert.equal(seen.get('/article'),'root=plain')
+  assert.deepEqual(seen.get('/api/session')?.split('; ').sort(),['api=session','root=plain'])
+})
+
+test('HTTP起始页预装Secure cookie时只使用HTTPS设置来源，不改变导航地址', async t => {
+  let installed = [], navigated
+  const launch = async () => ({ process:() => null,async close() {},async newPage() { return {
+    async setViewport() {},async setBypassServiceWorker() {},async setRequestInterception() {},on() {},
+    async setCookie(...cookies) { installed = cookies },
+    async goto(url) { navigated = url; return { status:() => 200,headers:() => ({}) } },
+    async evaluate() { return 0 },async content() { return '<title>文章</title>' },async title() { return '文章' },url:() => navigated,
+  } } })
+  const f = await fixture(t,{ chrome:fakeChrome,launch,allowedPorts:[8080] })
+  await f.instance.render('http://app.example.test:8080/article',{ cookies:[
+    { name:'secureSession',value:'session',domain:'app.example.test',path:'/api',secure:true,httpOnly:true,expires:4102444800,hostOnly:true },
+    { name:'parent',value:'narrowed',domain:'example.test',path:'/sso',secure:true,httpOnly:true,expires:0,hostOnly:false },
+  ] })
+  assert.deepEqual(installed,[
+    { name:'secureSession',value:'session',path:'/api',secure:true,httpOnly:true,url:'https://app.example.test:8080/article',expires:4102444800 },
+    { name:'parent',value:'narrowed',path:'/sso',secure:true,httpOnly:true,domain:'.app.example.test' },
+  ])
+  assert.equal(navigated,'http://app.example.test:8080/article')
+})
+
+test('代理启动失败后仍能close并删掉临时配置目录', async t => {
+  const tmpRoot = await mkdtemp(join(tmpdir(), 'media-look-chrome-failed-proxy-'))
+  t.after(() => rm(tmpRoot,{ recursive:true,force:true }))
+  const instance = createChrome({ config:{ ...defaults, web:{ ...defaults.web, chrome:{ ...defaults.web.chrome, ...fakeChrome } } }, tmpRoot, proxy:async () => { throw Error('listen failed') } })
+  await assert.rejects(instance.render('https://article.test/'), { code:'fetch_failed' })
+  await instance.close()
+  assert.deepEqual(await readdir(tmpRoot), [])
+})
+
+test('真的Chrome：close不能正常结束浏览器时杀进程并清理配置', { skip:!chromeAvailable }, async t => {
+  const records = []
+  const f = await fixture(t, { launch:recordingLaunch(records, async (page,browser) => {
+    page.goto = async () => { await page.setContent('<title>结束</title>'); return { status:() => 200, headers:() => ({}) } }
+    browser.close = () => new Promise(() => {})
+  }) })
+  await f.instance.render('https://article.test/')
+  dead(records[0].process)
+  assert.deepEqual(await readdir(f.tmpRoot), [])
+})
+
+test('真的Chrome：每次render配置独立，前次cookie不进入下一次', { skip:!chromeAvailable }, async t => {
+  const seen = [], records = []
+  const port = await serve(t, (req,res) => { if (req.url === '/article') seen.push(req.headers.cookie ?? ''); res.end('<title>正文</title>') })
+  const f = await fixture(t, { allowedPorts:[port], lookup:localLookup, launch:recordingLaunch(records) })
+  const url = `http://article.test:${port}/article`
+  await f.instance.render(url, { cookies:[{ name:'session', value:'one-time', domain:'article.test', path:'/', secure:false, httpOnly:true, expires:0, hostOnly:true }] })
+  await f.instance.render(url)
+  assert.deepEqual(seen,['session=one-time',''])
+  assert.notEqual(records[0].profile,records[1].profile)
+  assert.deepEqual(await readdir(f.tmpRoot), [])
+})
+
+test('真的Chrome：HTTPS私有目标被拒绝为blocked_url', { skip:!chromeAvailable }, async t => {
+  let hits = 0
+  const port = await serve(t, (_req,res) => { hits++; res.end('secret') })
+  const f = await fixture(t, { allowedPorts:[port] })
+  await assert.rejects(f.instance.render(`https://127.0.0.1:${port}/secret`), { code:'blocked_url' })
+  assert.equal(hits,0)
+})
+
+test('真的Chrome：WebRTC候选收集完成后仍未向本机STUN端口发送UDP', { skip:!chromeAvailable }, async t => {
+  const udp = dgram.createSocket('udp4')
+  let packets = 0
+  udp.on('message', () => packets++)
+  udp.bind(0,'127.0.0.1'); await once(udp,'listening')
+  t.after(() => new Promise(resolve => udp.close(resolve)))
+  const port = udp.address().port
+  let gathered = false
+  const f = await fixture(t, { launch:recordingLaunch([], async page => {
+    page.goto = async () => {
+      await page.setContent('<title>WebRTC检查</title>')
+      gathered = await page.evaluate(async port => {
+        const peer = new RTCPeerConnection({ iceServers:[{ urls:`stun:127.0.0.1:${port}` }] })
+        try {
+          const complete = new Promise(resolve => peer.addEventListener('icegatheringstatechange', () => { if (peer.iceGatheringState === 'complete') resolve(true) }))
+          peer.createDataChannel('probe')
+          await peer.setLocalDescription(await peer.createOffer())
+          return await complete
+        } finally { peer.close() }
+      },port)
+      return { status:() => 200, headers:() => ({}) }
+    }
+  }) })
+  await f.instance.render('https://article.test/')
+  assert.equal(gathered,true)
+  assert.equal(packets,0)
+})
+
+test('真的Chrome：整页截图加载范围内的原生和观察器懒加载图片', { skip:!chromeAvailable }, async t => {
+  const requested = new Set()
+  const port = await serve(t, (req,res) => {
+    if (req.url.endsWith('.svg')) {
+      requested.add(req.url)
+      res.writeHead(200,{ 'content-type':'image/svg+xml' })
+      res.end('<svg xmlns="http://www.w3.org/2000/svg" width="80" height="60"><rect width="80" height="60" fill="#00aa00"/></svg>')
+      return
+    }
+    res.writeHead(200,{ 'content-type':'text/html' })
+    res.end(`<style>body{margin:0;height:7000px}img{position:absolute;width:80px;height:60px;left:0}</style>
+      <img loading="lazy" style="top:5000px" src="/native.svg">
+      <img data-src="/observed.svg" style="top:5500px">
+      <img data-src="/beyond-cap.svg" style="top:6500px">
+      <script>const observer=new IntersectionObserver(entries=>{for(const entry of entries)if(entry.isIntersecting){entry.target.src=entry.target.dataset.src;observer.unobserve(entry.target)}});document.querySelectorAll('[data-src]').forEach(image=>observer.observe(image))</script>`)
+  })
+  const f = await fixture(t,{ allowedPorts:[port],lookup:localLookup,chrome:{ viewportWidth:400,maxScreenshotHeight:6000 } })
+  const result = await f.instance.render(`http://article.test:${port}/`,{ screenshot:true })
+  assert.ok(requested.has('/native.svg'),'应请求截图范围内的原生懒加载图片')
+  assert.ok(requested.has('/observed.svg'),'应触发截图范围内的观察器懒加载图片')
+  assert.equal(requested.has('/beyond-cap.svg'),false)
+  for (const top of [5020,5520]) {
+    const pixel = await sharp(result.screenshot).extract({ left:20,top,width:1,height:1 }).removeAlpha().raw().toBuffer()
+    assert.deepEqual([...pixel],[0,170,0])
+  }
+  assert.equal(result.screenshot.readUInt32BE(20),6000)
+  assert.equal(result.screenshotTruncated,true)
+})
+
+test('真的Chrome：截图说明范围内加载失败的图片和字体', { skip:!chromeAvailable }, async t => {
+  const port = await serve(t,(req,res) => {
+    if (req.url !== '/') { res.writeHead(404); res.end(); return }
+    res.writeHead(200,{ 'content-type':'text/html' })
+    res.end('<style>@font-face{font-family:Missing;src:url(/missing.woff2)}body{font-family:Missing}</style><p>正文</p><img width="80" height="60" src="/missing.png">')
+  })
+  const f = await fixture(t,{ allowedPorts:[port],lookup:localLookup })
+  const result = await f.instance.render(`http://article.test:${port}/`,{ screenshot:true })
+  assert.ok(result.screenshot.length > 0)
+  assert.ok(result.notes.some(note => /1.*图片.*未.*加载/.test(note)))
+  assert.ok(result.notes.some(note => /1.*字体.*未.*加载/.test(note)))
+})
+
+test('真的Chrome：截图懒加载资源挂起仍遵守总超时并清理进程', { skip:!chromeAvailable }, async t => {
+  let imageRequested = false
+  const port = await serve(t,(req,res) => {
+    if (req.url === '/hang.png') { imageRequested = true; return }
+    res.writeHead(200,{ 'content-type':'text/html' })
+    res.end('<style>body{height:6000px}img{position:absolute;top:5000px;width:80px;height:60px}</style><img loading="lazy" src="/hang.png">')
+  })
+  const records = []
+  const f = await fixture(t,{ allowedPorts:[port],lookup:localLookup,chrome:{ pageTimeoutSeconds:3,maxScreenshotHeight:6000,viewportWidth:400 },launch:recordingLaunch(records) })
+  await assert.rejects(f.instance.render(`http://article.test:${port}/`,{ screenshot:true }),error => error.code === 'fetch_failed' && /超时/.test(error.message))
+  assert.equal(imageRequested,true)
+  dead(records[0].process)
+  assert.deepEqual(await readdir(f.tmpRoot),[])
+})
+
+const transparentPixel = 'data:image/svg+xml,%3Csvg xmlns="http://www.w3.org/2000/svg" width="1" height="1"/%3E'.replaceAll('"','%22')
+
+test('真的Chrome：截图在初始上限内滚动加载占位图，复位顶部并返回更新后的HTML', { skip:!chromeAvailable }, async t => {
+  const requested = new Set()
+  const port = await serve(t,(req,res) => {
+    if (req.url.endsWith('.svg')) {
+      requested.add(req.url)
+      res.writeHead(200,{ 'content-type':'image/svg+xml' })
+      res.end('<svg xmlns="http://www.w3.org/2000/svg" width="80" height="60"><rect width="80" height="60" fill="#00aa00"/></svg>')
+      return
+    }
+    res.writeHead(200,{ 'content-type':'text/html' })
+    res.end(`<style>body{margin:0;height:7000px}img{position:absolute;left:0;width:80px;height:60px}</style>
+      <img src="${transparentPixel}" data-src="/scroll-a.svg" style="top:2500px">
+      <img src="${transparentPixel}" data-src="/scroll-b.svg" style="top:5000px">
+      <img src="${transparentPixel}" data-src="/beyond-cap.svg" style="top:6500px">
+      <script>addEventListener('scroll',()=>{document.body.dataset.scrollY=scrollY;for(const image of document.images){const rect=image.getBoundingClientRect();if(rect.top<innerHeight&&rect.bottom>0&&image.dataset.src){image.src=image.dataset.src;delete image.dataset.src;image.onload=()=>image.dataset.loaded='yes'}}})</script>`)
+  })
+  const f = await fixture(t,{ allowedPorts:[port],lookup:localLookup,chrome:{ viewportWidth:400,maxScreenshotHeight:6000 } })
+  const result = await f.instance.render(`http://article.test:${port}/`,{ screenshot:true })
+  assert.ok(requested.has('/scroll-a.svg'))
+  assert.ok(requested.has('/scroll-b.svg'))
+  assert.equal(requested.has('/beyond-cap.svg'),false)
+  assert.match(result.html,/data-scroll-y="0"/)
+  assert.equal((result.html.match(/data-loaded="yes"/g) ?? []).length,2)
+  for (const top of [2520,5020]) {
+    const pixel = await sharp(result.screenshot).extract({ left:20,top,width:1,height:1 }).removeAlpha().raw().toBuffer()
+    assert.deepEqual([...pixel],[0,170,0])
+  }
+})
+
+test('真的Chrome：未替换的1像素data-src占位图必须写入截图说明', { skip:!chromeAvailable }, async t => {
+  let unexpectedImage = false
+  const port = await serve(t,(req,res) => {
+    if (req.url === '/not-started.svg') unexpectedImage = true
+    res.writeHead(200,{ 'content-type':'text/html' })
+    res.end(`<img width="80" height="60" src="${transparentPixel}" data-src="/not-started.svg">`)
+  })
+  const f = await fixture(t,{ allowedPorts:[port],lookup:localLookup })
+  const result = await f.instance.render(`http://article.test:${port}/`,{ screenshot:true })
+  assert.ok(result.screenshot.length > 0)
+  assert.ok(result.notes.some(note => /1.*图片.*未.*加载/.test(note)))
+  assert.equal(unexpectedImage,false)
+})
