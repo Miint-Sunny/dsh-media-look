@@ -4,7 +4,7 @@ import { mkdtemp, mkdir, realpath, rm, symlink, writeFile } from 'node:fs/promis
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import Schema from '@deepseek-ai/schemastery'
-import { loadLookConfig, mergeConfig, readSharedConfig, resolveLookConfig } from '../../lib/look/config.js'
+import { loadLookConfig, overlayConfig, readSharedConfig, resolveLookConfig } from '../../lib/look/config.js'
 import { createPathGuard } from '../../lib/look/paths.js'
 import { createDocs } from '../../lib/look/doc/index.js'
 import { createJobs } from '../../lib/look/jobs.js'
@@ -32,7 +32,7 @@ for (const platform of ['darwin', 'linux']) for (const entry of ['mcp', 'dsh']) 
     const options = { home, env: {}, Schema, platform }
     const config = entry === 'mcp' ? await loadLookConfig(options) : await (async () => {
       const shared = await readSharedConfig(options)
-      return resolveLookConfig(mergeConfig(shared.raw, raw), { ...options, ...shared })
+      return resolveLookConfig(overlayConfig(shared.raw, raw, shared.file), { ...options, ...shared })
     })()
     const guard = createPathGuard({ allowedRoots: entry === 'mcp' ? config.mcp.allowedRoots : config.allowedRoots,
       deniedPaths: config.deniedPaths, home, cwd: home, configFile: 'fixture', platform })

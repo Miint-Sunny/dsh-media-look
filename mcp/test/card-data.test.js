@@ -8,6 +8,7 @@ import sharp from 'sharp'
 import Schema from '@deepseek-ai/schemastery'
 import { createConfig } from '../../lib/config.js'
 import { createDocs } from '../../lib/look/doc/index.js'
+import { createOcrRuntime } from '../../lib/look/ocr/runtime.js'
 import { createJobs } from '../../lib/look/jobs.js'
 import { createWeb } from '../../lib/look/web/index.js'
 import { stepsOf } from '../../lib/look/web/sites.js'
@@ -137,4 +138,32 @@ test('文档给卡片读取路线、这次识别的引擎和页数，PDF 另给�
   assert.deepEqual(looked.ui.read, [{ stage: 'transcript', state: 'partial', engines: [{ id: 'mimo', cloud: true }], segments: 2, failed: 1, minutes: 1 }, { stage: 'frames', state: 'ok', frames: 2, grids: 1 }])
   assert.deepEqual(looked.ui.coverage, { unit: 'second', done: 60, total: 90 })
   assert.deepEqual(looked.ui.cost, { yuan: 0.01 })
+})
+
+test('本机版面引擎换引擎时，给模型的说明和卡片的「说明」写同样的原因，「读取方式」写实际用的引擎；模型名不带路径', async t => {
+  const dir = await realpath(await mkdtemp(join(tmpdir(), 'look-card-layout-')))
+  t.after(() => rm(dir, { recursive: true, force: true }))
+  await mkdir(join(dir, 'work'))
+  const config = createConfig(Schema).resolveConfig({ offlineOnly: true })
+  const box = [0, 0, 10, 0, 10, 10, 0, 10]
+  // 两个引擎都是假的：PaddleOCR-VL 启动失败，LightOnOCR-3 读出一条公式；运行时和文档层是真的。
+  const ocr = createOcrRuntime({ config, sharp, tmpDir: join(dir, 'work'),
+    cache: { get: async () => undefined, put: async () => {} },
+    io: { withLock: async (key, signal, work) => work(signal), temp: async work => { const stage = await mkdtemp(join(dir, 'stage-')); try { return await work(stage) } finally { await rm(stage, { recursive: true, force: true }) } } },
+    environment: { online: async () => assert.fail('仅本地处理时不应探测网络'), power: async () => 'ac' }, speed: { estimate: async () => ({}), record: async () => {} },
+    local: { available: async () => ({ ok: false, reason: '未安装' }), close: async () => {}, recognize: async () => assert.fail('不应调用文字行识别') },
+    makePaddleVl: () => ({ available: async () => ({ ok: true }), close: async () => {}, recognize: async () => { throw Error('服务启动失败（退出码 1）') } }),
+    makeLightOn: () => ({ available: async () => ({ ok: true }), close: async () => {}, recognize: async () => ({ width: 10, height: 10, ms: 5, text: '$$x^2$$', blocks: [{ type: 'formula', latex: 'x^2', area: [0, 0, 1, 1], box }] }) }),
+    platform: 'darwin', arch: 'arm64' })
+  t.after(() => ocr.close())
+  const docs = createDocs({ config, sharp, tmpDir: join(dir, 'work'), io: {}, ocr, entry: 'dsh' })
+  const image = join(dir, 'formula.png')
+  await sharp({ create: { width: 10, height: 10, channels: 3, background: 'white' } }).png().toFile(image)
+  const looked = await docs.look({ realPath: image, originalPath: image, identity: image, size: (await stat(image)).size }, { target: image, assist: 'layout', images: false }, {})
+  const why = 'PaddleOCR-VL 未完成：服务启动失败（退出码 1）。改用 LightOnOCR-3。'
+  assert.ok(looked.lines.includes(why), looked.lines.join('\n'))
+  assert.ok(looked.ui.notes.includes(why), looked.ui.notes.join('\n'))
+  assert.ok(looked.lines.includes('第 1 页识别：LightOnOCR / LightOnOCR-3-0.8B'), looked.lines.join('\n'))
+  assert.deepEqual(looked.ui.read.find(row => row.stage === 'layout').engines, [{ id: 'LightOnOCR', cloud: false }])
+  assert.ok(looked.material.some(line => line.includes('$$x^2$$')))
 })

@@ -13,7 +13,7 @@ media look 让模型直接查看本机文件和网页：给它一个图片、视
 
 ## 安装、更新和卸载
 
-目前尚未发布到 npm。从 [GitHub Releases](https://github.com/Miint-Sunny/dsh-media-look/releases) 下载 `miint-sunny-dsh-media-look-0.1.0.tgz`，在 DSH「插件」页添加该文件的绝对路径，例如 `/absolute/path/miint-sunny-dsh-media-look-0.1.0.tgz`。示例路径是占位值，请换成实际路径。运行所需的依赖已经打在 tgz 里，安装时不联网。
+目前尚未发布到 npm。从 [GitHub Releases](https://github.com/Miint-Sunny/dsh-media-look/releases) 下载 `miint-sunny-dsh-media-look-0.2.0.tgz`，在 DSH「插件」页添加该文件的绝对路径，例如 `/absolute/path/miint-sunny-dsh-media-look-0.2.0.tgz`。示例路径是占位值，请换成实际路径。运行所需的依赖已经打在 tgz 里，安装时不联网。
 
 发布到 npm 后，在「插件」页添加完整包名 `@miint-sunny/dsh-media-look`。仅按 npm 包名安装的插件提供更新按钮；使用本地 `.tgz` 安装时，先卸载旧包，再添加新 `.tgz` 的绝对路径。卸载可在「插件」页完成。卸载不会自动删除数据目录 `~/.media-look/`；需要保留设置或缓存时请保留该目录。
 
@@ -21,7 +21,7 @@ media look 让模型直接查看本机文件和网页：给它一个图片、视
 
 ## 需要什么
 
-- 仅支持 macOS，已验证 Apple 芯片。Windows 还不支持；Intel Mac 尚未验证。
+- 仅支持 macOS，已验证 Apple 芯片。Windows 还不支持；Intel Mac 不支持本机版面解析（需要 Apple 芯片），其余功能尚未验证。
 - DeepSeek Harness 桌面端：`>=0.2.2-rc.2 <0.3.0-0`（见 `package.json` 的 `engines.dsh`，范围外版本不加载）；已在 App 0.2.2-rc.5 上验证。插件使用 App 自带的运行时；MCP 入口需要 Node.js 22.19 以上。
 - 网页可以直接请求；需要浏览器渲染时使用本机 Chrome。
 - 音视频处理需要 ffmpeg 和 ffprobe，本机转写可选 speech，视频网站下载需要 yt-dlp。默认从 `/opt/homebrew/bin/` 查找，可在配置中填写可执行文件的绝对路径。
@@ -74,7 +74,7 @@ media look 让模型直接查看本机文件和网页：给它一个图片、视
 PDF、图片等先由会话模型看页面图和已有文字。要搜索文字、读公式、表格或插图时，用 `assist` 参数请求辅助：
 
 - `assist="ocr"`：提取文字，本机 PaddleOCR 返回逐行文字和行框。`look_find` 查扫描页时会自动做。
-- `assist="layout"`：解析公式、表格和带位置的插图，优先用本机 LightOnOCR-3，本机未安装或处理失败时使用云端。
+- `assist="layout"`：解析公式、表格和带位置的插图。本机按 `ocr.layout.engines` 的顺序选版面引擎，默认先用 PaddleOCR-VL-1.6，它未安装或解析失败时用 LightOnOCR-3；本机都没有结果时使用云端。
 - `assist="cloud"`：只用云端重新解析这一页，用于本机结果有误时。
 
 ```text
@@ -108,25 +108,27 @@ PDF 文字层、网页、图片、文件夹这些不需要额外模型。下面�
 cd ~/.dsh/profiles/desktop/node_modules/@miint-sunny/dsh-media-look
 # 只核对清单和远端文件信息，不下载
 ELECTRON_RUN_AS_NODE=1 "/Applications/DeepSeek Harness.app/Contents/MacOS/DeepSeek Harness" scripts/install-ocr.mjs --preflight
-# 确认下面的清单后再下载
+# 确认下面的清单后再下载；要 LightOnOCR-3 时在末尾加 --with-lighton
 ELECTRON_RUN_AS_NODE=1 "/Applications/DeepSeek Harness.app/Contents/MacOS/DeepSeek Harness" scripts/install-ocr.mjs --install
 ```
 
 需要走代理时，在这两条命令前加 `NODE_USE_ENV_PROXY=1 HTTPS_PROXY=<你的代理地址>`。
 
-安装位置固定为 `~/.media-look/ocr/`，总下载量约 2.18 GB：
+安装目录默认是 `~/.media-look/ocr/`，可用 `--root <目录>` 指定其他目录。`--install` 装下表除最后一行以外的内容，下载约 2.78 GB；加 `--with-lighton` 再装 LightOnOCR-3-0.8B，合计约 4.51 GB：
 
 | 内容 | 来源 | 体积 |
 | --- | --- | --- |
 | 行识别环境 `venv/`：PaddleOCR 3.7.0、ONNX Runtime 1.31.1 及依赖，共 67 个 wheel | PyPI | 约 141 MB |
-| 版面解析环境 `vlm-venv/`：mlx-vlm 0.7.11 及依赖，共 73 个 wheel | PyPI | 约 253 MB |
 | PP-OCRv6 small 检测与识别模型 | Hugging Face，`PaddlePaddle/PP-OCRv6_small_det_onnx`、`PP-OCRv6_small_rec_onnx` | 约 32 MB |
 | 韩文检测与识别模型 | Hugging Face，`PaddlePaddle/PP-OCRv5_mobile_det_onnx`、`korean_PP-OCRv5_mobile_rec_onnx` | 约 18 MB |
-| LightOnOCR-3-0.8B（版面解析） | Hugging Face，`lightonai/LightOnOCR-3-0.8B` | 约 1.74 GB |
+| 版面解析环境 `vlm-venv/`：mlx-vlm 0.7.11 及依赖，共 73 个 wheel；PaddleOCR-VL-1.6 的块识别服务和 LightOnOCR-3 共用 | PyPI | 约 253 MB |
+| PaddleOCR-VL-1.6 环境 `paddle-vl/venv/`：PaddlePaddle 3.2.1、`paddleocr[doc-parser]` 3.7.0（含 PaddleX 3.7.2）及依赖，共 100 个 wheel | PyPI | 约 271 MB |
+| PaddleOCR-VL-1.6 和 PP-DocLayoutV3（版面解析） | Hugging Face，`PaddlePaddle/PaddleOCR-VL-1.6`、`PaddlePaddle/PP-DocLayoutV3` | 约 2.06 GB |
+| LightOnOCR-3-0.8B（版面解析，加 `--with-lighton` 才装） | Hugging Face，`lightonai/LightOnOCR-3-0.8B` | 约 1.74 GB |
 
-所有文件的版本和 SHA-256 校验值固定在 `scripts/ocr-install-lock.json`，校验不符或某组体积超出批准值 20% 就中止。安装记录写在 `~/.media-look/ocr/manifest.json`。运行时不联网。安装时会自动复验一次。处理耗时取决于设备和页面内容。
+所有文件的版本和 SHA-256 校验值固定在 `scripts/ocr-install-lock.json`，校验不符或某组体积超出批准值 20% 就中止。安装记录按组写在安装目录的 `manifest.json`，旧版本留下的记录会原样换成按组的格式，不重新下载。安装目录里已有、还没登记的组（例如已下载好的 `paddle-vl/`）先按清单核对：模型文件逐个核对字节数和哈希，环境里每个包的版本都要和清单相同，全部一致才登记，不下载；有一项不符就停止，不改动这一组的文件。新装或登记的组会自动复验一次；复验的内容更新后，再运行 `--install` 时已装好的组只重新复验，不重新下载。运行时不联网。处理耗时取决于设备和页面内容。
 
-解释器和模型路径可用 `ocr.local.python`、`ocr.local.modelsDir`、`ocr.layout.python`、`ocr.layout.modelsDir` 改；使用自定义 `MEDIA_LOOK_HOME` 时，要把它们指回已安装的位置。
+解释器和模型路径默认在数据目录下的 `ocr/`，可用 `ocr.local.python`、`ocr.local.modelsDir`、`ocr.layout.lighton.python`、`ocr.layout.lighton.modelsDir` 和 `ocr.layout.paddle-vl` 下的 `python`、`serverPython`、`modelDir`、`layoutModelDir` 改；安装目录不是数据目录下的 `ocr/` 时，要把它们指过去。旧配置直接写在 `ocr.layout` 下的 `python`、`modelsDir` 照旧能读。设了 `MEDIA_LOOK_HOME` 时，新装可以加 `--root "$MEDIA_LOOK_HOME/ocr"`，装进数据目录，不用改这些路径；用前一版安装脚本装在 `~/.media-look/ocr/` 的，再运行 `--install` 时不加 `--root`，已有的组在原处保留、不重新下载，这些路径照旧指向那里。
 
 ## 设置
 
@@ -138,6 +140,8 @@ DSH 入口：插件页 → media look，分「本地和云端」「额度」「�
 | --- | --- | --- |
 | 运行位置（`router.runLocation`、`ocr.runLocation`、`ocr.layout.runLocation`），分别管语音转写、文字识别、版面解析 | 自动 | 「只用本机」从不发起云端请求；「云端优先」在线就先用云端，离线、没有密钥或超出每日上限时改用本机 |
 | 仅本地处理（`offlineOnly`） | 关 | 开启后拒绝所有云端请求（转写、文字识别、网页存档），优先于运行位置设置 |
+| 版面解析的首选引擎（`ocr.layout.engines`） | PaddleOCR-VL-1.6 | 两个本机版面引擎都已安装时才显示；先用选中的引擎，它未安装或解析失败时改用另一个。配置文件里只写一个引擎时只用它 |
+| 版面引擎闲置释放（`ocr.layout.idleSeconds`） | 300 秒 | 本机版面引擎闲置这么久后退出，释放内存（PaddleOCR-VL-1.6 运行时约占 5 GB）；配置页的说明按这个值显示 |
 | 允许查看屏幕和窗口（`look.screen.enabled`） | 开 | 关闭后 `screen`、`window` 写法报错 |
 | 云端费用上限（`cloud.maxCostPerDay`） | 10 元 / 天 | 估算值，实际费用以提供方账单为准 |
 | 每天上传分钟数（`cloud.maxMinutesPerDay`） | 30 分钟 | 云端转写上传的音视频时长 |
@@ -194,7 +198,7 @@ DSH 入口：插件页 → media look，分「本地和云端」「额度」「�
 
 ## 已知限制
 
-- Windows 还不支持；Intel Mac 尚未验证。屏幕和窗口需要 macOS 系统权限，本机模型需要另外安装。
+- Windows 还不支持；Intel Mac 不支持本机版面解析（需要 Apple 芯片），其余功能尚未验证。屏幕和窗口需要 macOS 系统权限，本机模型需要另外安装。
 - 视频下载默认只允许 B 站；其他网站要在 `download.allowedHosts` 里加。单个视频上限 512 MB、时长上限 120 分钟。
 - 文件夹和压缩包的 `look_find` 只按文件名搜索，不读内容。
 - 远端 PDF 和 Office 文件要先用 `look_fetch(target, saveTo)` 保存到本机再查看。

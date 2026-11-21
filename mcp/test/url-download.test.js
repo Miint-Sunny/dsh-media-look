@@ -159,27 +159,34 @@ for (const state of ['changed', 'downloading']) {
   })
 }
 
+/** 按条件重复 look 直到不再是后台运行中，期限按时间算，不按次数赌。 */
+async function lookUntilSettled(service, timeoutMs = 15000) {
+  const deadline = Date.now() + timeoutMs
+  for (;;) {
+    const result = await service.look({ target: url })
+    if (result.kind !== 'pending' || Date.now() > deadline) return result
+    await sleep(25)
+  }
+}
+
 test('fix#172 下载进行中再次 look 仍是后台运行中且不重复下载，完成后再 look 直接复用缓存', options, async t => {
-  const gate = Promise.withResolvers()
-  const f = await downloadCacheFixture(t, { waitMs: 50, beforeDownload: () => gate.promise })
+  const gate = Promise.withResolvers(), entered = Promise.withResolvers()
+  const f = await downloadCacheFixture(t, { waitMs: 50, beforeDownload: () => { entered.resolve(); return gate.promise } })
   const first = await f.service.look({ target: url })
   assert.equal(first.kind, 'pending')
   assert.equal(first.title, '【后台运行中】')
   const second = await f.service.look({ target: url })
   assert.equal(second.kind, 'pending')
   assert.equal(second.title, '【后台运行中】')
+  await entered.promise
   assert.deepEqual(f.calls, ['metadata', 'download'])
   gate.resolve()
-  let finished
-  for (let i = 0; i < 200; i++) {
-    finished = await f.service.look({ target: url })
-    if (finished.kind !== 'pending') break
-    await sleep(25)
-  }
+  const finished = await lookUntilSettled(f.service)
   succeeds(finished)
   assert.deepEqual(f.calls, ['metadata', 'download'])
   f.forbidDownload()
-  const reused = await f.service.look({ target: url })
+  // URL 查看结果不进任务表保留，这次 look 会重新拼宫格，只是不再下载；等待窗口只有 50 毫秒，机器忙时要接着取。
+  const reused = await lookUntilSettled(f.service)
   succeeds(reused)
   const step = reused.next.map(nextCall).find(call => call?.name === 'look_zoom')
   assert.equal(step?.target, url)

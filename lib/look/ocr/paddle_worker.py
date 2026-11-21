@@ -22,7 +22,7 @@ def pipeline_for(lang, model):
     dirs = [base / (name + suffix) for name in names]
     for directory in dirs:
         if not (directory / ("inference.onnx" if suffix else "inference.pdiparams")).is_file():
-            raise ValueError(f"缺少本地模型 {directory.name}，需要先运行 scripts/install-ocr.mjs")
+            raise ValueError(f"缺少本地模型 {directory.name}，需经用户批准后运行 scripts/install-ocr.mjs --install")
     from paddleocr import PaddleOCR
     pipeline = current = None
     pipeline = PaddleOCR(engine=engine, device="cpu", text_detection_model_name=names[0],
@@ -80,5 +80,6 @@ if __name__ == "__main__":
             req_id = req["id"]
             reply = json.dumps(dict(id=req_id, **recognize(req)), ensure_ascii=False, allow_nan=False)
         except Exception as error:
-            reply = json.dumps(dict(id=req_id, error=str(error)), ensure_ascii=False)
+            # The host shows only the exception type to the model; the message may contain local paths.
+            reply = json.dumps(dict(id=req_id, error=f"{type(error).__name__}: {error}"), ensure_ascii=False)
         print(reply, file=replies)

@@ -90,7 +90,7 @@ async function main() {
   const guard = createPathGuard({ allowedRoots: [...config.mcp.allowedRoots, ...outputRoots], deniedPaths: config.deniedPaths, configFile: join(config.dataDir, 'config.json') })
   environment = createEnvironment({ run: io.run, config })
   const av = createAv({ media: lens, config, environment, speed, sources: createSources({ file: join(config.dataDir, 'sources.jsonl'), withLock: io.withLock, warn }) })
-  const docs = createDocumentRuntime({ config, cache, io, cloud, sharp, run: io.run, tmpDir, environment, speed, entry: 'mcp' })
+  const docs = createDocumentRuntime({ config, cache, io, cloud, sharp, run: io.run, tmpDir, environment, speed, entry: 'mcp', logger: { warn } })
   const web = createWebRuntime({ config, cache, io, sharp, run: io.run, tmpDir })
   const screen = createScreen({ config, run: io.run, store: screenStore, sharp })
   const testDelayMs = Number(process.env.MEDIA_LOOK_TEST_DELAY_MS) || 0

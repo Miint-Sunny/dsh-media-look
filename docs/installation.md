@@ -6,7 +6,7 @@
 
 ## 安装前
 
-- 仅支持 macOS，已验证 Apple 芯片；Windows 还不支持，Intel Mac 尚未验证。
+- 仅支持 macOS，已验证 Apple 芯片；Windows 还不支持，Intel Mac 不支持本机版面解析（需要 Apple 芯片），其余功能尚未验证。
 - DSH App 版本需满足 `>=0.2.2-rc.2 <0.3.0-0`。
 - 插件使用 App 自带的运行时，无需单独安装 Node.js。
 - 先从 [GitHub Releases](https://github.com/Miint-Sunny/dsh-media-look/releases) 下载与本指南对应的 `.tgz` 文件。当前尚未发布到 npm；包发布后才可按包名安装。
@@ -14,7 +14,7 @@
 ## 在插件页安装
 
 1. 打开 DSH「插件」页。
-2. 添加 `.tgz` 的绝对路径，例如 `/Users/alice/Downloads/miint-sunny-dsh-media-look-0.1.0.tgz`。这是虚构路径，请换成下载文件的实际路径。
+2. 添加 `.tgz` 的绝对路径，例如 `/Users/alice/Downloads/miint-sunny-dsh-media-look-0.2.0.tgz`。这是虚构路径，请换成下载文件的实际路径。
 3. 等待安装结束，按 App 提示重新加载。
 4. 打开插件详情，确认 `media-look` 行显示「运行中」。
 
@@ -27,7 +27,7 @@
 ```sh
 "/Applications/DeepSeek Harness.app/Contents/Resources/runtime/cli/bin/dsh" \
   plugin --profile desktop add \
-  "/Users/alice/Downloads/miint-sunny-dsh-media-look-0.1.0.tgz"
+  "/Users/alice/Downloads/miint-sunny-dsh-media-look-0.2.0.tgz"
 ```
 
 发布到 npm 后，可将文件路径替换为 `@miint-sunny/dsh-media-look`。安装后返回「插件」页确认运行状态。

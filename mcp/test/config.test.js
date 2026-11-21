@@ -6,7 +6,7 @@ import { join } from 'node:path'
 import Schema from '@deepseek-ai/schemastery'
 import { DEFAULT_ASR_MODELS, DEFAULT_OCR_PRICES } from '../../lib/config.js'
 import { windowsExecutable } from '../../lib/windows.js'
-import { loadLookConfig, readSharedConfig, resolveLookConfig } from '../../lib/look/config.js'
+import { loadLookConfig, overlayConfig, readSharedConfig, resolveLookConfig } from '../../lib/look/config.js'
 
 async function home() {
   return mkdtemp(join(tmpdir(), 'media-look-home-'))
@@ -158,6 +158,46 @@ test('DSH 的 cordis 配置叠在 config.json 上面', async () => {
   assert.equal(config.maxTextChars, 7000)
 })
 
+test('路径和主机名列表里的元素不是字符串时，加载时报 bad_config 并写明字段', () => {
+  const resolve = raw => resolveLookConfig(raw, { Schema, home: '/fixture', dataDir: '/fixture/data', file: 'fixture' })
+  const cases = [
+    ['allowedRoots', value => ({ allowedRoots: value })], ['mcp.allowedRoots', value => ({ mcp: { allowedRoots: value } })],
+    ['deniedPaths', value => ({ deniedPaths: value })], ['download.allowedHosts', value => ({ download: { allowedHosts: value } })],
+    ['web.ego.sites', value => ({ web: { ego: { sites: value } } })], ['web.cookies.hosts', value => ({ web: { cookies: [{ hosts: value, file: '/fixture/cookies' }] } })],
+  ]
+  for (const [field, build] of cases) {
+    const value = field.endsWith('Hosts') || field.endsWith('sites') || field.endsWith('hosts') ? 'example.com' : '/ok'
+    for (const list of [[null], [1], [value, null]]) {
+      assert.throws(() => resolve(build(list)), e => e.code === 'bad_config' && e.message.includes(field.split('.').at(-1)), field + JSON.stringify(list))
+    }
+  }
+})
+
+test('DSH 入口的两层各自换成现在的写法再叠加：同一个设置不论写在新位置还是旧位置，cordis 的都盖过 config.json 的', () => {
+  const resolve = (file, cordis) => resolveLookConfig(overlayConfig(file, cordis, 'fixture'), { Schema, home: '/fixture', dataDir: '/fixture/data', file: 'fixture' })
+  for (const [file, cordis] of [
+    [{ ocr: { layout: { maxTokens: 1024 } } }, { ocr: { layout: { maxTokens: 2048 } } }],
+    [{ ocr: { layout: { lighton: { maxTokens: 1024 } } } }, { ocr: { layout: { maxTokens: 2048 } } }],
+    [{ ocr: { layout: { maxTokens: 1024 } } }, { ocr: { layout: { lighton: { maxTokens: 2048 } } } }],
+  ]) assert.equal(resolve(file, cordis).ocr.layout.lighton.maxTokens, 2048, JSON.stringify({ file, cordis }))
+  // 同一层里新旧位置都写了时仍以新位置为准。
+  assert.equal(resolve({ ocr: { layout: { maxTokens: 1024, lighton: { maxTokens: 512 } } } }, {}).ocr.layout.lighton.maxTokens, 512)
+  assert.equal(resolve({ ocr: { layout: { runLocation: 'cloud' } } }, { ocr: { layout: { preference: 'local' } } }).ocr.layout.runLocation, 'local')
+  assert.throws(() => overlayConfig({}, { ocr: { layout: { preference: 'remote' } } }, 'fixture'), e => e.code === 'bad_config' && /^fixture 有误：.*ocr\.layout\.runLocation/.test(e.message))
+})
+
+test('cordis 里只写 `lighton:`（读出来是 null）时保留 config.json 里整组设置；叶子字段写 null 照旧替换', () => {
+  const resolve = (file, cordis) => resolveLookConfig(overlayConfig(file, cordis, 'fixture'), { Schema, home: '/fixture', dataDir: '/fixture/data', file: 'fixture' })
+  const file = { ocr: { layout: { lighton: { maxTokens: 1024 } } } }
+  assert.equal(resolve(file, { ocr: { layout: { lighton: null } } }).ocr.layout.lighton.maxTokens, 1024)
+  assert.equal(resolve(file, { ocr: { layout: null } }).ocr.layout.lighton.maxTokens, 1024)
+  assert.equal(resolve(file, { ocr: null }).ocr.layout.lighton.maxTokens, 1024)
+  assert.equal(resolve(file, { ocr: { layout: { lighton: { maxTokens: 2048 } } } }).ocr.layout.lighton.maxTokens, 2048)
+  const price = { vision: { openai: { yuanPerMillionInputTokens: 3 } } }
+  assert.equal(resolve(price, {}).vision.openai.yuanPerMillionInputTokens, 3)
+  assert.equal(resolve(price, { vision: { openai: { yuanPerMillionInputTokens: null } } }).vision.openai.yuanPerMillionInputTokens, null)
+})
+
 test('文档、OCR和速度预算有完整默认值，测试主目录决定专用路径', async () => {
   const dir = await home(), c = await load(dir)
   assert.deepEqual(c.doc, {maxPages:1000,maxZipEntries:10000,maxUnzippedMB:512,maxXmlMB:16,renderDpi:144,textChunkChars:3000,encodingMinScore:0.6,sheetPreviewRows:30,maxCells:200000,maxWorkbookCells:1000000,office:{kit:'/Applications/DeepSeek Harness.app/Contents/Resources/app.asar.unpacked/dsh/node_modules/@deepseek-ai/libreoffice-kit/lib/index.js',timeoutSeconds:120,automation:true}})
@@ -177,13 +217,18 @@ test('拒绝旧凭据字段、无效文档预算、OCR设置和相对路径', as
   assert.ok(c.deniedPaths.includes(join(dir,'special/keys.env')))
 })
 
-test('版面解析默认先本机，在线一级默认 Gemini；未设置路径时两个隔离的本地 OCR 环境跟随 MEDIA_LOOK_HOME', async () => {
+test('版面解析默认先本机，在线一级默认 Gemini；未设置路径时本机 OCR 的各个环境跟随 MEDIA_LOOK_HOME', async () => {
   const dir=await home()
-  const c=await load(dir,{MEDIA_LOOK_HOME:'~/alternate-look'})
-  assert.deepEqual(c.ocr.layout,{
-    enabled:true, runLocation:'auto', python:join(dir,'alternate-look/ocr/vlm-venv/bin/python'),
-    modelsDir:join(dir,'alternate-look/ocr/models/LightOnOCR-3-0.8B'), maxTokens:3072, temperature:0.2, topP:0.9, timeoutSeconds:240,
+  const layoutIn=data=>({
+    enabled:true, runLocation:'auto', engines:['paddle-vl','lighton'], idleSeconds:300,
+    lighton:{python:join(data,'ocr/vlm-venv/bin/python'), modelsDir:join(data,'ocr/models/LightOnOCR-3-0.8B'), maxTokens:3072, temperature:0.2, topP:0.9, timeoutSeconds:240},
+    'paddle-vl':{python:join(data,'ocr/paddle-vl/venv/bin/python'), serverPython:join(data,'ocr/vlm-venv/bin/python'),
+      modelDir:join(data,'ocr/paddle-vl/models/PaddleOCR-VL-1.6'), layoutModelDir:join(data,'ocr/paddle-vl/models/PP-DocLayoutV3'),
+      maxConcurrentBlocks:4, chart:false, maxEdge:2048, maxBlockTokens:4096, truncatedRetries:1, timeoutSeconds:240, startupTimeoutSeconds:120},
   })
+  assert.deepEqual((await load(dir)).ocr.layout,layoutIn(join(dir,'.media-look')))
+  const c=await load(dir,{MEDIA_LOOK_HOME:'~/alternate-look'})
+  assert.deepEqual(c.ocr.layout,layoutIn(join(dir,'alternate-look')))
   assert.equal(c.ocr.local.python,join(dir,'alternate-look/ocr/venv/bin/python'))
   assert.equal(c.ocr.cloud.provider,'gemini')
   assert.deepEqual(c.ocr.cloud.openai,{baseURL:'https://api.openai.com/v1',model:'gpt-6.1-terra',keyEnv:'OPENAI_API_KEY',reasoningEffort:'none',maxOutputTokens:16384,yuanPerPage:0.15,prices:DEFAULT_OCR_PRICES.openai})
@@ -193,10 +238,11 @@ test('版面解析默认先本机，在线一级默认 Gemini；未设置路径�
 
 test('本地首选、官方 OpenAI 的模型和人民币预算可以分别配置，保留原有 Gemini 字段；可选模型按表校验并联动单价', async () => {
   const dir=await home()
-  const c=resolveLookConfig({ocr:{layout:{runLocation:'local',enabled:false,python:'~/venvs/vlm/bin/python',modelsDir:'/models/LightOn',maxTokens:2048,temperature:0,topP:1,timeoutSeconds:400},
+  const c=resolveLookConfig({ocr:{layout:{runLocation:'local',enabled:false,lighton:{python:'~/venvs/vlm/bin/python',modelsDir:'/models/LightOn',maxTokens:2048,temperature:0,topP:1,timeoutSeconds:400}},
     cloud:{provider:'openai',openai:{model:'gpt-6.1-sol',reasoningEffort:'low',yuanPerPage:0.38},gemini:{model:'gemini-3.5-flash'}}}},
     {Schema,home:dir,dataDir:join(dir,'elsewhere'),file:'test.json'})
-  assert.deepEqual(c.ocr.layout,{runLocation:'local',enabled:false,python:join(dir,'venvs/vlm/bin/python'),modelsDir:'/models/LightOn',maxTokens:2048,temperature:0,topP:1,timeoutSeconds:400})
+  assert.deepEqual([c.ocr.layout.runLocation,c.ocr.layout.enabled],['local',false])
+  assert.deepEqual(c.ocr.layout.lighton,{python:join(dir,'venvs/vlm/bin/python'),modelsDir:'/models/LightOn',maxTokens:2048,temperature:0,topP:1,timeoutSeconds:400})
   const {openai,gemini}=c.ocr.cloud
   assert.deepEqual([c.ocr.cloud.provider,openai.model,openai.reasoningEffort,openai.yuanPerPage,gemini.model,gemini.yuanPerPage],
     ['openai','gpt-6.1-sol','low',0.38,'gemini-3.5-flash',0.24])
@@ -234,16 +280,59 @@ test('旧的 ocr.layout.preference 读成运行位置：local-first 是自动，
   assert.throws(()=>resolveLookConfig({dsh:{keys:{gemini:'X'},typo:1}},{Schema,home:dir,dataDir:dir,file:'test.json'}),e=>e.code==='bad_config'&&/无法识别.*dsh/.test(e.message))
 })
 
+test('按引擎分组前直接写在 ocr.layout 下的 LightOnOCR-3 字段读进 ocr.layout.lighton；两处都写了时以 lighton 为准',()=>{
+  const layout=raw=>resolveLookConfig({ocr:{layout:raw}},{Schema,home:'/fixture',dataDir:'/fixture/data',file:'test.json'}).ocr.layout
+  const flat={python:'~/venvs/vlm/bin/python',modelsDir:'/models/LightOn',maxTokens:2048,temperature:0,topP:1,timeoutSeconds:400}
+  const legacy=layout({enabled:false,preference:'local',...flat})
+  assert.deepEqual(legacy.lighton,{...flat,python:'/fixture/venvs/vlm/bin/python'})
+  assert.deepEqual([legacy.enabled,legacy.runLocation],[false,'local'])
+  for(const name of Object.keys(flat)) assert.equal(Object.hasOwn(legacy,name),false,name)
+  assert.deepEqual(layout({...flat,lighton:{modelsDir:'/models/LightOn-new',maxTokens:1024}}).lighton,
+    {...flat,python:'/fixture/venvs/vlm/bin/python',modelsDir:'/models/LightOn-new',maxTokens:1024})
+  const defaults={python:'/fixture/data/ocr/vlm-venv/bin/python',modelsDir:'/fixture/data/ocr/models/LightOnOCR-3-0.8B',maxTokens:3072,temperature:0.2,topP:0.9,timeoutSeconds:240}
+  assert.deepEqual(layout({maxTokens:2048}).lighton,{...defaults,maxTokens:2048})
+  // YAML 里只写了「lighton:」时值是 null，和没写一样。
+  assert.deepEqual(layout({lighton:null}).lighton,defaults)
+  assert.deepEqual(layout({lighton:null,maxTokens:2048,python:'~/venvs/vlm/bin/python'}).lighton,{...defaults,maxTokens:2048,python:'/fixture/venvs/vlm/bin/python'})
+})
+
+test('PaddleOCR-VL-1.6 的解释器和模型目录写了就展开 ~/，没写的仍在数据目录下；边界值可以使用',()=>{
+  const layout=raw=>resolveLookConfig({ocr:{layout:raw}},{Schema,home:'/fixture',dataDir:'/fixture/data',file:'test.json'}).ocr.layout
+  const c=layout({engines:['lighton'],idleSeconds:60,'paddle-vl':{python:'~/pvl/bin/python',modelDir:'/models/PaddleOCR-VL-1.6',maxEdge:8192,maxBlockTokens:1,truncatedRetries:0,maxConcurrentBlocks:1,chart:true}})
+  assert.deepEqual([c.engines,c.idleSeconds],[['lighton'],60])
+  assert.deepEqual(c['paddle-vl'],{python:'/fixture/pvl/bin/python',serverPython:'/fixture/data/ocr/vlm-venv/bin/python',modelDir:'/models/PaddleOCR-VL-1.6',
+    layoutModelDir:'/fixture/data/ocr/paddle-vl/models/PP-DocLayoutV3',maxConcurrentBlocks:1,chart:true,maxEdge:8192,maxBlockTokens:1,truncatedRetries:0,timeoutSeconds:240,startupTimeoutSeconds:120})
+  const low=layout({'paddle-vl':{maxEdge:256,truncatedRetries:3}})['paddle-vl']
+  assert.deepEqual([low.maxEdge,low.truncatedRetries],[256,3])
+})
+
 test('无效版面参数或云端页成本在读配置时指出具体字段',async()=>{
   const dir=await home()
-  for(const [group,name,value] of [
-    ['layout','preference','auto'],['layout','enabled','yes'],['layout','python','python3'],['layout','modelsDir','relative'],
-    ['layout','maxTokens',1.5],['layout','timeoutSeconds',0],['layout','temperature',-1],['layout','temperature',Infinity],
-    ['layout','topP',0],['layout','topP',1.1],['cloud','provider','unofficial'],
+  for(const [layout,field] of [
+    [{preference:'auto'},'preference'],[{enabled:'yes'},'enabled'],[{idleSeconds:0},'ocr.layout.idleSeconds'],[{idleSeconds:1.5},'ocr.layout.idleSeconds'],
+    [{engines:[]},'ocr.layout.engines'],[{engines:['lighton','lighton']},'ocr.layout.engines'],[{engines:['paddle-vl','tesseract']},'ocr.layout.engines'],[{engines:'lighton'},'ocr.layout.engines'],
+    // YAML 里多写一个空的「-」或「~」，数组里就有 null。
+    [{engines:[null]},'ocr.layout.engines'],[{engines:['lighton',null]},'ocr.layout.engines'],[{engines:[null,null]},'ocr.layout.engines'],
+    // lighton 不是对象时，不论有没有旧写法的字段，报错都指向 lighton 本身。
+    [{lighton:'x'},'ocr.layout.lighton'],[{lighton:'x',python:'/x/python'},'ocr.layout.lighton'],[{lighton:[],maxTokens:2048},'ocr.layout.lighton'],[{lighton:1,topP:0.5},'ocr.layout.lighton'],
+    [{lighton:{python:'python3'}},'ocr.layout.lighton.python'],[{lighton:{modelsDir:'relative'}},'ocr.layout.lighton.modelsDir'],
+    [{lighton:{maxTokens:1.5}},'ocr.layout.lighton.maxTokens'],[{lighton:{timeoutSeconds:0}},'ocr.layout.lighton.timeoutSeconds'],
+    [{lighton:{temperature:-1}},'ocr.layout.lighton.temperature'],[{lighton:{temperature:Infinity}},'ocr.layout.lighton.temperature'],
+    [{lighton:{topP:0}},'ocr.layout.lighton.topP'],[{lighton:{topP:1.1}},'ocr.layout.lighton.topP'],[{lighton:{typo:1}},'ocr.layout.lighton.typo'],
+    [{python:'python3'},'python'],[{maxTokens:1.5},'maxTokens'],[{topP:1.1},'topP'],
+    [{'paddle-vl':{maxConcurrentBlocks:0}},'maxConcurrentBlocks'],[{'paddle-vl':{maxConcurrentBlocks:2.5}},'maxConcurrentBlocks'],
+    [{'paddle-vl':{maxEdge:255}},'maxEdge'],[{'paddle-vl':{maxEdge:8193}},'maxEdge'],[{'paddle-vl':{maxEdge:1024.5}},'maxEdge'],
+    [{'paddle-vl':{maxBlockTokens:0}},'maxBlockTokens'],[{'paddle-vl':{maxBlockTokens:2048.5}},'maxBlockTokens'],
+    [{'paddle-vl':{truncatedRetries:4}},'truncatedRetries'],[{'paddle-vl':{truncatedRetries:-1}},'truncatedRetries'],[{'paddle-vl':{truncatedRetries:0.5}},'truncatedRetries'],
+    [{'paddle-vl':{timeoutSeconds:0}},'ocr.layout.paddle-vl.timeoutSeconds'],[{'paddle-vl':{startupTimeoutSeconds:1.5}},'startupTimeoutSeconds'],[{'paddle-vl':{chart:'yes'}},'chart'],
+    [{'paddle-vl':{python:'python3'}},'ocr.layout.paddle-vl.python'],[{'paddle-vl':{serverPython:'bin/python'}},'serverPython'],
+    [{'paddle-vl':{modelDir:'models'}},'modelDir'],[{'paddle-vl':{layoutModelDir:'models'}},'layoutModelDir'],[{'paddle-vl':{typo:1}},'ocr.layout.paddle-vl.typo'],
   ]){
-    assert.throws(()=>resolveLookConfig({ocr:{[group]:{[name]:value}}},{Schema,home:dir,dataDir:dir,file:'test.json'}),
-      e=>e.code==='bad_config'&&e.message.includes(name),group+'.'+name)
+    assert.throws(()=>resolveLookConfig({ocr:{layout}},{Schema,home:dir,dataDir:dir,file:'test.json'}),
+      e=>e.code==='bad_config'&&e.message.includes(field),JSON.stringify(layout))
   }
+  assert.throws(()=>resolveLookConfig({ocr:{cloud:{provider:'unofficial'}}},{Schema,home:dir,dataDir:dir,file:'test.json'}),
+    e=>e.code==='bad_config'&&e.message.includes('provider'))
   for(const provider of ['gemini','openai']) for(const [name,value] of [
     ['model','  '],['keyEnv','OPENAI-KEY'],['baseURL','http://api.example.com/v1'],['maxOutputTokens',1.5],
     ['yuanPerPage',0],['yuanPerPage',-1],['yuanPerPage',Infinity],

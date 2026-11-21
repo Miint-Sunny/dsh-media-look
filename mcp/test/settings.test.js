@@ -42,14 +42,65 @@ test('保存只改给出的字段并留上一版；版本过期时拒绝覆盖�
 
 test('运行位置三项都能在配置页改；旧文件里的 ocr.layout.preference 按运行位置显示，保存时换成 runLocation', async t => {
   const h = await home(t)
-  await writeFile(h.file, JSON.stringify({ ocr: { layout: { preference: 'local', timeoutSeconds: 300 } } }))
+  await writeFile(h.file, JSON.stringify({ ocr: { layout: { preference: 'local', lighton: { timeoutSeconds: 300 } } } }))
   const settings = createSettings({ home: h.dir, env: h.env, Schema })
   const before = await settings.read()
   assert.deepEqual(['router.runLocation', 'ocr.runLocation', 'ocr.layout.runLocation'].map(path => before.values[path]), ['auto', 'auto', 'local'])
   const after = await settings.save({ changes: { 'router.runLocation': 'cloud', 'ocr.layout.runLocation': 'cloud' }, version: before.version })
   assert.deepEqual(['router.runLocation', 'ocr.runLocation', 'ocr.layout.runLocation'].map(path => after.values[path]), ['cloud', 'auto', 'cloud'])
-  assert.deepEqual(JSON.parse(await readFile(h.file, 'utf8')), { ocr: { layout: { timeoutSeconds: 300, runLocation: 'cloud' } }, router: { runLocation: 'cloud' } })
+  assert.deepEqual(JSON.parse(await readFile(h.file, 'utf8')), { ocr: { layout: { lighton: { timeoutSeconds: 300 }, runLocation: 'cloud' } }, router: { runLocation: 'cloud' } })
   await assert.rejects(settings.save({ changes: { 'ocr.runLocation': 'remote' }, version: after.version }), e => e.code === 'bad_config' && e.errors['ocr.runLocation'].code === 'invalid')
+})
+
+test('保存时把直接写在 ocr.layout 下的 LightOnOCR-3 字段挪进 ocr.layout.lighton，两处都写了的留 lighton 的值，生效的配置不变；页面以外的字段原样保留', async t => {
+  const h = await home(t)
+  const flat = { python: '~/venvs/vlm/bin/python', modelsDir: '/fixture/models/LightOn', maxTokens: 2048, temperature: 0, topP: 1, timeoutSeconds: 400 }
+  await writeFile(h.file, JSON.stringify({ ocr: { layout: { enabled: false, ...flat, lighton: { maxTokens: 1024 } }, local: { idleSeconds: 60 } }, cache: { ttlDays: 7 } }))
+  const settings = createSettings({ home: h.dir, env: h.env, Schema })
+  const before = await settings.read()
+  const effective = (await settings.resolved()).ocr
+  assert.equal(effective.layout.lighton.maxTokens, 1024)
+  const after = await settings.save({ changes: { 'cloud.maxCostPerDay': 5 }, version: before.version })
+  assert.equal(after.values['cloud.maxCostPerDay'], 5)
+  assert.deepEqual(JSON.parse(await readFile(h.file, 'utf8')), {
+    ocr: { layout: { enabled: false, lighton: { ...flat, maxTokens: 1024 } }, local: { idleSeconds: 60 } }, cache: { ttlDays: 7 }, cloud: { maxCostPerDay: 5 },
+  })
+  assert.deepEqual((await settings.resolved()).ocr, effective)
+})
+
+test('DSH 配置用旧写法写了 config.json 里也有的 LightOnOCR-3 字段时，生效的是 DSH 配置的值；保存无关字段前后不变', async t => {
+  const h = await home(t)
+  await writeFile(h.file, JSON.stringify({ ocr: { layout: { maxTokens: 1024, lighton: { python: '/fixture/file/python' } } } }))
+  const settings = createSettings({ home: h.dir, env: h.env, Schema, cordis: { ocr: { layout: { maxTokens: 2048, python: '/fixture/cordis/python' } } } })
+  const before = await settings.read()
+  const effective = (await settings.resolved()).ocr.layout
+  assert.deepEqual([effective.lighton.maxTokens, effective.lighton.python], [2048, '/fixture/cordis/python'])
+  await settings.save({ changes: { 'cloud.maxCostPerDay': 5 }, version: before.version })
+  assert.deepEqual(JSON.parse(await readFile(h.file, 'utf8')).ocr, { layout: { lighton: { maxTokens: 1024, python: '/fixture/file/python' } } })
+  assert.deepEqual((await settings.resolved()).ocr.layout, effective)
+})
+
+test('DSH 配置里只写 `lighton:` 或 `layout:`（null）时，不算覆盖，config.json 的设置照常生效、仍可在页面修改', async t => {
+  const h = await home(t)
+  await writeFile(h.file, JSON.stringify({ ocr: { layout: { runLocation: 'cloud', lighton: { maxTokens: 1024 } } } }))
+  for (const cordis of [{ ocr: { layout: { lighton: null } } }, { ocr: { layout: null } }]) {
+    const settings = createSettings({ home: h.dir, env: h.env, Schema, cordis })
+    const page = await settings.read()
+    assert.deepEqual(page.overridden, [], JSON.stringify(cordis)); assert.equal(page.values['ocr.layout.runLocation'], 'cloud')
+    assert.equal((await settings.resolved()).ocr.layout.lighton.maxTokens, 1024, JSON.stringify(cordis))
+    await settings.save({ changes: { 'ocr.layout.runLocation': 'local' }, version: page.version })
+    assert.equal((await settings.read()).values['ocr.layout.runLocation'], 'local')
+    await settings.save({ changes: { 'ocr.layout.runLocation': 'cloud' }, version: (await settings.read()).version })
+  }
+})
+
+test('DSH 配置里写的是旧字段 ocr.layout.preference 时，运行位置按它显示并且只读', async t => {
+  const h = await home(t)
+  await writeFile(h.file, JSON.stringify({ ocr: { layout: { runLocation: 'cloud' } } }))
+  const settings = createSettings({ home: h.dir, env: h.env, Schema, cordis: { ocr: { layout: { preference: 'local' } } } })
+  const page = await settings.read()
+  assert.deepEqual(page.overridden, ['ocr.layout.runLocation']); assert.equal(page.values['ocr.layout.runLocation'], 'local')
+  await assert.rejects(settings.save({ changes: { 'ocr.layout.runLocation': 'auto' }, version: page.version }), e => e.code === 'bad_config' && e.errors['ocr.layout.runLocation'].code === 'overridden')
 })
 
 test('校验失败时每一格各报各的原因，文件不变；DSH 配置覆盖的字段只读', async t => {
@@ -264,4 +315,35 @@ test('旧配置的单价留给原模型，设置页换模型后按新模型扣�
   assert.equal(config.asr.openai.models['gpt-transcribe'].yuanPerMinute, 0.01)
   assert.equal(config.ocr.cloud.openai.yuanPerPage, 0.36)
   assert.equal(config.ocr.cloud.openai.prices['gpt-6.1-terra'], 0.03)
+})
+
+test('版面解析的首选引擎整组写进 ocr.layout.engines：空、重复、未知引擎和不是数组的值按字段报错，文件不变；DSH 配置覆盖时只读，保存被拒', async t => {
+  const h = await home(t)
+  await writeFile(h.file, JSON.stringify({ ocr: { layout: { runLocation: 'local' } } }))
+  const settings = createSettings({ home: h.dir, env: h.env, Schema })
+  const before = await settings.read()
+  assert.deepEqual(before.values['ocr.layout.engines'], ['paddle-vl', 'lighton'])
+  const after = await settings.save({ changes: { 'ocr.layout.engines': ['lighton', 'paddle-vl'] }, version: before.version })
+  assert.deepEqual(after.values['ocr.layout.engines'], ['lighton', 'paddle-vl'])
+  assert.deepEqual(JSON.parse(await readFile(h.file, 'utf8')), { ocr: { layout: { runLocation: 'local', engines: ['lighton', 'paddle-vl'] } } })
+  assert.deepEqual((await settings.resolved()).ocr.layout.engines, ['lighton', 'paddle-vl'])
+  const written = await readFile(h.file, 'utf8')
+  for (const engines of [[], ['lighton', 'lighton'], ['lighton', 'tesseract'], 'lighton']) {
+    await assert.rejects(settings.save({ changes: { 'ocr.layout.engines': engines }, version: after.version }),
+      e => e.code === 'bad_config' && e.errors['ocr.layout.engines'].code === 'invalid', JSON.stringify(engines))
+  }
+  assert.equal(await readFile(h.file, 'utf8'), written)
+  const pinned = createSettings({ home: h.dir, env: h.env, Schema, cordis: { ocr: { layout: { engines: ['lighton'] } } } })
+  const page = await pinned.read()
+  assert.deepEqual(page.overridden, ['ocr.layout.engines']); assert.deepEqual(page.values['ocr.layout.engines'], ['lighton'])
+  await assert.rejects(pinned.save({ changes: { 'ocr.layout.engines': ['paddle-vl', 'lighton'] }, version: page.version }), e => e.errors['ocr.layout.engines'].code === 'overridden')
+  assert.equal(await readFile(h.file, 'utf8'), written)
+})
+
+test('Intel Mac 的配置页数据写明没有本机版面解析，文字行识别和其他本机功能照旧', async t => {
+  const h = await home(t)
+  for (const [arch, localLayout] of [['x64', false], ['arm64', true]]) {
+    const { capabilities } = await createSettings({ home: h.dir, env: h.env, Schema, platform: 'darwin', arch }).read()
+    assert.deepEqual(capabilities, { screen: true, localAsr: true, localOcr: true, localLayout, iWork: true, pdf: true }, arch)
+  }
 })

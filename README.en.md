@@ -13,7 +13,7 @@ Inside DeepSeek Harness, use only the plugin entry. Do not also connect the MCP 
 
 ## Install, update and uninstall
 
-The package has not been published to npm yet. Download `miint-sunny-dsh-media-look-0.1.0.tgz` from [GitHub Releases](https://github.com/Miint-Sunny/dsh-media-look/releases), then add its absolute path on the DSH Plugins page, for example `/absolute/path/miint-sunny-dsh-media-look-0.1.0.tgz`. The example path is a placeholder; replace it with your file's path. The tgz already carries the dependencies the plugin needs, so installing it does not go online.
+The package has not been published to npm yet. Download `miint-sunny-dsh-media-look-0.2.0.tgz` from [GitHub Releases](https://github.com/Miint-Sunny/dsh-media-look/releases), then add its absolute path on the DSH Plugins page, for example `/absolute/path/miint-sunny-dsh-media-look-0.2.0.tgz`. The example path is a placeholder; replace it with your file's path. The tgz already carries the dependencies the plugin needs, so installing it does not go online.
 
 After publication on npm, add the full package name `@miint-sunny/dsh-media-look` on the Plugins page. Only installations made by npm package name have an update button. For a local `.tgz` installation, uninstall the old package and add the new archive's absolute path. You can also uninstall from the Plugins page. Uninstalling does not automatically delete `~/.media-look/`; keep that directory if you want to retain settings or cached files.
 
@@ -21,7 +21,7 @@ After installation, the `media-look` plugin row should show Running. Detailed st
 
 ## Requirements
 
-- macOS only, verified on Apple silicon. Windows is not supported yet; Intel Macs have not been verified.
+- macOS only, verified on Apple silicon. Windows is not supported yet. Intel Macs do not support local layout parsing, which needs Apple silicon; other features have not been verified on them.
 - DeepSeek Harness desktop app: `>=0.2.2-rc.2 <0.3.0-0` (see `engines.dsh` in `package.json`; versions outside this range will not load the plugin); verified on App 0.2.2-rc.5. The plugin uses the App's runtime; the MCP entry requires Node.js 22.19 or later.
 - Web pages can be fetched directly. Browser rendering uses a local Chrome installation.
 - Audio/video processing requires ffmpeg and ffprobe. Local transcription optionally uses speech, and video-site downloads require yt-dlp. The default location is `/opt/homebrew/bin/`; executable paths can be configured explicitly.
@@ -74,7 +74,7 @@ macOS Screen Recording permission is required. In System Settings → Privacy & 
 The session model first looks at page images and any existing text. To search text or read formulas, tables or figures, request help with the `assist` argument:
 
 - `assist="ocr"`: extracts text. The local PaddleOCR returns text per line with line boxes. `look_find` does this automatically for scanned pages.
-- `assist="layout"`: parses formulas, tables and figures with positions. It prefers the local LightOnOCR-3 and uses the cloud when the local model is not installed or fails.
+- `assist="layout"`: parses formulas, tables and figures with positions. Local layout engines are tried in the order of `ocr.layout.engines`: PaddleOCR-VL-1.6 first by default, then LightOnOCR-3 when it is not installed or fails. The cloud is used when no local engine returns a result.
 - `assist="cloud"`: re-reads the page using the cloud only, for when the local result is wrong.
 
 ```text
@@ -108,25 +108,27 @@ Needs macOS arm64, Homebrew Python 3.13 (`/opt/homebrew/bin/python3.13`) and uv 
 cd ~/.dsh/profiles/desktop/node_modules/@miint-sunny/dsh-media-look
 # checks the list and remote file info only; downloads nothing
 ELECTRON_RUN_AS_NODE=1 "/Applications/DeepSeek Harness.app/Contents/MacOS/DeepSeek Harness" scripts/install-ocr.mjs --preflight
-# download after you have reviewed the list below
+# download after you have reviewed the list below; add --with-lighton at the end for LightOnOCR-3
 ELECTRON_RUN_AS_NODE=1 "/Applications/DeepSeek Harness.app/Contents/MacOS/DeepSeek Harness" scripts/install-ocr.mjs --install
 ```
 
 If you need a proxy, put `NODE_USE_ENV_PROXY=1 HTTPS_PROXY=<your proxy address>` before these commands.
 
-The install location is fixed at `~/.media-look/ocr/`, about 2.18 GB in total:
+The install directory is `~/.media-look/ocr/` by default; `--root <directory>` installs somewhere else. `--install` installs every row below except the last one, about 2.78 GB; `--with-lighton` adds LightOnOCR-3-0.8B, about 4.51 GB in total:
 
 | Item | Source | Size |
 | --- | --- | --- |
 | Line-recognition environment `venv/`: PaddleOCR 3.7.0, ONNX Runtime 1.31.1 and dependencies, 67 wheels | PyPI | about 141 MB |
-| Layout environment `vlm-venv/`: mlx-vlm 0.7.11 and dependencies, 73 wheels | PyPI | about 253 MB |
 | PP-OCRv6 small detection and recognition models | Hugging Face, `PaddlePaddle/PP-OCRv6_small_det_onnx`, `PP-OCRv6_small_rec_onnx` | about 32 MB |
 | Korean detection and recognition models | Hugging Face, `PaddlePaddle/PP-OCRv5_mobile_det_onnx`, `korean_PP-OCRv5_mobile_rec_onnx` | about 18 MB |
-| LightOnOCR-3-0.8B (layout parsing) | Hugging Face, `lightonai/LightOnOCR-3-0.8B` | about 1.74 GB |
+| Layout environment `vlm-venv/`: mlx-vlm 0.7.11 and dependencies, 73 wheels; shared by the PaddleOCR-VL-1.6 block-recognition server and LightOnOCR-3 | PyPI | about 253 MB |
+| PaddleOCR-VL-1.6 environment `paddle-vl/venv/`: PaddlePaddle 3.2.1, `paddleocr[doc-parser]` 3.7.0 (with PaddleX 3.7.2) and dependencies, 100 wheels | PyPI | about 271 MB |
+| PaddleOCR-VL-1.6 and PP-DocLayoutV3 (layout parsing) | Hugging Face, `PaddlePaddle/PaddleOCR-VL-1.6`, `PaddlePaddle/PP-DocLayoutV3` | about 2.06 GB |
+| LightOnOCR-3-0.8B (layout parsing; only with `--with-lighton`) | Hugging Face, `lightonai/LightOnOCR-3-0.8B` | about 1.74 GB |
 
-Versions and SHA-256 checksums of every file are pinned in `scripts/ocr-install-lock.json`. The install stops on a checksum mismatch or when a group exceeds its approved size by 20%. The install record is written to `~/.media-look/ocr/manifest.json`. Nothing is fetched at run time. The install runs a check once at the end. Processing time depends on the device and page content.
+Versions and SHA-256 checksums of every file are pinned in `scripts/ocr-install-lock.json`. The install stops on a checksum mismatch or when a group exceeds its approved size by 20%. The install record is kept per group in `manifest.json` in the install directory; a record left by an earlier version is converted to the per-group format as is, without downloading again. A group whose files are already in the install directory but not recorded (for example a `paddle-vl/` you downloaded yourself) is checked against the list first: the size and checksum of every model file, and the version of every package in its environment. It is recorded only if everything matches, with nothing downloaded; on any mismatch the install stops and leaves that group's files unchanged. Newly installed or recorded groups are checked once; when the checks are updated, running `--install` again rechecks the installed groups without downloading them again. Nothing is fetched at run time. Processing time depends on the device and page content.
 
-The interpreter and model paths can be changed with `ocr.local.python`, `ocr.local.modelsDir`, `ocr.layout.python` and `ocr.layout.modelsDir`. If you set a custom `MEDIA_LOOK_HOME`, point them back to the installed location.
+The interpreter and model paths default to `ocr/` in the data directory and can be changed with `ocr.local.python`, `ocr.local.modelsDir`, `ocr.layout.lighton.python`, `ocr.layout.lighton.modelsDir`, and `python`, `serverPython`, `modelDir` and `layoutModelDir` under `ocr.layout.paddle-vl`; if the install directory is not `ocr/` in the data directory, point them there. Older configs that put `python` and `modelsDir` directly under `ocr.layout` are still read. With `MEDIA_LOOK_HOME` set, a new install can use `--root "$MEDIA_LOOK_HOME/ocr"` to go into the data directory, with no path changes needed. If an earlier version of the install script put it in `~/.media-look/ocr/`, run `--install` again without `--root`: the installed groups stay where they are and are not downloaded again, and these paths keep pointing there.
 
 ## Settings
 
@@ -138,6 +140,8 @@ The data directory is `~/.media-look` by default; the environment variable `MEDI
 | --- | --- | --- |
 | Run location (`router.runLocation`, `ocr.runLocation`, `ocr.layout.runLocation`) for transcription, text recognition and layout parsing | Auto | "Local only" never sends cloud requests; "Cloud first" uses the cloud when online, and falls back to local when offline, without a key, or over the daily limit |
 | Local processing only (`offlineOnly`) | Off | Refuses all cloud requests (transcription, text recognition, web archive); overrides the item above |
+| Preferred layout engine (`ocr.layout.engines`) | PaddleOCR-VL-1.6 | Shown only when both local layout engines are installed; the chosen engine is tried first, and the other one is used when it is not installed or fails. With one engine listed in the config file, only that one is used |
+| Layout engine idle release (`ocr.layout.idleSeconds`) | 300 seconds | A local layout engine exits after being idle this long and frees its memory (PaddleOCR-VL-1.6 uses about 5 GB while running); the note on the settings page shows this value |
 | Allow viewing the screen and windows (`look.screen.enabled`) | On | When off, `screen` and `window` return an error |
 | Daily cloud cost limit (`cloud.maxCostPerDay`) | 10 CNY / day | An estimate; the provider's bill is authoritative |
 | Daily upload minutes (`cloud.maxMinutesPerDay`) | 30 minutes | Audio/video length uploaded for cloud transcription |
@@ -194,7 +198,7 @@ Web requests use HTTP(S) on ports 80 and 443 by default. The address guard refus
 
 ## Known limitations
 
-- Windows is not supported yet; Intel Macs have not been verified. Screen and window capture require macOS permissions, and local models must be installed separately.
+- Windows is not supported yet. Intel Macs do not support local layout parsing, which needs Apple silicon; other features have not been verified on them. Screen and window capture require macOS permissions, and local models must be installed separately.
 - Video download is limited to Bilibili by default; add other sites to `download.allowedHosts`. A single video is limited to 512 MB and 120 minutes.
 - `look_find` on folders and archives searches file names only, not contents.
 - Remote PDF and Office files must first be saved locally with `look_fetch(target, saveTo)`.

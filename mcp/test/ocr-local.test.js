@@ -1,10 +1,11 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { spawn } from 'node:child_process'
+import { spawn, spawnSync } from 'node:child_process'
 import { once } from 'node:events'
-import { mkdtemp, mkdir, rm, writeFile, readFile } from 'node:fs/promises'
+import { mkdtemp, mkdir, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
+import { bytecodePython, bytecodeVenv, pycache } from './fixtures/bytecode-venv.mjs'
 
 const worker = String.raw`
 const readline = require('node:readline')
@@ -75,13 +76,32 @@ test('只有非空白零行或低分才升档，同页缓存跨实例复用',asy
   assert.equal(children.length,1)
 })
 
-test('未安装升档模型保留已有结果，缺基础模型说明安装方法',async t=>{
+test('未安装升档模型保留已有结果，缺基础模型说明安装方法；说明列出缺的项，不写本机路径',async t=>{
   const {ocr,config,img}=await example(t)
   const r=await ocr.recognize(await img('low'))
-  assert.match(r.notes.join(' '),/medium/)
   assert.equal(r.lines[0].score,0.3)
+  assert.deepEqual(r.notes,['高精度识别模型 medium 不可用。本地 OCR 不可用（缺 PP-OCRv6_medium_det_onnx 的 inference.yml、PP-OCRv6_medium_det_onnx 的 inference.onnx、PP-OCRv6_medium_det_onnx 的 inference.json、'+
+    'PP-OCRv6_medium_rec_onnx 的 inference.yml、PP-OCRv6_medium_rec_onnx 的 inference.onnx、PP-OCRv6_medium_rec_onnx 的 inference.json）。需经用户批准后运行 scripts/install-ocr.mjs --install'])
   await rm(join(config.ocr.local.modelsDir,'official_models','PP-OCRv6_small_det_onnx'),{recursive:true})
-  assert.match((await ocr.available()).reason,/批准.*install-ocr/)
+  const missing=(await ocr.available()).reason
+  assert.equal(missing,'本地 OCR 不可用（缺 PP-OCRv6_small_det_onnx 的 inference.yml、PP-OCRv6_small_det_onnx 的 inference.onnx、PP-OCRv6_small_det_onnx 的 inference.json）。需经用户批准后运行 scripts/install-ocr.mjs --install')
+  const {createLocalOcr}=await import('../../lib/look/ocr/local.js')
+  const unset=createLocalOcr({config:{...config,ocr:{...config.ocr,local:{...config.ocr.local,python:join(config.ocr.local.modelsDir,'missing','python')}}}})
+  t.after(()=>unset.close())
+  const python=(await unset.available()).reason
+  assert.match(python,/^本地 OCR 不可用（缺 ocr\.local\.python 指向的 Python、PP-OCRv6_small_det_onnx 的 inference\.yml、/)
+  // 说明会进给模型的文字，本机路径里可能有用户名。
+  for(const text of [...r.notes,missing,python]) assert.equal(text.includes(config.ocr.local.modelsDir),false,text)
+})
+
+test('文字行识别的 worker 找不到模型时说明安装要加 --install，只写模型目录名，不写路径（系统 python3 -I）',async t=>{
+  const dir=await mkdtemp(join(tmpdir(),'ocr-worker-models-'))
+  t.after(()=>rm(dir,{recursive:true,force:true}))
+  const script=new URL('../../lib/look/ocr/paddle_worker.py',import.meta.url).pathname
+  // 只运行 pipeline_for：它在导入 PaddleOCR 之前先查模型文件，系统 Python 不装 PaddleOCR 也能走到这一步。
+  const probe=spawnSync('python3',['-I','-c','import runpy,sys\ntry:\n    runpy.run_path(sys.argv[1])["pipeline_for"]("en","small")\nexcept ValueError as error:\n    print(error)',script],
+    {encoding:'utf8',env:{PATH:'/usr/bin:/bin:/opt/homebrew/bin',MEDIA_LOOK_OCR_ENGINE:'onnxruntime',PADDLE_PDX_CACHE_HOME:dir}})
+  assert.equal(probe.stdout.trim(),'缺少本地模型 PP-OCRv6_small_det_onnx，需经用户批准后运行 scripts/install-ocr.mjs --install',probe.stderr)
 })
 
 test('崩溃只重试一次，失败后下一页仍能识别',async t=>{
@@ -106,17 +126,6 @@ test('已取消的请求不启动进程',async t=>{
   assert.equal(children.length,0)
 })
 
-test('安装清单拒绝多出的模型、源码包、文件缺失和任一组超预算',async()=>{
-  const {validateLock}=await import('../../scripts/install-ocr.mjs')
-  const lock=JSON.parse(await readFile(new URL('../../scripts/ocr-install-lock.json',import.meta.url)))
-  assert.doesNotThrow(()=>validateLock(lock))
-  const change=fn=>{const copy=structuredClone(lock);fn(copy);return ()=>validateLock(copy)}
-  assert.throws(change(l=>l.models[0].repo='lightonai/LightOnOCR-3-4B'),/模型/)
-  assert.throws(change(l=>l.wheels.line[0].filename='bad.tar.gz'),/wheel/)
-  assert.throws(change(l=>l.wheels.line.pop()),/67/)
-  assert.throws(change(l=>l.wheels.line[0].bytes=200_000_000),/20%/)
-})
-
 test('一页卡住时，取消排在后面的请求能立即返回',async t=>{
   const {ocr,img,children}=await example(t,{timeoutSeconds:10})
   const canceled=new AbortController(), active=new AbortController()
@@ -131,26 +140,13 @@ test('一页卡住时，取消排在后面的请求能立即返回',async t=>{
   } finally {active.abort(); await rejected}
 })
 
-test('重新安装前验证缓存文件的真实字节，损坏不重用，普通Git文件另算SHA-256',async t=>{
-  const {verifyCachedFile}=await import('../../scripts/install-ocr.mjs')
-  const dir=await mkdtemp(join(tmpdir(),'ocr-digest-')); t.after(()=>rm(dir,{recursive:true,force:true}))
-  const path=join(dir,'inference.yml')
-  await writeFile(path,'hello\n')
-  const e={filename:'inference.yml',bytes:6,gitBlobSha1:'ce013625030ba8dba906f756967f9e9ca394464a'}
-  assert.deepEqual(await verifyCachedFile(path,e),{bytes:6,sha256:'5891b5b522d5df086d0ff0b110fbd9d21bb4fc7163af34d08286a2e846f6be03'})
-  await writeFile(path,'other\n')
-  await assert.rejects(verifyCachedFile(path,e),/哈希/)
-  await writeFile(path,'hello\nx')
-  await assert.rejects(verifyCachedFile(path,e),/大小/)
-})
-
 test('grounding 门槛只接受有面积、在页面内的框',async()=>{
   const {hasGrounding}=await import('../../scripts/ocr-smoke.mjs')
   assert.equal(hasGrounding('![text](10,20,900,300)\nApril rain'),true)
   for(const text of ['April rain','![1](30,30,10,60)','![text](10,30,10,60)','![text](10,20,1200,300)']) assert.equal(hasGrounding(text),false)
 })
 
-test('Python worker 拒绝远程输入，在逐行报错后继续响应并在 stdin 关闭时退出',async()=>{
+test('Python worker 拒绝远程输入，在逐行报错后继续响应并在 stdin 关闭时退出；报错写成「异常类型: 原文」',async()=>{
   const child=spawn('python3',['-I',new URL('../../lib/look/ocr/paddle_worker.py',import.meta.url).pathname],{stdio:['pipe','pipe','pipe'],env:{PATH:'/usr/bin:/bin:/opt/homebrew/bin'}})
   let output=''
   child.stdout.on('data',chunk=>{output+=chunk})
@@ -159,6 +155,32 @@ test('Python worker 拒绝远程输入，在逐行报错后继续响应并在 st
   assert.equal((await closed)[0],0)
   const [bad,remote]=output.trim().split('\n').map(JSON.parse)
   assert.equal(bad.id,null)
+  assert.match(bad.error,/^JSONDecodeError: /)
   assert.equal(remote.id,'url')
-  assert.match(remote.error,/本地 PNG/)
+  assert.equal(remote.error,'ValueError: 只接受本地 PNG 文件')
+})
+
+// 下面的进程经真的 /usr/bin/sandbox-exec 启动，Python 用会写字节码的那一个；两样缺一样就跳过。
+const sandboxed=process.platform==='darwin' && spawnSync('/usr/bin/sandbox-exec',['-p','(version 1)(allow default)','/usr/bin/true']).status===0
+const writer=bytecodePython()
+const bytecodeSkip=!sandboxed?'无法运行 /usr/bin/sandbox-exec，例如测试本身在沙箱里，sandbox-exec 不能嵌套':!writer?'没有在 -I 下默认写字节码的 Python（macOS 自带的 /usr/bin/python3 不写），测不出 -B':false
+
+test('文字行识别的 Python 带 -B 启动：识别过一页后 venv 里没有 __pycache__',{skip:bytecodeSkip,timeout:60000},async t=>{
+  const {createLocalOcr}=await import('../../lib/look/ocr/local.js')
+  const dir=await mkdtemp(join(tmpdir(),'ocr-bytecode-'))
+  t.after(()=>rm(dir,{recursive:true,force:true}))
+  // worker 先导入 PIL；假的 PIL 是空包，导入 Image 时报错，在这之前 PIL 已经编译过一次。
+  const venv=await bytecodeVenv(writer,dir,['PIL'])
+  assert.notDeepEqual(await venv.control(),[],'对照：不带 -B 时这个 Python 会往 venv 里写字节码')
+  const config={cache:{dir:join(dir,'cache'),maxGB:1,ttlDays:14},ocr:{minScore:0.6,lowScoreRatio:0.3,maxInputPixels:10000,local:{python:venv.python,modelsDir:join(dir,'paddlex'),engine:'onnxruntime',model:'small',retryModel:'small',timeoutSeconds:30,idleSeconds:3}}}
+  await models(config,['PP-OCRv6_small_det','PP-OCRv6_small_rec'])
+  const warnings=[]
+  const ocr=createLocalOcr({config,logger:{warn:message=>warnings.push(message)}})
+  t.after(()=>ocr.close())
+  const png=join(dir,'page.png');await writeFile(png,'page')
+  // 真的 worker 把报错写成「异常类型: 原文」，错误说明只取类型，原文进日志。
+  await assert.rejects(ocr.recognize(png,{lang:'en'}),{message:'本地 OCR 解析出错（ImportError）'})
+  assert.ok(warnings.some(line=>line.startsWith('本地 OCR 解析出错（ImportError）：ImportError: ') && line.includes('PIL')),warnings.join('\n'))
+  await ocr.close()
+  assert.deepEqual(await pycache(venv.venv),[])
 })

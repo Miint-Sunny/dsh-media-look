@@ -8,7 +8,7 @@
 
 ## 安装
 
-仅支持 macOS，Windows 还不支持；Intel Mac 尚未验证。需要 Node.js 22.19 以上和支持 stdio 的 MCP 客户端。MCP 入口本身不要求安装 DSH；DSH 插件入口要求 `>=0.2.2-rc.2 <0.3.0-0`。此目录属于 `dsh-media-look` 源码仓库，未作为独立 npm 包发布。取得完整源码后，在仓库根目录安装依赖。
+仅支持 macOS，Windows 还不支持；Intel Mac 不支持本机版面解析（需要 Apple 芯片），其余功能尚未验证。需要 Node.js 22.19 以上和支持 stdio 的 MCP 客户端。MCP 入口本身不要求安装 DSH；DSH 插件入口要求 `>=0.2.2-rc.2 <0.3.0-0`。此目录属于 `dsh-media-look` 源码仓库，未作为独立 npm 包发布。取得完整源码后，在仓库根目录安装依赖。
 
 ```sh
 npm ci --legacy-peer-deps --ignore-scripts

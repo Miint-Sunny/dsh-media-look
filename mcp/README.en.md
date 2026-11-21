@@ -8,7 +8,7 @@ Inside DeepSeek Harness use the plugin entry, not this MCP server, so the same t
 
 ## Install
 
-macOS only. Windows is not supported yet; Intel Macs have not been verified. Requires Node.js 22.19 or later and an MCP client that supports stdio. This entry does not require DSH; the DSH plugin entry requires `>=0.2.2-rc.2 <0.3.0-0`. This directory is part of the `dsh-media-look` source repository and is not published as a standalone npm package. Obtain the complete source tree and install its dependencies from the repository root.
+macOS only. Windows is not supported yet. Intel Macs do not support local layout parsing, which needs Apple silicon; other features have not been verified on them. Requires Node.js 22.19 or later and an MCP client that supports stdio. This entry does not require DSH; the DSH plugin entry requires `>=0.2.2-rc.2 <0.3.0-0`. This directory is part of the `dsh-media-look` source repository and is not published as a standalone npm package. Obtain the complete source tree and install its dependencies from the repository root.
 
 ```sh
 npm ci --legacy-peer-deps --ignore-scripts

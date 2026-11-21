@@ -103,7 +103,7 @@ test('Windows 自动选用云端转写和 OCR，本机专用请求有明确提�
 test('Windows 设置数据说明宿主能力', async t => {
   const settings = createSettings({ home: await scratch(t), env: {}, Schema, platform })
   const result = await settings.read()
-  assert.deepEqual(result.capabilities, { screen: false, localAsr: false, localOcr: false, iWork: false, pdf: true })
+  assert.deepEqual(result.capabilities, { screen: false, localAsr: false, localOcr: false, localLayout: false, iWork: false, pdf: true })
 })
 
 test('Windows Office 从私有目录执行套件并移走输出，离线模式跳过无网络隔离的转换', async t => {

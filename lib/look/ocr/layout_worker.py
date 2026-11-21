@@ -50,7 +50,8 @@ def serve():
                          peakRssBytes=resource.getrusage(resource.RUSAGE_SELF).ru_maxrss,
                          peakMlxBytes=mx.get_peak_memory(), tokens=getattr(result, "generation_tokens", None))
         except Exception as error:
-            reply = dict(id=request_id, error=str(error))
+            # The host shows only the exception type to the model; the message may contain local paths.
+            reply = dict(id=request_id, error=f"{type(error).__name__}: {error}")
         print(json.dumps(reply, ensure_ascii=False, allow_nan=False), file=replies)
 
 

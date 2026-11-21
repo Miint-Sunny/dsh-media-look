@@ -188,3 +188,33 @@ test('显式指定云端转写引擎时，探测该引擎的模型页地址', as
   })
   assert.equal(route.args.engine, 'openai')
 })
+
+test('Intel Mac 的版面解析和 Windows 一样只按运行位置用云端：三种运行位置、仅本地处理、电源、网络、要求云端和两个开关的每种组合，路由、探网和报错都相同，说明写 Intel Mac；文字行识别照旧',async()=>{
+ const {routeOcr}=await import('../../lib/look/router.js')
+ const configs=new Map()
+ const outcome=async(platform,arch,kind,{location,offlineOnly,power,online,cloud,plugged,battery})=>{
+  const raw={offlineOnly,ocr:{runLocation:location,pluggedCloudWhenSlow:plugged,batteryCloudFirst:battery,layout:{runLocation:location}}},key=JSON.stringify(raw)
+  if(!configs.has(key)) configs.set(key,configOf(raw))
+  const config=configs.get(key),probes=[]
+  const environment={power:async()=>power,online:async url=>{probes.push(url);return online}}
+  try {
+   const route=await routeOcr({config,environment,kind,cloud,pages:1,localAvailable:true,estimatedSeconds:0,platform,arch})
+   return {order:route.order,reason:route.reason,probes}
+  } catch(error){return {code:error.code,message:error.message,probes}}
+ }
+ let combinations=0
+ for(const location of ['auto','local','cloud']) for(const offlineOnly of [false,true]) for(const power of ['ac','battery']) for(const online of [true,false])
+  for(const cloud of [false,true]) for(const plugged of [true,false]) for(const battery of [true,false]){
+   const situation={location,offlineOnly,power,online,cloud,plugged,battery},label=JSON.stringify(situation)
+   const intel=await outcome('darwin','x64','layout',situation),windows=await outcome('win32','x64','layout',situation)
+   assert.deepEqual(intel.code?{...intel,message:intel.message.replace(/^Intel Mac /,'Windows 版')}:intel,windows,label)
+   if(intel.code) assert.equal(intel.message,'Intel Mac 不支持本机版面解析。请配置云端版面解析并选择允许云端的运行位置。',label)
+   else assert.deepEqual(intel.order,['gemini'],label)
+   assert.deepEqual(await outcome('darwin','x64','lines',situation),await outcome('darwin','arm64','lines',situation),label)
+   combinations++
+  }
+ assert.equal(combinations,192)
+ const plugged={location:'auto',offlineOnly:false,power:'ac',online:true,cloud:false,plugged:true,battery:true}
+ assert.deepEqual((await outcome('darwin','arm64','layout',plugged)).order,['local','gemini'])
+ assert.deepEqual((await outcome('darwin','arm64','layout',{...plugged,location:'local'})).order,['local'])
+})

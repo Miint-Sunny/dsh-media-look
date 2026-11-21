@@ -1,9 +1,10 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { spawn } from 'node:child_process'
-import { mkdtemp, rm, writeFile } from 'node:fs/promises'
+import { spawn, spawnSync } from 'node:child_process'
+import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
+import { bytecodePython, bytecodeVenv, pycache } from './fixtures/bytecode-venv.mjs'
 
 test('文字、行间公式、图表和续段保留阅读顺序，原图坐标能生成页和插图位置',async()=>{
   const {parseGrounding}=await import('../../lib/look/ocr/layout.js')
@@ -91,4 +92,40 @@ test('云端 figure 与本地 chart 只对几何一致且有框的图形计命�
   const local=score(truth,{blocks:[{type:'figure',label:'chart',area:a}]},()=>true)
   const cloud=score(truth,{blocks:[{type:'figure',area:a},{type:'figure'},{type:'text',area:a}]},()=>true)
   assert.deepEqual(cloud.figures,local.figures)
+})
+
+// 下面的进程经真的 /usr/bin/sandbox-exec 启动，Python 用会写字节码的那一个；两样缺一样就跳过。
+const sandboxed=process.platform==='darwin' && spawnSync('/usr/bin/sandbox-exec',['-p','(version 1)(allow default)','/usr/bin/true']).status===0
+const writer=bytecodePython()
+const bytecodeSkip=!sandboxed?'无法运行 /usr/bin/sandbox-exec，例如测试本身在沙箱里，sandbox-exec 不能嵌套':!writer?'没有在 -I 下默认写字节码的 Python（macOS 自带的 /usr/bin/python3 不写），测不出 -B':false
+
+test('LightOnOCR-3 的 Python 带 -B 启动：解析过一页后 venv 里没有 __pycache__',{skip:bytecodeSkip,timeout:60000},async t=>{
+  const {createLayoutCandidate}=await import('../../lib/look/ocr/layout.js')
+  const dir=await mkdtemp(join(tmpdir(),'layout-bytecode-'))
+  t.after(()=>rm(dir,{recursive:true,force:true}))
+  // worker 第一页先导入 mlx.core；假的 mlx 是空包，找不到 core 时报错，在这之前 mlx 已经编译过一次。
+  const venv=await bytecodeVenv(writer,dir,['mlx'])
+  assert.notDeepEqual(await venv.control(),[],'对照：不带 -B 时这个 Python 会往 venv 里写字节码')
+  await mkdir(join(dir,'models'))
+  const warnings=[]
+  const candidate=createLayoutCandidate({python:venv.python,modelsDir:join(dir,'models','LightOnOCR-3-0.8B'),timeoutSeconds:30,logger:{warn:message=>warnings.push(message)}})
+  t.after(()=>candidate.close())
+  const png=join(dir,'page.png');await writeFile(png,'page')
+  // 真的 worker 把报错写成「异常类型: 原文」，错误说明只取类型，原文进日志。
+  await assert.rejects(candidate.recognize(png,{mode:'grounding'}),{message:'解析出错（ModuleNotFoundError）'})
+  assert.ok(warnings.some(line=>line.startsWith('LightOnOCR-3 解析出错（ModuleNotFoundError）：ModuleNotFoundError: ') && line.includes('mlx')),warnings.join('\n'))
+  await candidate.close()
+  assert.deepEqual(await pycache(venv.venv),[])
+})
+
+test('LightOnOCR-3 的 worker 协议（系统 python3 -I，不装 mlx）：单页报错写成「异常类型: 原文」，之后继续响应，stdin 关闭时退出',async()=>{
+  const child=spawn('python3',['-I',new URL('../../lib/look/ocr/layout_worker.py',import.meta.url).pathname,'/nonexistent/LightOnOCR-3-0.8B'],{stdio:['pipe','pipe','pipe'],env:{PATH:'/usr/bin:/bin:/opt/homebrew/bin'}})
+  let output=''
+  child.stdout.on('data',chunk=>{output+=chunk})
+  const closed=new Promise(resolve=>child.once('close',resolve))
+  child.stdin.end(JSON.stringify({id:'relative',image:'page.png',mode:'grounding'})+'\n'+JSON.stringify({id:'mode',image:'/nonexistent/page.png',mode:'caption'})+'\n')
+  assert.equal(await closed,0)
+  const replies=output.trim().split('\n').map(line=>JSON.parse(line))
+  assert.deepEqual(replies.map(r=>r.id),['relative','mode'])
+  for(const r of replies) assert.match(r.error,/^ValueError: /)
 })

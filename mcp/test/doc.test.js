@@ -308,6 +308,24 @@ test('要求云端时不复用本机读的版面；本机结果之后先给云�
   assert.match((await docs.look(f,{assist:'layout',images:false},{})).material.join(''),/gemini/);assert.deepEqual(calls,[false,true])
 })
 
+test('本机任何引擎读出的版面结果都带 assist="cloud" 的下一步：PaddleOCR-VL、LightOnOCR，以及版面解析没有结果时退回的文字行；只用本机或仅本地处理时不带',async t=>{
+  const box=[0,0,10,0,10,10,0,10]
+  for(const [engine,extra] of [['PaddleOCR-VL',{model:'PaddleOCR-VL-1.6'}],['LightOnOCR',{model:'LightOnOCR-3-0.8B'}],['onnxruntime',{kind:'lines',complete:false,linesComplete:true}]]) {
+    const lines=engine==='onnxruntime'
+    const {docs,file,dir,config}=await setup(t,{readPage:async()=>({engine,complete:true,width:10,height:10,lines:[{text:'行',box}],
+      blocks:lines?[]:[{type:'formula',latex:'x^2',area:[0,0,1,1],box}],...extra})})
+    const path=join(dir,'page.png');await sharp({create:{width:10,height:10,channels:3,background:'white'}}).png().toFile(path)
+    const f=await file(path),cloudStep=result=>result.next.some(step=>step.includes('assist="cloud"'))
+    const looked=await docs.look(f,{assist:'layout',images:false},{})
+    assert.ok(cloudStep(looked),engine+'：'+looked.next.join('\n'))
+    assert.match(looked.next.at(-1),/子智能体/)
+    config.ocr.layout.runLocation='local'
+    assert.equal(cloudStep(await docs.look(f,{assist:'layout',images:false},{})),false,engine+' 只用本机')
+    config.ocr.layout.runLocation='auto';config.offlineOnly=true
+    assert.equal(cloudStep(await docs.look(f,{assist:'layout',images:false},{})),false,engine+' 仅本地处理')
+  }
+})
+
 test('切换云提供方或具体模型后，不复用另一提供方的版面',async t=>{
   let n=0
   const {docs,config,file,dir}=await setup(t,{readPage:async()=>({engine:'test',complete:true,width:10,height:10,
