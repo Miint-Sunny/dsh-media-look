@@ -8,47 +8,48 @@
 
 ## 安装
 
-仅支持 macOS，Windows 还不支持；Intel Mac 不支持本机版面解析（需要 Apple 芯片），其余功能尚未验证。需要 Node.js 22.19 以上和支持 stdio 的 MCP 客户端。MCP 入口本身不要求安装 DSH；DSH 插件入口要求 `>=0.2.2-rc.2 <0.3.0-0`。此目录属于 `dsh-media-look` 源码仓库，未作为独立 npm 包发布。取得完整源码后，在仓库根目录安装依赖。
+仅支持 macOS，Windows 还不支持；Intel Mac 不支持本机版面解析（需要 Apple 芯片），其余功能尚未验证。需要支持 stdio 的 MCP 客户端和 Node.js 22.19 以上；装了 DeepSeek Harness 的话，可以用 App 自带的运行时，不用另装 Node。查看 Word、幻灯片和表格要用 DeepSeek Harness App 自带的 LibreOffice Kit。
+
+从 [GitHub Releases](https://github.com/Miint-Sunny/dsh-media-look/releases) 下载 `media-look-mcp-<版本>-darwin-arm64.tgz` 和同名的 `.sha256` 文件。安装包里带好了依赖，安装时不联网。核对后解开并安装：
 
 ```sh
-npm ci --legacy-peer-deps --ignore-scripts
-npm ci --prefix mcp --ignore-scripts
+shasum -a 256 -c media-look-mcp-<版本>-darwin-arm64.tgz.sha256
+tar -xzf media-look-mcp-<版本>-darwin-arm64.tgz
+node media-look-mcp/mcp/cli.js install
 ```
 
-音视频处理需要 FFmpeg（含 ffprobe），视频网站下载还需要 yt-dlp。macOS 默认从 `/opt/homebrew/bin/` 查找，可在配置中指定绝对路径。本机 OCR 和语音模型的清单、体积和安装步骤见[本机模型安装](../README.md#本机模型安装)。
+`install` 把包放进数据目录下的 `app/<版本>+<提交号>/`（默认在 `~/.media-look/app/` 下），`current` 指向在用的那个。版本号没变时，新打的包也装进新的目录。没有 Node 时，把命令里的 `node` 换成 App 自带的运行时，下同：
+
+```sh
+ELECTRON_RUN_AS_NODE=1 "/Applications/DeepSeek Harness.app/Contents/MacOS/DeepSeek Harness" media-look-mcp/mcp/cli.js install
+```
+
+音视频处理需要 FFmpeg（含 ffprobe），视频网站下载还需要 yt-dlp。macOS 默认从 `/opt/homebrew/bin/` 查找，可在配置中指定绝对路径。本机 OCR 和语音模型的清单、体积和安装步骤见[本机模型安装](../README.md#本机模型安装)。装好以后运行 `node ~/.media-look/app/current/mcp/cli.js doctor`，它检查运行时、外部程序、密钥文件和客户端的登记，缺什么就写出装法。
+
+从源码使用：取得完整源码后，在仓库根目录运行 `npm ci --legacy-peer-deps --ignore-scripts` 和 `npm ci --prefix mcp --ignore-scripts`。自己打安装包用 `node scripts/pack-mcp.mjs --out <目录> --bundle`，它同时打出不带依赖、发 npm 用的包。
 
 ## 接入客户端
 
-下面的 `<仓库>` 换成本仓库的绝对路径。如果路径包含空格，请在命令行中用引号包围整个服务器路径。
-
-**Claude Code**（用户级，所有项目都能用）：
-
 ```sh
-claude mcp add media-look -- node "<仓库>/mcp/server.js"
+node ~/.media-look/app/current/mcp/cli.js setup claude
+node ~/.media-look/app/current/mcp/cli.js setup codex
 ```
 
-只想给一个项目用，就在项目根目录的 `.mcp.json` 里写：
+- `setup claude` 把 `media-look` 登记成 Claude Code 的用户级服务器，所有项目都能用，并设 `alwaysLoad: false`：会话开始时模型只看到工具名，用到时再加载说明和参数。
+- `setup codex` 在 `~/.codex/config.toml` 里加一段，工具超时设为 300 秒；media look 会在 40 秒内先返回「后台运行中」。
+- 两个命令都登记运行 `setup` 的那个运行时，入口经过 `current`，以后升级不用重新登记。改配置前，原文件会复制到 `~/.media-look/app/backups/`，每种只留最近 3 份。
+- PATH 上没有 `claude` 或 `codex` 时，用 Claude 桌面端和 ChatGPT App 自带的命令行。
+- 登记以后，新开的会话或对话才生效。已经登记过的会先删掉再登记。
 
-```json
-{ "mcpServers": { "media-look": { "command": "node", "args": ["<仓库>/mcp/server.js"] } } }
-```
+**ZCode** 等其他支持 stdio 的 MCP 客户端：命令填 `node`，参数填 `~/.media-look/app/current/mcp/server.js` 展开后的绝对路径。用 App 自带的运行时时，命令填它的路径，并设环境变量 `ELECTRON_RUN_AS_NODE=1`。
 
-**Codex**：在 `~/.codex/config.toml` 里加一段。将超时设为 300 秒；media look 会在 40 秒内先返回「后台运行中」。
-
-```toml
-[mcp_servers.media-look]
-command = "node"
-args = ["<仓库>/mcp/server.js"]
-tool_timeout_sec = 300
-```
-
-**ZCode**：在它的 MCP 设置里加一个 stdio 服务器，命令填 `node`，参数填 `<仓库>/mcp/server.js`。
-
-其他支持 stdio 的 MCP 客户端：命令填 `node`，参数填 `<仓库>/mcp/server.js`。
+MCP 客户端一般给每个会话各起一个服务器进程。服务器启动时只加载协议、配置和工具说明，空闲时常驻约 85 MB；第一次调用工具时才加载处理媒体的部分，那一次多等约 0.1 秒。
 
 ## 更新和卸载
 
-更新时停止 MCP 服务器，替换为同一版本的完整源码目录，然后重新运行上面的依赖安装命令并重启 MCP 客户端。不要只替换 `mcp/`，它依赖上级的 `lib/`。卸载时在 MCP 客户端中移除 `media-look` 配置，再删除源码目录。数据目录 `~/.media-look/` 不会自动删除；DSH 入口仍在使用时请保留。
+更新时下载新版本的安装包，照「安装」解开后运行 `install`。新版本放进新的目录，`current` 改指它，上一个版本留着，更旧的删掉。正在运行的服务器继续用原来的目录，客户端新开会话时换成新版本。
+
+卸载时运行 `claude mcp remove media-look -s user` 和 `codex mcp remove media-look`，再删除 `~/.media-look/app/`。数据目录 `~/.media-look/` 的其余内容不会自动删除；DSH 入口仍在使用时请保留。
 
 ## 工具
 
@@ -87,7 +88,7 @@ tool_timeout_sec = 300
 
 ## 云端密钥
 
-MCP 入口从 `keysFile` 指定的文件取密钥，默认 `~/.media-look/private/keys.env`，一行一个 `KEY=VALUE`，`#` 开头是注释，建议权限 600。常用名称：`MIMO_API_KEY`、`OPENAI_API_KEY`、`GEMINI_API_KEY`、`MOSS_API_KEY`。修改、替换或删除文件，下次调用就生效，值不会写进日志、结果和报错。
+MCP 入口从 `keysFile` 指定的文件取密钥，默认 `~/.media-look/private/keys.env`，一行一个 `KEY=VALUE`，`#` 开头是注释，建议权限 600。常用名称：`MIMO_API_KEY`、`OPENAI_API_KEY`、`GEMINI_API_KEY`、`MOSS_API_KEY`。修改、替换或删除文件，下次调用就生效，值不会写进日志、结果和报错。DSH 插件入口在配置页「API 密钥」一组把「密钥来源」选成「密钥文件」时也读这个文件，三处共用一份密钥。
 
 没有密钥文件或缺少所需的密钥时，云端引擎不可用，报「未配置凭据：MIMO_API_KEY」这类错误。自动选择引擎时（例如电池供电时优先使用云端），转写会退回本机并写明原因；明确指定云端引擎时，只有配置了 `fallback` 才会退回。
 

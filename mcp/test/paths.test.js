@@ -1,4 +1,5 @@
 import test from 'node:test'
+import { tempDir } from '../../test/support/temp-dir.js'
 import assert from 'node:assert/strict'
 import { mkdtemp, mkdir, writeFile, symlink, realpath } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
@@ -8,7 +9,7 @@ import { resolveLookConfig } from '../../lib/look/config.js'
 import { createPathGuard } from '../../lib/look/paths.js'
 
 async function setup() {
-  const root = await realpath(await mkdtemp(join(tmpdir(), 'media-look-paths-')))
+  const root = await realpath(await tempDir('media-look-paths-'))
   const allowed = join(root, 'allowed')
   const denied = join(root, 'allowed', 'private')
   const outside = join(root, 'outside')

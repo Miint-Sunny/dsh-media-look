@@ -1,7 +1,7 @@
 import test from 'node:test'
+import { tempDir } from '../../test/support/temp-dir.js'
 import assert from 'node:assert/strict'
-import { mkdtemp, writeFile } from 'node:fs/promises'
-import { tmpdir } from 'node:os'
+import { writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
 import sharp from 'sharp'
 import Schema from '@deepseek-ai/schemastery'
@@ -12,7 +12,7 @@ const { image: imageConfig, budget } = createConfig(Schema).resolveConfig({}).lo
 const noRun = async () => { throw Error('sips should not run') }
 
 async function fixture(bytes, name = 'x.png') {
-  const dir = await mkdtemp(join(tmpdir(), 'media-look-image-'))
+  const dir = await tempDir('media-look-image-')
   const realPath = join(dir, name)
   await writeFile(realPath, bytes)
   return { file: { realPath, size: bytes.length }, tmpDir: dir }
@@ -111,7 +111,7 @@ test('转过向的图按转正后的坐标放大', async () => {
 test('真的 HEIC 走系统 sips 转换', { skip: process.platform !== 'darwin' }, async () => {
   const { runProcess } = await import('../../lib/process.js')
   const run = (command, args) => runProcess(command, args, { timeoutMs: 30000, maxBytes: 1024 * 1024, killGraceMs: 1000 })
-  const dir = await mkdtemp(join(tmpdir(), 'media-look-heic-'))
+  const dir = await tempDir('media-look-heic-')
   const png = join(dir, 'in.png')
   await writeFile(png, await solid(64, 48, '#ff8800').png().toBuffer())
   await run('/usr/bin/sips', ['-s', 'format', 'heic', png, '--out', join(dir, 'photo.heic')])

@@ -1,8 +1,8 @@
 import { nextCall } from './fixtures/tool-call.js'
 import test from 'node:test'
+import { tempDir } from '../../test/support/temp-dir.js'
 import assert from 'node:assert/strict'
-import { mkdtemp, readFile, realpath, rm, utimes, writeFile } from 'node:fs/promises'
-import { tmpdir } from 'node:os'
+import { readFile, realpath, rm, utimes, writeFile } from 'node:fs/promises'
 import { dirname, join } from 'node:path'
 import { runInNewContext } from 'node:vm'
 import { parseHTML } from 'linkedom'
@@ -73,7 +73,7 @@ function fakeRun(overrides = {}) {
 }
 
 async function setup({ allowedRoots, config: overrideConfig, state } = {}) {
-  const dir = await realpath(await mkdtemp(join(tmpdir(), 'media-look-screen-')))
+  const dir = await realpath(await tempDir('media-look-screen-'))
   const config = createConfig(Schema).resolveConfig({ deniedPaths: [], ...(overrideConfig ?? {}) })
   const guard = createPathGuard({ allowedRoots: allowedRoots ?? [dir], deniedPaths: [], cwd: dir, home: dir, configFile: join(dir, 'config.json') })
   const store = createScreenStore({ dir: join(dir, 'screens'), ttlMs: config.cache.mediaFileTtlHours * 3600000 })
@@ -224,7 +224,7 @@ test('会话模型不支持图片输入时保存截图但不附图', async () =>
 })
 
 test('截图缓存到保留期后清理，别的名字不动', async () => {
-  const dir = await realpath(await mkdtemp(join(tmpdir(), 'media-look-screenstore-')))
+  const dir = await realpath(await tempDir('media-look-screenstore-'))
   const clock = Date.now(), hour = 3_600_000
   const store = createScreenStore({ dir, ttlMs: hour, now: () => clock })
   const old = await store.path()

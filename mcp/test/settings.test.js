@@ -1,6 +1,6 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { mkdtemp, readFile, rm, stat, writeFile, mkdir } from 'node:fs/promises'
+import { chmod, mkdtemp, readFile, rm, stat, writeFile, mkdir } from 'node:fs/promises'
 import { join } from 'node:path'
 import { tmpdir } from 'node:os'
 import Schema from '@deepseek-ai/schemastery'
@@ -115,6 +115,67 @@ test('校验失败时每一格各报各的原因，文件不变；DSH 配置覆�
     return true
   })
   await assert.rejects(readFile(h.file), { code: 'ENOENT' })
+})
+
+test('密钥来源 dsh.keySource 在配置页上改：默认 models，存成 file 时一并去掉旧的 dsh.keys；取值不对按字段报错；DSH 配置覆盖时只读', async t => {
+  const h = await home(t)
+  assert.ok(EDITABLE.includes('dsh.keySource'))
+  await writeFile(h.file, JSON.stringify({ dsh: { keys: { mimo: 'XIAOMI_API_KEY' } } }))
+  const settings = createSettings({ home: h.dir, env: h.env, Schema })
+  const page = await settings.read()
+  assert.equal(page.values['dsh.keySource'], 'models')
+  await assert.rejects(settings.save({ changes: { 'dsh.keySource': 'keys' }, version: page.version }), e => e.code === 'bad_config' && e.errors['dsh.keySource'].code === 'invalid')
+  const saved = await settings.save({ changes: { 'dsh.keySource': 'file' }, version: page.version })
+  assert.equal(saved.values['dsh.keySource'], 'file')
+  assert.deepEqual(JSON.parse(await readFile(h.file, 'utf8')), { dsh: { keySource: 'file' } })
+  const pinned = createSettings({ home: h.dir, env: h.env, Schema, cordis: { dsh: { keySource: 'models' } } })
+  const read = await pinned.read()
+  assert.deepEqual(read.overridden, ['dsh.keySource']); assert.equal(read.values['dsh.keySource'], 'models')
+  await assert.rejects(pinned.save({ changes: { 'dsh.keySource': 'file' }, version: read.version }), e => e.errors['dsh.keySource'].code === 'overridden')
+})
+
+test('选「密钥文件」时的云端状态 fileCloud：按配置里的凭据名看密钥文件，API 地址是配置里的；MiMo 的 Token Plan 密钥配了别的地址时标出来；文字识别列推荐模型和单价表里的模型', async t => {
+  const h = await home(t)
+  await mkdir(join(h.data, 'private'), { recursive: true })
+  await writeFile(h.keys, 'MIMO_API_KEY=tp-fixture\nMY_GEMINI=fixture-gemini\nOPENAI_API_KEY=  \n')
+  await writeFile(h.file, JSON.stringify({ asr: { gemini: { apiKeyEnv: 'MY_GEMINI' } }, ocr: { cloud: { gemini: { keyEnv: 'MY_GEMINI', model: 'gemini-custom', prices: { 'gemini-custom': 0.05 } }, openai: { baseURL: 'https://proxy.example/v1' } } } }))
+  const page = await createSettings({ home: h.dir, env: h.env, Schema }).read()
+  assert.equal('keysError' in page, false)
+  assert.deepEqual(page.fileCloud.asr.map(row => [row.engine, row.kind, row.credential, row.state, row.baseURL, row.problem]), [
+    ['mimo', 'file', 'MIMO_API_KEY', 'configured', 'https://api.xiaomimimo.com/v1', 'endpoint_mismatch'],
+    ['openai', 'file', 'OPENAI_API_KEY', 'unset', 'https://api.openai.com/v1', undefined],
+    ['gemini', 'file', 'MY_GEMINI', 'configured', 'https://generativelanguage.googleapis.com/v1beta', undefined],
+    ['moss-pro', 'file', 'MOSS_API_KEY', 'unset', 'https://api.mosi.cn/v1', undefined],
+  ])
+  assert.deepEqual(page.fileCloud.asr[1].models, [{ id: 'gpt-transcribe', yuanPerHour: 2.16 }, { id: 'gpt-4o-transcribe-diarize', yuanPerHour: 2.88, retires: '2027-02-26' }])
+  const [gemini, openai] = page.fileCloud.ocr
+  assert.deepEqual([gemini.credential, gemini.state, gemini.recommended, gemini.effective], ['MY_GEMINI', 'configured', 'gemini-3.1-flash-lite', 'gemini-custom'])
+  assert.deepEqual(gemini.models.map(model => [model.id, model.name, model.yuanPerPage]), [
+    ['gemini-3.1-flash-lite', 'Gemini 3.1 Flash-Lite', 0.02], ['gemini-custom', 'gemini-custom', 0.05], ['gemini-flash-lite-latest', 'gemini-flash-lite-latest', 0.07], ['gemini-3.5-flash-lite', 'gemini-3.5-flash-lite', 0.07],
+    ['gemini-3.8-flash', 'gemini-3.8-flash', 0.21], ['gemini-3.5-flash', 'gemini-3.5-flash', 0.24], ['gemini-flash-latest', 'gemini-flash-latest', 0.24], ['gemini-4-argon', 'gemini-4-argon', 0.55],
+  ])
+  assert.deepEqual([openai.state, openai.baseURL, openai.effective, openai.models.map(model => model.id)], ['unset', 'https://proxy.example/v1', 'gpt-6.1-terra', ['gpt-6.1-terra', 'gpt-6-luna', 'gpt-5.4-mini', 'gpt-6.1-sol']])
+  assert.equal(JSON.stringify(page).includes('fixture'), false)
+  await writeFile(h.file, JSON.stringify({ asr: { mimo: { baseURL: 'https://token-plan-sgp.xiaomimimo.com/v1' } } }))
+  assert.equal('problem' in (await createSettings({ home: h.dir, env: h.env, Schema }).read()).fileCloud.asr[0], false)
+})
+
+test('密钥文件无法读取时配置页照常打开：写明错误码，各家无法读取，不能保存密钥，别的设置照常保存', async t => {
+  const h = await home(t)
+  await mkdir(join(h.data, 'private'), { recursive: true })
+  await writeFile(h.keys, 'MIMO_API_KEY=fixture-mimo\n')
+  await chmod(h.keys, 0o000)
+  const settings = createSettings({ home: h.dir, env: h.env, Schema })
+  const page = await settings.read()
+  assert.equal(page.keysError, 'EACCES')
+  assert.deepEqual(page.keys.map(row => row.configured), [false, false, false, false])
+  assert.deepEqual([...page.fileCloud.asr, ...page.fileCloud.ocr].map(row => row.state), ['unavailable', 'unavailable', 'unavailable', 'unavailable', 'unavailable', 'unavailable'])
+  await assert.rejects(settings.save({ version: page.version, keys: { set: { OPENAI_API_KEY: 'fixture-openai' } } }), e => e.code === 'bad_config' && /无法读取（EACCES），不能保存密钥/.test(e.message) && !e.message.includes('fixture'))
+  await assert.rejects(readFile(h.file), { code: 'ENOENT' })
+  const saved = await settings.save({ version: page.version, changes: { 'dsh.keySource': 'file' } })
+  assert.equal(saved.values['dsh.keySource'], 'file'); assert.equal(saved.keysError, 'EACCES')
+  await chmod(h.keys, 0o600)
+  assert.equal(await readFile(h.keys, 'utf8'), 'MIMO_API_KEY=fixture-mimo\n')
 })
 
 test('配置文件无效时页面只读，保存被拒，可以恢复上一版', async t => {

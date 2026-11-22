@@ -21,6 +21,8 @@
     "scripts/vendor-pdfjs.mjs",
     "scripts/ui-check.sh",
     "scripts/public-release.mjs",
+    "scripts/pack-mcp.mjs",
+    "scripts/test.mjs",
     "scripts/privacy.mjs",
     "public-files.json"
   ],
@@ -40,6 +42,9 @@
     ],
     "mcp": [
       "server.js",
+      "runtime.js",
+      "cli.js",
+      "manage.js",
       "README.md",
       "README.en.md",
       "test"

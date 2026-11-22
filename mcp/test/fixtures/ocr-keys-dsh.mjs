@@ -1,8 +1,9 @@
-/** 运行正式插件的 apply 和注册的 look 工具。宿主提供的 peer 用最小替身代替；llm、settings 和 credentials 替身模拟 DSH「模型」页，每次调用前切换路由与接口地址。 */
+/** 运行正式插件的 apply 和注册的 look 工具。宿主提供的 peer 用最小替身代替；llm、settings 和 credentials 替身模拟 DSH「模型」页，每次调用前切换路由与 API 地址。
+ * 临时 config.json 里 dsh.keySource 为 file 时，插件应只读密钥文件，模型页的替身不被问到。 */
 import { createRequire, registerHooks } from 'node:module'
 import { pathToFileURL } from 'node:url'
 import { join } from 'node:path'
-import { writeFile } from 'node:fs/promises'
+import { readFile, writeFile } from 'node:fs/promises'
 import assert from 'node:assert/strict'
 // 只由 entry-keys.test.js 带临时 MEDIA_LOOK_HOME 启动；没有它时 apply 会读写用户的真实配置和缓存。
 if (!process.env.MEDIA_LOOK_HOME) { process.stderr.write('ocr-keys-dsh.mjs 只由 entry-keys.test.js 启动，需要临时 MEDIA_LOOK_HOME\n'); process.exit(2) }
@@ -17,6 +18,7 @@ registerHooks({
 })
 const { apply } = await import('../../../lib/index.js')
 const dir = process.env.MEDIA_LOOK_HOME, port = process.env.DSH_MODELS_PORT
+const fromFile = JSON.parse(await readFile(join(dir, 'config.json'), 'utf8')).dsh?.keySource === 'file'
 const registry = new Map(), routes = new Map(), dispose = [], asked = []
 let currentProviders = {}, keyValues = {}
 const llm = {
@@ -64,11 +66,25 @@ try {
     const data = await registry.get('look').execute({ target: join(dir, i + '.wav'), engine: 'mimo' }, { signal: new AbortController().signal })
     assert.match(JSON.stringify(data.material), /offline-fixture-text/)
   }
-  assert.deepEqual([...new Set(asked)], ['XIAOMI_API_KEY', 'XIAOMI_TOKEN_PLAN_CN_API_KEY'])
+  // 只看两次 look 问没问模型页；配置页两种来源的状态都要算（页面上切换时直接显示），读配置页时照样会问。
+  assert.deepEqual([...new Set(asked)], fromFile ? [] : ['XIAOMI_API_KEY', 'XIAOMI_TOKEN_PLAN_CN_API_KEY'])
 
   const settingsRes = await (await routes.get('/api/media-look.settings').fetch(new Request('http://127.0.0.1:3091/api/media-look.settings', { headers: { host: '127.0.0.1:3091' } }))).json()
   assert.equal(settingsRes.ok, true)
   assert.equal('ocrPrices' in settingsRes.status, false)
+  assert.equal(settingsRes.values['dsh.keySource'], fromFile ? 'file' : 'models')
+  assert.deepEqual(settingsRes.fileCloud.asr.find(r => r.engine === 'mimo'), { engine: 'mimo', kind: 'file', credential: 'MIMO_API_KEY', state: 'configured', baseURL: `http://127.0.0.1:${port}/v1`, models: [{ id: 'mimo-v2.5-asr', yuanPerHour: 0.5 }] })
+  if (fromFile) {
+    const saved = await (await routes.get('/api/media-look.save').fetch(new Request('http://127.0.0.1:3091/api/media-look.save', {
+      method: 'POST',
+      headers: { host: '127.0.0.1:3091', 'content-type': 'application/json' },
+      body: JSON.stringify({ version: settingsRes.version, changes: {}, keys: { set: { OPENAI_API_KEY: 'fixture-openai-secret' }, unset: [] } }),
+    }))).json()
+    assert.equal(saved.ok, true)
+    assert.equal(saved.fileCloud.asr.find(r => r.engine === 'openai').state, 'configured')
+    assert.equal(JSON.stringify(saved).includes('fixture-openai-secret'), false)
+    process.exit(0)
+  }
   assert.equal(settingsRes.cloud.asr.find(r => r.engine === 'moss-pro').state, 'unset')
   const saveRes = await (await routes.get('/api/media-look.save').fetch(new Request('http://127.0.0.1:3091/api/media-look.save', {
     method: 'POST',

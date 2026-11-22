@@ -1,42 +1,18 @@
 #!/usr/bin/env node
-/** media look 的 MCP 入口（stdio）。stdout 只走 MCP 协议，日志和启动错误写 stderr。 */
-import { mkdtemp, rm } from 'node:fs/promises'
-import { homedir, tmpdir } from 'node:os'
-import { join } from 'node:path'
+/** media look 的 MCP 入口（stdio）。stdout 只走 MCP 协议，日志和启动错误写 stderr。
+ * 启动时只加载协议、配置和工具说明；处理媒体的 runtime.js 等第一次工具调用时才加载，空闲的服务器不建临时目录，也不跑到期清理。 */
+import { homedir } from 'node:os'
 import { fileURLToPath } from 'node:url'
+import { realpathSync, rmSync } from 'node:fs'
 import { McpServer } from '@modelcontextprotocol/server'
 import { serveStdio } from '@modelcontextprotocol/server/stdio'
-import sharp from 'sharp'
 import Schema from '@deepseek-ai/schemastery'
 import { z } from 'zod'
-import { Cache } from '../lib/cache.js'
-import { CloudBudget, createCloudClient } from '../lib/cloud.js'
-import { DownloadManager } from '../lib/download.js'
-import { createDownloadIo } from '../lib/download-io.js'
-import { createAsrEngines } from '../lib/engines.js'
-import { createIo, FileStore } from '../lib/io.js'
-import { createAv } from '../lib/look/av.js'
 import { loadLookConfig } from '../lib/look/config.js'
-import { createDocumentRuntime } from '../lib/look/doc/runtime.js'
-import { createSpeed } from '../lib/look/speed.js'
-import { realpathSync, rmSync } from 'node:fs'
-import { createEnvironment } from '../lib/look/environment.js'
-import { createJobs } from '../lib/look/jobs.js'
-import { fileKeys } from '../lib/look/keys.js'
-import { createScreen, createScreenStore } from '../lib/look/screen.js'
-import { createSources } from '../lib/look/sources.js'
-import { createMcpHost } from '../lib/look/mcp-host.js'
-import { createPathGuard, prepareOutputRoots } from '../lib/look/paths.js'
-import { cleanupZipEntries, zipEntriesDir } from '../lib/look/folder.js'
 import { toMcpContent } from '../lib/look/render.js'
-import { createLookService } from '../lib/look/service.js'
-import { createWebRuntime } from '../lib/look/web/runtime.js'
-import { createWindowsLookScratch } from '../lib/look/temp.js'
 import { ASSISTS, ENGINES, FOCUS, TOOL_TEXT } from '../lib/look/tool-text.js'
-import { probeMedia } from '../lib/probe.js'
-import { startMaintenance } from '../lib/maintenance.js'
-import { MediaLens } from '../lib/service.js'
-import pkg from './package.json' with { type: 'json' }
+// 版本号取包根目录的 package.json：源码仓库里是插件包的，独立安装包里是 @miint-sunny/media-look-mcp 的，两边一致。
+import pkg from '../package.json' with { type: 'json' }
 
 /** 建一个注册了 look、look_zoom、look_find、look_fetch 的 MCP 服务器；结果不声明输出 schema。
  * @param {{service:{look:Function,zoom:Function,find:Function,fetch:Function}}} options look 服务。
@@ -62,7 +38,22 @@ export function createServer({ service }) {
   return server
 }
 
-async function main() {
+/**
+ * 把处理媒体的部分推迟到第一次工具调用：同时到达的调用共用一次加载；加载失败不留下结果，下一次调用重新加载。
+ * @template {{service:{look:Function,zoom:Function,find:Function,fetch:Function}}} R
+ * @param {() => Promise<R>} load 加载并建好处理媒体的部分。
+ * @returns {{service:{look:Function,zoom:Function,find:Function,fetch:Function},pending:()=>Promise<R>|undefined,current:()=>R|undefined}}
+ *   转发到加载结果的 look 服务；pending 是正在进行或已完成的那次加载（还没开始时为 undefined）；current 是已经建好的结果。
+ */
+export function lazyRuntime(load) {
+  let pending, current
+  const ready = () => pending ??= load().then(runtime => (current = runtime), error => { pending = undefined; throw error })
+  const forward = name => async (args, context) => (await ready()).service[name](args, context)
+  return { service: { look: forward('look'), zoom: forward('zoom'), find: forward('find'), fetch: forward('fetch') }, pending: () => pending, current: () => current }
+}
+
+/** 在 stdin、stdout 上启动 MCP 服务器，直到 stdin 关闭或收到 SIGINT、SIGTERM。配置写错时写 stderr 并以退出码 1 结束进程。 */
+export async function serve() {
   const warn = message => process.stderr.write(`media-look：${message}\n`)
   let config
   try {
@@ -71,47 +62,25 @@ async function main() {
     process.stderr.write(`media-look 配置错误：${error.message}\n`)
     process.exit(1)
   }
-  const tmpDir = await (process.platform === 'win32' ? createWindowsLookScratch() : mkdtemp(join(tmpdir(), 'media-look-')))
-  let lens, environment
-  const io = createIo(config, { sharp, protectedMedia: () => lens ? [...lens.activeMedia.keys()] : [], power: () => environment?.power() ?? 'ac' })
-  await io.initialize()
-  const speed = createSpeed({ file: join(config.dataDir, 'speed.json'), samples: config.router.speedSamples, withLock: io.withLock })
-  const cache = new Cache({ store: new FileStore(join(io.root, 'entries'), { pruneArtifacts: io.prune }), now: Date.now, ttlMs: config.cache.ttlDays * 86400000, maxBytes: config.cache.maxGB * 1e9, pruneIntervalMs: config.cache.pruneIntervalSeconds * 1000 })
-  const downloadIo = createDownloadIo(config, io)
-  await downloadIo.initialize()
-  const downloads = new DownloadManager({ config, io: downloadIo, store: new FileStore(join(downloadIo.root, 'state')), now: Date.now })
-  const screenStore = createScreenStore({ dir: join(io.root, 'screens'), ttlMs: config.cache.mediaFileTtlHours * 3600000 })
-  lens = new MediaLens({ config, speed, cache, io, host: createMcpHost({ io, maxImages: config.look.budget.zoomImages }), downloads })
-  const budget = new CloudBudget({ store: new FileStore(join(io.root, 'usage')), now: Date.now, withLock: io.withLock, config: config.cloud })
-  const cloud = createCloudClient({ config, budget, resolveKey: fileKeys(config.keysFile) })
-  for (const engine of createAsrEngines({ io, config, cloud })) lens.registerAsr(engine)
-  const zipDir = zipEntriesDir(io.root)
-  const outputRoots = await prepareOutputRoots([screenStore.dir, downloadIo.root, zipDir])
-  const guard = createPathGuard({ allowedRoots: [...config.mcp.allowedRoots, ...outputRoots], deniedPaths: config.deniedPaths, configFile: join(config.dataDir, 'config.json') })
-  environment = createEnvironment({ run: io.run, config })
-  const av = createAv({ media: lens, config, environment, speed, sources: createSources({ file: join(config.dataDir, 'sources.jsonl'), withLock: io.withLock, warn }) })
-  const docs = createDocumentRuntime({ config, cache, io, cloud, sharp, run: io.run, tmpDir, environment, speed, entry: 'mcp', logger: { warn } })
-  const web = createWebRuntime({ config, cache, io, sharp, run: io.run, tmpDir })
-  const screen = createScreen({ config, run: io.run, store: screenStore, sharp })
-  const testDelayMs = Number(process.env.MEDIA_LOOK_TEST_DELAY_MS) || 0
-  const service = createLookService({ config, guard, sharp, run: io.run, probe: probeMedia, jobs: createJobs({ keepMs: config.mcp.keepMinutes * 60000 }), tmpDir, zipDir, waitMs: config.mcp.waitSeconds * 1000, av, web, screen, docs, guardWrite: target => guard.resolveWritable(target), testDelayMs })
-  // 到期清理在后台进行，工具不等它；单步失败（缓存被其他进程占用、下载登记损坏）只写警告，本地媒体照常能看。
-  const maintenance = startMaintenance([
-    { label: '下载视频清理', work: async () => { if ((await downloads.cleanup()).warnings.length) warn('部分到期视频未能清理，请检查下载目录') } },
-    { label: '缓存回收', work: () => cache.prune() },
-    { label: '临时目录清理', work: () => io.sweepTemp() },
-    { label: '屏幕截图清理', work: () => screenStore.cleanup() },
-    { label: '解压条目清理', work: () => cleanupZipEntries(zipDir, { ttlMs: config.cache.mediaFileTtlHours * 3600000 }) },
-  ], { intervalMs: config.download.cleanupIntervalSeconds * 1000, warn: message => warn('到期清理时' + message) })
-  const stdio = serveStdio(() => createServer({ service }), { onerror: error => warn(error.message) })
+  const runtime = lazyRuntime(async () => {
+    try {
+      return await (await import('./runtime.js')).createRuntime({ config, warn })
+    } catch (error) {
+      // 这次调用照常把错误交回客户端；stderr 这一行进客户端的 MCP 日志，下一次调用会重新加载。
+      warn(`处理媒体的部分没能启动：${error.message}`)
+      throw error
+    }
+  })
+  const stdio = serveStdio(() => createServer({ service: runtime.service }), { onerror: error => warn(error.message) })
   let closing
   const close = () => closing ??= (async () => {
-    await Promise.allSettled([maintenance.stop(), docs.close(), web.close(), lens.dispose(), stdio.close()])
-    await rm(tmpDir, { recursive: true, force: true })
+    // 正在加载的那次等它建完再关，否则它刚建的临时目录和子进程没人收拾。
+    const built = await runtime.pending()?.catch(() => undefined)
+    await Promise.allSettled([built?.close(), stdio.close()])
   })()
   process.stdin.once('end', () => { void close().catch(() => warn('关闭时部分临时文件未能清理')) })
   for (const [signal, code] of [['SIGINT', 130], ['SIGTERM', 143]]) process.once(signal, () => { void close().finally(() => { process.exitCode = code }) })
-  process.once('exit', () => rmSync(tmpDir, { recursive: true, force: true }))
+  process.once('exit', () => { const tmpDir = runtime.current()?.tmpDir; if (tmpDir) rmSync(tmpDir, { recursive: true, force: true }) })
 }
 
-if (process.argv[1] && realpathSync(process.argv[1]) === realpathSync(fileURLToPath(import.meta.url))) await main()
+if (process.argv[1] && realpathSync(process.argv[1]) === realpathSync(fileURLToPath(import.meta.url))) await serve()

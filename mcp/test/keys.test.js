@@ -1,4 +1,5 @@
 import test from 'node:test'
+import { tempDir } from '../../test/support/temp-dir.js'
 import assert from 'node:assert/strict'
 import { mkdtemp, writeFile, chmod } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
@@ -6,7 +7,7 @@ import { join } from 'node:path'
 import { loadKeys } from '../../lib/look/keys.js'
 
 test('读 KEY=VALUE、export 和带引号的值，跳过注释', async () => {
-  const dir = await mkdtemp(join(tmpdir(), 'media-look-keys-'))
+  const dir = await tempDir('media-look-keys-')
   const file = join(dir, 'keys.env')
   await writeFile(file, '# synthetic key fixture\nMIMO_API_KEY=abc123\nexport OPENAI_API_KEY="sk-xyz"\nGEMINI_API_KEY = \'g-1\'\n\nnot a key line\n')
   const keys = await loadKeys(file)
@@ -21,7 +22,7 @@ test('key 文件不存在时返回空表', async () => {
 })
 
 test('读不了时报错只写错误码，不带文件内容', async () => {
-  const dir = await mkdtemp(join(tmpdir(), 'media-look-keys-'))
+  const dir = await tempDir('media-look-keys-')
   const file = join(dir, 'keys.env')
   await writeFile(file, 'MIMO_API_KEY=very-secret-value\n')
   const read = async () => { const error = new Error('EACCES: very-secret-value'); error.code = 'EACCES'; throw error }

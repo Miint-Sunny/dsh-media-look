@@ -1,6 +1,6 @@
 {
   "name": "@miint-sunny/dsh-media-look",
-  "version": "0.2.0",
+  "version": "0.2.1",
   "license": "MIT",
   "publishConfig": {
     "access": "public"
@@ -35,7 +35,7 @@
     "dsh": ">=0.2.2-rc.2 <0.3.0-0"
   },
   "scripts": {
-    "test": "node --test test/*.test.js test/*.test.mjs",
+    "test": "node scripts/test.mjs js mjs",
     "export:public": "node scripts/public-release.mjs export",
     "public:check": "node scripts/public-release.mjs check",
     "public:sync": "node scripts/public-release.mjs sync"

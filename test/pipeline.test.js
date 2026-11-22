@@ -80,6 +80,19 @@ test('全文预算报告省略数量且导出保留时间来源', () => {
   assert.deepEqual(JSON.parse(result.json), m)
 })
 
+test('导出的时间轴把听到的对白和看到的画面按时间顺序合并', () => {
+  const m = {
+    source: {},
+    transcript: { timing: 'model', segments: [{ start: 10, end: 12, text: '第二句对白' }, { start: 0, end: 2, text: '第一句对白' }] },
+    visual: [{ start: 20, end: 21, text: '结尾画面', engine: 'dsh' }, { start: 5, end: 6, text: '中间画面', engine: 'dsh' }],
+    warnings: [],
+  }
+  const { markdown } = exportTimeline(m)
+  const positions = ['第一句对白', '中间画面', '第二句对白', '结尾画面'].map(text => markdown.indexOf(text))
+  assert.ok(positions.every(position => position >= 0), `四条都应出现在导出里：${positions}`)
+  assert.deepEqual(positions, [...positions].sort((a, b) => a - b), `应按 0、5、10、20 秒的顺序排列：${positions}`)
+})
+
 test('空缓存、按引擎参数命中、过期、容量回收、失败不缓存', async () => {
   let now = 0, calls = 0
   const store = new MemoryStore()

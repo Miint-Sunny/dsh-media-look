@@ -14,7 +14,7 @@ This guide covers the DeepSeek Harness plugin `@miint-sunny/dsh-media-look`. For
 ## Install from the Plugins page
 
 1. Open the DSH Plugins page.
-2. Add the archive's absolute path, for example `/Users/alice/Downloads/miint-sunny-dsh-media-look-0.2.0.tgz`. This path is fictional; replace it with the actual path of your downloaded file.
+2. Add the archive's absolute path, for example `/Users/alice/Downloads/miint-sunny-dsh-media-look-0.2.1.tgz`. This path is fictional; replace it with the actual path of your downloaded file.
 3. Wait for installation to finish and reload if the App requests it.
 4. Open the plugin details and confirm that the `media-look` row shows Running.
 
@@ -27,14 +27,14 @@ You can also use the `dsh` bundled with the App. In this example, `desktop` is t
 ```sh
 "/Applications/DeepSeek Harness.app/Contents/Resources/runtime/cli/bin/dsh" \
   plugin --profile desktop add \
-  "/Users/alice/Downloads/miint-sunny-dsh-media-look-0.2.0.tgz"
+  "/Users/alice/Downloads/miint-sunny-dsh-media-look-0.2.1.tgz"
 ```
 
 After publication on npm, replace the file path with `@miint-sunny/dsh-media-look`. Return to the Plugins page after installation to check the running state.
 
 ## First settings
 
-Open the media look settings from the Plugins page to configure run location, daily limits, web access and readable folders. The default data directory is `~/.media-look/`; `MEDIA_LOOK_HOME` changes it. The DSH entry reads provider API keys from Settings → Models.
+Open the media look settings from the Plugins page to configure run location, daily limits, web access and readable folders. The default data directory is `~/.media-look/`; `MEDIA_LOOK_HOME` changes it. The DSH entry reads provider API keys from Settings → Models by default; in the API keys group of the settings page, set Key source to Key file to share `~/.media-look/private/keys.env` with media look in Claude Code and Codex.
 
 Images, text, PDF text layers and folders need no extra models. Audio/video processing requires ffmpeg and ffprobe; video-site downloads require yt-dlp. Download sizes and steps for local speech transcription, text recognition and layout parsing are in [Installing the local models](../README.en.md#installing-the-local-models). These downloads enable optional features and are not required to install the plugin itself.
 

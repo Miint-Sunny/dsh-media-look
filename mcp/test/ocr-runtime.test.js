@@ -12,6 +12,7 @@ import { resolveLookConfig } from '../../lib/look/config.js'
 import { createLayoutCandidate } from '../../lib/look/ocr/layout.js'
 import { createLocalOcr } from '../../lib/look/ocr/local.js'
 import { createOcrRuntime } from '../../lib/look/ocr/runtime.js'
+import { createSpeed } from '../../lib/look/speed.js'
 
 async function fixture(t,{offlineOnly=false,power='ac',online=true,localOk=true}={}){
  const dir=await mkdtemp(join(tmpdir(),'look-ocr-router-'));t.after(()=>rm(dir,{recursive:true,force:true}))
@@ -314,6 +315,35 @@ test('PaddleOCR-VL 最后一次仍截断的结果照常返回、不写缓存，�
  const again=await fixedSeed.readPage(f.b,{kind:'layout'})
  assert.deepEqual([again.reused,again.complete],[true,false])
  assert.equal(lightOn.calls.length,1)
+})
+
+test('版面解析最后的结果截断时，速度记录带 truncated: true 并累计进 speed.json；不截断的记录不带，估时照常',async t=>{
+ const f=await fixture(t,{offlineOnly:true})
+ let truncated=true
+ const paddleVl=fakeEngine(async()=>paddleVlPage({truncated}))
+ const file=join(f.dir,'speed.json'),speed=createSpeed({file,samples:5})
+ const runtime=createOcrRuntime({...f.options,speed,makePaddleVl:paddleVl.make});t.after(()=>runtime.close())
+ const key=JSON.stringify(['PaddleOCR-VL','PaddleOCR-VL-1.6'])
+ await runtime.readPage(f.a,{kind:'layout'})
+ assert.deepEqual(JSON.parse(await readFile(file,'utf8')),{version:1,rows:{[key]:[1200]},runs:{[key]:1},truncated:{[key]:1}})
+ truncated=false
+ await runtime.readPage(f.b,{kind:'layout'})
+ assert.deepEqual(JSON.parse(await readFile(file,'utf8')),{version:1,rows:{[key]:[1200,1200]},runs:{[key]:2},truncated:{[key]:1}})
+ assert.equal((await speed.estimate('PaddleOCR-VL','PaddleOCR-VL-1.6',3)).seconds,3.6)
+ truncated=true
+ await runtime.readPage(await f.page(),{kind:'layout'})
+ const last=JSON.parse(await readFile(file,'utf8'))
+ assert.deepEqual([last.truncated[key],last.runs[key]],[2,3])
+})
+test('不截断的版面解析不写 truncated 字段；传给记录器的行只在截断时带 truncated: true',async t=>{
+ const f=await fixture(t,{offlineOnly:true})
+ let truncated=false
+ const paddleVl=fakeEngine(async()=>paddleVlPage({truncated}))
+ const runtime=createOcrRuntime({...f.options,makePaddleVl:paddleVl.make});t.after(()=>runtime.close())
+ await runtime.readPage(f.a,{kind:'layout'})
+ truncated=true
+ await runtime.readPage(f.b,{kind:'layout'})
+ assert.deepEqual(f.samples,[{engine:'PaddleOCR-VL',model:'PaddleOCR-VL-1.6',ms:1200,units:1},{engine:'PaddleOCR-VL',model:'PaddleOCR-VL-1.6',ms:1200,truncated:true,units:1}])
 })
 
 test('status 给出 PaddleOCR、PaddleOCR-VL-1.6 和 LightOnOCR-3 各自能不能用，不解析；关闭本机版面解析时两个版面引擎都写未启用',async t=>{

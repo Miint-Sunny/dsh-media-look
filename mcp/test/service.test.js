@@ -1,4 +1,5 @@
 import test from 'node:test'
+import { tempDir } from '../../test/support/temp-dir.js'
 import assert from 'node:assert/strict'
 import { link, mkdtemp, readFile, realpath, rename, rm, utimes, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
@@ -12,7 +13,7 @@ import { createPathGuard } from '../../lib/look/paths.js'
 import { createLookService } from '../../lib/look/service.js'
 
 async function setup({ waitSeconds = 40, testDelayMs = 0, av = fakeAv(), web = fakeWeb(), docs = fakeDocs(), run = async () => { throw Error('sips not expected') } } = {}) {
-  const dir = await realpath(await mkdtemp(join(tmpdir(), 'media-look-service-')))
+  const dir = await realpath(await tempDir('media-look-service-'))
   const config = createConfig(Schema).resolveConfig({ deniedPaths: [] })
   const guard = createPathGuard({ allowedRoots: [dir], deniedPaths: [], cwd: dir, home: dir, configFile: join(dir, 'config.json') })
   const service = createLookService({ config, guard, sharp, run, jobs: createJobs({ keepMs: 60000 }), tmpDir: dir, waitMs: waitSeconds * 1000, testDelayMs, av, web, docs, guardWrite: target => guard.resolveWritable(target) })

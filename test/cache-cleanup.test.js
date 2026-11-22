@@ -41,7 +41,8 @@ for (const replacement of ['fresh-file', 'symlink']) {
   })
 }
 
-for (const parent of new Set(['/tmp', tmpdir()])) test(`配置临时目录原路径 ${parent} 后仍能初始化并回收过期缓存`, async t => {
+// 两个名字固定各注册一条；TMPDIR 没设时 tmpdir() 就是 /tmp，也不能少掉一条。
+for (const [label, parent] of [['/tmp', '/tmp'], ['系统临时目录', tmpdir()]]) test(`配置临时目录原路径（${label}）后仍能初始化并回收过期缓存`, async t => {
   const root = await fs.mkdtemp(join(parent, 'media-look-cache-'))
   t.after(() => fs.rm(root, { recursive: true, force: true }))
   const group = join(root, 'media', 'owned'), now = Date.now()

@@ -8,47 +8,48 @@ Inside DeepSeek Harness use the plugin entry, not this MCP server, so the same t
 
 ## Install
 
-macOS only. Windows is not supported yet. Intel Macs do not support local layout parsing, which needs Apple silicon; other features have not been verified on them. Requires Node.js 22.19 or later and an MCP client that supports stdio. This entry does not require DSH; the DSH plugin entry requires `>=0.2.2-rc.2 <0.3.0-0`. This directory is part of the `dsh-media-look` source repository and is not published as a standalone npm package. Obtain the complete source tree and install its dependencies from the repository root.
+macOS only; Windows is not supported yet. Intel Macs cannot run local layout parsing (it needs Apple silicon), and the rest is untested there. You need an MCP client that supports stdio and Node.js 22.19 or later. With DeepSeek Harness installed you can use the runtime bundled with the App instead of installing Node. Word, slides and spreadsheets need the LibreOffice Kit bundled with the DeepSeek Harness App.
+
+Download `media-look-mcp-<version>-darwin-arm64.tgz` and the `.sha256` file of the same name from [GitHub Releases](https://github.com/Miint-Sunny/dsh-media-look/releases). The package carries its dependencies, so installing needs no network. Check it, unpack it and install:
 
 ```sh
-npm ci --legacy-peer-deps --ignore-scripts
-npm ci --prefix mcp --ignore-scripts
+shasum -a 256 -c media-look-mcp-<version>-darwin-arm64.tgz.sha256
+tar -xzf media-look-mcp-<version>-darwin-arm64.tgz
+node media-look-mcp/mcp/cli.js install
 ```
 
-Video and audio processing requires FFmpeg with ffprobe. Video-site downloads also require yt-dlp. macOS uses `/opt/homebrew/bin/` by default; explicit executable paths can be configured. The list, sizes and steps for the local OCR and speech models are in [Installing the local models](../README.en.md#installing-the-local-models).
+`install` puts the package in `app/<version>+<commit>/` under the data directory (by default under `~/.media-look/app/`) and points `current` at it. A new build of the same version still goes into a new directory. Without Node, replace `node` in the commands with the runtime bundled with the App, here and below:
+
+```sh
+ELECTRON_RUN_AS_NODE=1 "/Applications/DeepSeek Harness.app/Contents/MacOS/DeepSeek Harness" media-look-mcp/mcp/cli.js install
+```
+
+Audio and video need FFmpeg (including ffprobe), and downloads from video sites also need yt-dlp. On macOS they are looked up in `/opt/homebrew/bin/` by default; set absolute paths in the settings to change that. For the list, sizes and install steps of the local OCR and speech models, see [Installing the local models](../README.en.md#installing-the-local-models). After installing, run `node ~/.media-look/app/current/mcp/cli.js doctor`. It checks the runtime, external programs, the keys file and the client registrations, and prints how to add anything missing.
+
+From source: after getting the full source, run `npm ci --legacy-peer-deps --ignore-scripts` and `npm ci --prefix mcp --ignore-scripts` in the repository root. To build an install package yourself, run `node scripts/pack-mcp.mjs --out <directory> --bundle`; it also builds the npm package without dependencies.
 
 ## Connect a client
 
-Replace `<repo>` below with the absolute path of this repository. Quote the full server path in shell commands if it contains spaces.
-
-**Claude Code** (user level, available in every project):
-
 ```sh
-claude mcp add media-look -- node "<repo>/mcp/server.js"
+node ~/.media-look/app/current/mcp/cli.js setup claude
+node ~/.media-look/app/current/mcp/cli.js setup codex
 ```
 
-For one project only, put this in `.mcp.json` at the project root:
+- `setup claude` registers `media-look` as a user-level Claude Code server, available in every project, with `alwaysLoad: false`: at session start the model sees only the tool names and loads the descriptions and parameters when it needs them.
+- `setup codex` adds a table to `~/.codex/config.toml` with a 300-second tool timeout; media look returns "running in the background" within 40 seconds.
+- Both commands register the runtime that runs `setup`, and the entry goes through `current`, so later updates need no new registration. Before changing a configuration file, they copy it to `~/.media-look/app/backups/`, keeping the latest 3 copies of each.
+- When `claude` or `codex` is not on PATH, they use the command line bundled with the Claude desktop app or the ChatGPT App.
+- A registration applies to sessions and threads started afterwards. An existing registration is removed and added again.
 
-```json
-{ "mcpServers": { "media-look": { "command": "node", "args": ["<repo>/mcp/server.js"] } } }
-```
+**ZCode** and other MCP clients that support stdio: set the command to `node` and the argument to the absolute path of `~/.media-look/app/current/mcp/server.js`. With the runtime bundled with the App, set the command to its path and the environment variable `ELECTRON_RUN_AS_NODE=1`.
 
-**Codex**: add a section to `~/.codex/config.toml`. The 300-second timeout is a safety margin; media look returns "running in the background" within 40 seconds.
-
-```toml
-[mcp_servers.media-look]
-command = "node"
-args = ["<repo>/mcp/server.js"]
-tool_timeout_sec = 300
-```
-
-**ZCode**: in its MCP settings add a stdio server, with the command `node` and the argument `<repo>/mcp/server.js`.
-
-Any other MCP client that supports stdio: set the command to `node` and the argument to `<repo>/mcp/server.js`.
+MCP clients usually start one server process per session. At startup the server loads only the protocol, the configuration and the tool descriptions, and stays at about 85 MB while idle. The part that processes media loads on the first tool call, which takes about 0.1 seconds longer.
 
 ## Update and uninstall
 
-To update, stop the MCP server, replace the complete source tree with one release, run the dependency installation commands again, and restart the MCP client. Do not replace `mcp/` alone: it depends on the parent `lib/`. To uninstall, remove the `media-look` configuration from your MCP client, then delete the source directory. The data directory `~/.media-look/` is not removed automatically; keep it if the DSH entry still uses it.
+To update, download the new install package, unpack it as in "Install" and run `install`. The new version goes into a new directory and `current` points at it; the previous version is kept and older ones are removed. Servers that are running keep using their directory; clients switch to the new version when they start a new session.
+
+To uninstall, run `claude mcp remove media-look -s user` and `codex mcp remove media-look`, then delete `~/.media-look/app/`. The rest of the data directory `~/.media-look/` is not deleted automatically; keep it while the DSH entry still uses it.
 
 ## Tools
 
@@ -87,7 +88,7 @@ Other fields are in `lib/config.js` and in [Settings](../README.en.md#settings) 
 
 ## Cloud keys
 
-The MCP entry reads keys from the file named by `keysFile`, `~/.media-look/private/keys.env` by default: one `KEY=VALUE` per line, `#` for comments, permission 600 recommended. Common names: `MIMO_API_KEY`, `OPENAI_API_KEY`, `GEMINI_API_KEY`, `MOSS_API_KEY`. Editing, replacing or deleting the file takes effect on the next call, and values are never written to logs, results or errors.
+The MCP entry reads keys from the file named by `keysFile`, `~/.media-look/private/keys.env` by default: one `KEY=VALUE` per line, `#` for comments, permission 600 recommended. Common names: `MIMO_API_KEY`, `OPENAI_API_KEY`, `GEMINI_API_KEY`, `MOSS_API_KEY`. Editing, replacing or deleting the file takes effect on the next call, and values are never written to logs, results or errors. The DSH plugin entry reads this file too when Key source in the API keys group of its settings page is set to Key file, so all three share one set of keys.
 
 Without a key file, or without the needed key, cloud engines are unavailable and report errors such as "credential not configured: MIMO_API_KEY". When the engine is chosen automatically (for example the cloud preferred on battery), transcription falls back to local and states why; when a cloud engine is named explicitly, it falls back only if `fallback` is configured.
 

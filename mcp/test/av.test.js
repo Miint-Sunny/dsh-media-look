@@ -1,8 +1,8 @@
 import { nextCall } from './fixtures/tool-call.js'
 import test from 'node:test'
+import { tempDir } from '../../test/support/temp-dir.js'
 import assert from 'node:assert/strict'
-import { realpath, mkdtemp, readFile, writeFile } from 'node:fs/promises'
-import { tmpdir } from 'node:os'
+import { realpath, readFile, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
 import Schema from '@deepseek-ai/schemastery'
 import { createConfig } from '../../lib/config.js'
@@ -169,7 +169,7 @@ test('look_find 没有转写时先转写再找，已有转写时不重转', asyn
 })
 
 test('look_fetch 下载到缓存，给了 saveTo 就复制过去，不覆盖已有文件，也不写到允许目录外；每次下载成的都记进来源清单', async () => {
-  const dir = await realpath(await mkdtemp(join(tmpdir(), 'media-look-fetch-')))
+  const dir = await realpath(await tempDir('media-look-fetch-'))
   const downloadPath = join(dir, 'cache.mp4')
   await writeFile(downloadPath, 'mp4')
   const recorded = []

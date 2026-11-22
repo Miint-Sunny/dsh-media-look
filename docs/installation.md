@@ -14,7 +14,7 @@
 ## 在插件页安装
 
 1. 打开 DSH「插件」页。
-2. 添加 `.tgz` 的绝对路径，例如 `/Users/alice/Downloads/miint-sunny-dsh-media-look-0.2.0.tgz`。这是虚构路径，请换成下载文件的实际路径。
+2. 添加 `.tgz` 的绝对路径，例如 `/Users/alice/Downloads/miint-sunny-dsh-media-look-0.2.1.tgz`。这是虚构路径，请换成下载文件的实际路径。
 3. 等待安装结束，按 App 提示重新加载。
 4. 打开插件详情，确认 `media-look` 行显示「运行中」。
 
@@ -27,14 +27,14 @@
 ```sh
 "/Applications/DeepSeek Harness.app/Contents/Resources/runtime/cli/bin/dsh" \
   plugin --profile desktop add \
-  "/Users/alice/Downloads/miint-sunny-dsh-media-look-0.2.0.tgz"
+  "/Users/alice/Downloads/miint-sunny-dsh-media-look-0.2.1.tgz"
 ```
 
 发布到 npm 后，可将文件路径替换为 `@miint-sunny/dsh-media-look`。安装后返回「插件」页确认运行状态。
 
 ## 首次设置
 
-在「插件」页打开 media look 配置，按需要设置运行位置、每日上限、网页访问和允许读取的目录。默认数据目录为 `~/.media-look/`，可用 `MEDIA_LOOK_HOME` 修改。DSH 入口从「设置 → 模型」读取对应提供方的 API 密钥。
+在「插件」页打开 media look 配置，按需要设置运行位置、每日上限、网页访问和允许读取的目录。默认数据目录为 `~/.media-look/`，可用 `MEDIA_LOOK_HOME` 修改。DSH 入口默认从「设置 → 模型」读取对应提供方的 API 密钥；也可以在配置页「API 密钥」一组把「密钥来源」改成「密钥文件」，和 Claude Code、Codex 中的 media look 共用 `~/.media-look/private/keys.env`。
 
 图片、文本、PDF 文字层和文件夹读取不需要额外模型。音视频处理需要 ffmpeg 和 ffprobe；下载视频网站内容需要 yt-dlp。本机语音转写、文字识别和版面解析的安装量与步骤见 [README 的本机模型安装](../README.md#本机模型安装)。这些下载属于可选功能，不是安装插件本身的前提。
 

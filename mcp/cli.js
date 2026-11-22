@@ -1,0 +1,55 @@
+#!/usr/bin/env node
+/** media-look-mcp 命令。不带参数时启动 MCP 服务器（MCP 客户端和 npx 都这样调用）；install、setup、doctor 管理安装和客户端登记，结果写 stdout，出错写 stderr。 */
+import { homedir } from 'node:os'
+
+const USAGE = `用法：
+  media-look-mcp                 启动 MCP 服务器（stdio，由 MCP 客户端调用）
+  media-look-mcp install         把这个包装进 ~/.media-look/app/<版本>+<提交号>/，current 指向它
+  media-look-mcp setup claude    在 Claude Code 里登记成用户级 MCP 服务器
+  media-look-mcp setup codex     在 Codex 里登记
+  media-look-mcp doctor          检查运行时、外部程序、密钥文件和两个客户端的登记
+`
+
+const [major, minor] = process.versions.node.split('.').map(Number)
+if (major < 22 || (major === 22 && minor < 19)) {
+  process.stderr.write(`media-look 需要 Node.js 22.19 以上，现在是 ${process.versions.node}\n`)
+  process.exit(1)
+}
+
+const [command, ...rest] = process.argv.slice(2)
+if (!command) {
+  await (await import('./server.js')).serve()
+} else if (['help', '--help', '-h'].includes(command)) {
+  process.stdout.write(USAGE)
+} else {
+  const manage = await import('./manage.js')
+  const env = process.env
+  const home = homedir()
+  try {
+    const dataDir = await manage.dataDirOf({ home, env })
+    const runtime = manage.runtimeCommand({ env })
+    const next = `${manage.runtimeText(runtime)} ${JSON.stringify(manage.serverPathOf(dataDir).replace(/server\.js$/, 'cli.js'))}`
+    if (command === 'install' && rest.length === 0) {
+      const done = await manage.install({ dataDir })
+      const kept = done.previous && done.previous !== done.version ? `，上一个版本 ${done.previous} 留着` : ''
+      const removed = done.removed.length ? `，删掉了 ${done.removed.join('、')}` : ''
+      process.stdout.write(`已安装 ${done.version}：${done.target}，current 指向它${kept}${removed}。\n接入客户端：\n  ${next} setup claude\n  ${next} setup codex\n`)
+    } else if (command === 'setup' && rest.length === 1 && rest[0] === 'claude') {
+      const done = await manage.setupClaude({ dataDir, env, home, runtime })
+      process.stdout.write(`已在 Claude Code 里登记 ${manage.SERVER_NAME}（用户级，会话开始只给模型工具名）：${manage.runtimeText(runtime)} ${JSON.stringify(done.spec.args[0])}。新开的会话生效。${done.backup ? `\n改前的配置复制在 ${done.backup}` : ''}\n`)
+    } else if (command === 'setup' && rest.length === 1 && rest[0] === 'codex') {
+      const done = await manage.setupCodex({ dataDir, env, home, runtime })
+      process.stdout.write(`已在 Codex 里登记 ${manage.SERVER_NAME}（工具超时 ${manage.CODEX_TOOL_TIMEOUT_SECONDS} 秒）：${manage.runtimeText(runtime)} ${JSON.stringify(done.server)}。新开的对话生效。${done.backup ? `\n改前的配置复制在 ${done.backup}` : ''}\n`)
+    } else if (command === 'doctor' && rest.length === 0) {
+      const { lines, healthy } = await manage.doctor({ dataDir, env, home })
+      process.stdout.write(lines.join('\n') + '\n')
+      process.exitCode = healthy ? 0 : 1
+    } else {
+      process.stderr.write(USAGE)
+      process.exitCode = 2
+    }
+  } catch (error) {
+    process.stderr.write(`media-look：${error.message}\n`)
+    process.exitCode = 1
+  }
+}

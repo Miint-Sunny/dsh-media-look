@@ -1,5 +1,6 @@
 import { nextCall } from './fixtures/tool-call.js'
 import test from 'node:test'
+import { tempDir } from '../../test/support/temp-dir.js'
 import assert from 'node:assert/strict'
 import { execFileSync, spawn } from 'node:child_process'
 import { existsSync } from 'node:fs'
@@ -8,15 +9,17 @@ import { tmpdir } from 'node:os'
 import { dirname, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import sharp from 'sharp'
+import { lazyRuntime } from '../server.js'
 
 const server = join(dirname(fileURLToPath(import.meta.url)), '..', 'server.js')
+const modulePreload = fileURLToPath(new URL('./fixtures/module-log-preload.mjs', import.meta.url))
 
-/** keep 为 true 时停止后保留数据目录，dir 给出时沿用这个数据目录（模拟同一用户重启入口）。 */
-async function start({ allowedRoots = dir => [dir], dir: existing, keep = false, config = {}, env = {} } = {}) {
+/** keep 为 true 时停止后保留数据目录，dir 给出时沿用这个数据目录（模拟同一用户重启入口）；nodeArgs 放在 server.js 前面传给 node。 */
+async function start({ allowedRoots = dir => [dir], dir: existing, keep = false, config = {}, env = {}, nodeArgs = [] } = {}) {
   const dir = existing ?? await realpath(await mkdtemp(join(tmpdir(), 'media-look-e2e-')))
   await writeFile(join(dir, 'config.json'), JSON.stringify({ mcp: { allowedRoots: allowedRoots(dir) }, deniedPaths: [], ...config }))
   await writeFile(join(dir, 'a.png'), await sharp({ create: { width: 640, height: 480, channels: 3, background: '#4477aa' } }).png().toBuffer())
-  const child = spawn(process.execPath, [server], { cwd: dir, env: { ...process.env, MEDIA_LOOK_HOME: dir, ...env }, stdio: ['pipe', 'pipe', 'pipe'] })
+  const child = spawn(process.execPath, [...nodeArgs, server], { cwd: dir, env: { ...process.env, MEDIA_LOOK_HOME: dir, ...env }, stdio: ['pipe', 'pipe', 'pipe'] })
   const lines = []
   const waiting = new Map()
   let buffer = ''
@@ -48,7 +51,7 @@ async function start({ allowedRoots = dir => [dir], dir: existing, keep = false,
     if (!keep) await rm(dir, {recursive:true,force:true})
     return code
   })()
-  return { request, notify, stop, lines, dir }
+  return { request, notify, stop, lines, dir, stderr: () => stderr }
 }
 
 test('MCP 入口：列工具、看图、放大，坏位置报错，stdout 只有协议', async t => {
@@ -91,7 +94,7 @@ test('MCP 入口：列工具、看图、放大，坏位置报错，stdout 只有
 })
 
 test('配置写错时启动就报错退出', async () => {
-  const dir = await realpath(await mkdtemp(join(tmpdir(), 'media-look-badcfg-')))
+  const dir = await realpath(await tempDir('media-look-badcfg-'))
   await writeFile(join(dir, 'config.json'), JSON.stringify({ mcp: { waitSecond: 40 } }))
   const child = spawn(process.execPath, [server], { cwd: dir, env: { ...process.env, MEDIA_LOOK_HOME: dir }, stdio: ['pipe', 'pipe', 'pipe'] })
   let stderr = ''
@@ -99,6 +102,70 @@ test('配置写错时启动就报错退出', async () => {
   const code = await new Promise(resolve => child.on('exit', resolve))
   assert.equal(code, 1)
   assert.match(stderr, /waitSecond/)
+})
+
+test('MCP 入口：只列工具时不加载处理媒体的部分、不建临时目录，第一次调用才加载，退出时删掉临时目录', async t => {
+  const scratch = await realpath(await tempDir('look-lazy-'))
+  const modules = join(scratch, 'modules.txt')
+  const tmp = join(scratch, 'tmp')
+  await mkdir(tmp)
+  await writeFile(modules, '')
+  const mcp = await start({ nodeArgs: ['--import', modulePreload], env: { MEDIA_LOOK_TEST_MODULES: modules, TMPDIR: tmp } })
+  t.after(mcp.stop)
+  const loaded = async () => (await readFile(modules, 'utf8')).split('\n').filter(Boolean)
+  const scratchDirs = async () => (await readdir(tmp)).filter(name => name.startsWith('media-look-'))
+  await mcp.request('initialize', { protocolVersion: '2025-06-18', capabilities: {}, clientInfo: { name: 'e2e', version: '1' } })
+  mcp.notify('notifications/initialized')
+  assert.equal((await mcp.request('tools/list', {})).result.tools.length, 4)
+
+  const idle = await loaded()
+  assert.ok(idle.some(url => url.endsWith('/mcp/server.js')), '记录里应有入口本身')
+  assert.ok(!idle.some(url => url.endsWith('/mcp/runtime.js')), '只列工具时不应加载 runtime.js')
+  assert.ok(!idle.some(url => url.includes('/node_modules/sharp/')), '只列工具时不应加载 sharp')
+  assert.deepEqual(await scratchDirs(), [])
+
+  const look = await mcp.request('tools/call', { name: 'look', arguments: { target: 'a.png' } })
+  assert.notEqual(look.result.isError, true)
+  assert.match(look.result.content[0].text, /640×480/)
+  const used = await loaded()
+  assert.ok(used.some(url => url.endsWith('/mcp/runtime.js')))
+  assert.ok(used.some(url => url.includes('/node_modules/sharp/')))
+  assert.equal((await scratchDirs()).length, 1)
+
+  assert.equal(await mcp.stop(), 0)
+  assert.deepEqual(await scratchDirs(), [])
+})
+
+test('MCP 入口：处理媒体的部分起不来时照常应答，调用返回错误、stderr 写明原因，下一次调用重新加载', async t => {
+  const dir = await realpath(await tempDir('look-broken-'))
+  // a.png 是文件，缓存目录建在它下面必然失败。
+  const mcp = await start({ dir, config: { cache: { dir: join(dir, 'a.png', 'cache') } } })
+  t.after(mcp.stop)
+  await mcp.request('initialize', { protocolVersion: '2025-06-18', capabilities: {}, clientInfo: { name: 'e2e', version: '1' } })
+  mcp.notify('notifications/initialized')
+  assert.equal((await mcp.request('tools/list', {})).result.tools.length, 4)
+  for (let attempt = 1; attempt <= 2; attempt++) {
+    const look = await mcp.request('tools/call', { name: 'look', arguments: { target: 'a.png' } })
+    assert.equal(look.result.isError, true)
+    assert.equal(mcp.stderr().match(/处理媒体的部分没能启动/g)?.length, attempt)
+  }
+  assert.equal(await mcp.stop(), 0)
+})
+
+test('lazyRuntime：同时到达的调用共用一次加载；加载失败不留结果，下一次调用重新加载', async () => {
+  let loads = 0
+  const runtime = lazyRuntime(async () => {
+    loads++
+    if (loads === 1) throw new Error('第一次加载失败')
+    return { service: { look: async args => `look ${args.target}`, zoom: async () => 'zoom', find: async () => 'find', fetch: async () => 'fetch' } }
+  })
+  assert.equal(runtime.pending(), undefined)
+  await assert.rejects(runtime.service.look({ target: 'a.png' }), /第一次加载失败/)
+  assert.equal(runtime.pending(), undefined)
+  assert.equal(runtime.current(), undefined)
+  assert.deepEqual(await Promise.all([runtime.service.look({ target: 'a.png' }), runtime.service.zoom({}), runtime.service.find({}), runtime.service.fetch({})]), ['look a.png', 'zoom', 'find', 'fetch'])
+  assert.equal(loads, 2)
+  assert.ok(runtime.current())
 })
 
 test('MCP 入口：现做的无声测试片能 look，返回宫格图', { skip: !existsSync('/opt/homebrew/bin/ffmpeg') }, async t => {

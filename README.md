@@ -7,13 +7,13 @@ media look 让模型直接查看本机文件和网页：给它一个图片、视
 它有两个入口，读取逻辑相同：
 
 - DeepSeek Harness 插件 `@miint-sunny/dsh-media-look`（本仓库根目录）。装好后会话里多出 `look`、`look_zoom`、`look_find`、`look_fetch` 四个工具，插件页有配置页。
-- MCP 服务器 `media-look`，在源码仓库的 `mcp/` 目录，不在插件包里，给 Claude Code、Codex 等 MCP 客户端用。
+- MCP 服务器 `media-look`（源码在 `mcp/`，不在插件包里），给 Claude Code、Codex 等 MCP 客户端用。独立安装包 `@miint-sunny/media-look-mcp` 在 GitHub Releases，安装和接入见 [mcp/README.md](mcp/README.md)。
 
 在 DeepSeek Harness 里请只用插件入口，不要再接 MCP，避免出现两份同名工具。
 
 ## 安装、更新和卸载
 
-目前尚未发布到 npm。从 [GitHub Releases](https://github.com/Miint-Sunny/dsh-media-look/releases) 下载 `miint-sunny-dsh-media-look-0.2.0.tgz`，在 DSH「插件」页添加该文件的绝对路径，例如 `/absolute/path/miint-sunny-dsh-media-look-0.2.0.tgz`。示例路径是占位值，请换成实际路径。运行所需的依赖已经打在 tgz 里，安装时不联网。
+目前尚未发布到 npm。从 [GitHub Releases](https://github.com/Miint-Sunny/dsh-media-look/releases) 下载 `miint-sunny-dsh-media-look-0.2.1.tgz`，在 DSH「插件」页添加该文件的绝对路径，例如 `/absolute/path/miint-sunny-dsh-media-look-0.2.1.tgz`。示例路径是占位值，请换成实际路径。运行所需的依赖已经打在 tgz 里，安装时不联网。
 
 发布到 npm 后，在「插件」页添加完整包名 `@miint-sunny/dsh-media-look`。仅按 npm 包名安装的插件提供更新按钮；使用本地 `.tgz` 安装时，先卸载旧包，再添加新 `.tgz` 的绝对路径。卸载可在「插件」页完成。卸载不会自动删除数据目录 `~/.media-look/`；需要保留设置或缓存时请保留该目录。
 
@@ -134,12 +134,13 @@ ELECTRON_RUN_AS_NODE=1 "/Applications/DeepSeek Harness.app/Contents/MacOS/DeepSe
 
 DSH 入口：插件页 → media look，分「本地和云端」「额度」「网页」三个选项卡。设置写在数据目录的 `config.json`，两个入口共用；保存前逐项校验，有一处不合格就都不写，旧文件留作 `config.json.prev`，配置文件损坏时可以在页面上恢复。DSH 入口在没有调用和后台任务时按新配置重新加载，MCP 入口下次启动时读取。
 
-数据目录默认 `~/.media-look`，环境变量 `MEDIA_LOOK_HOME` 可以换。里面有：`config.json`、`cache/`（缓存和费用账本）、`private/`（cookie 副本和 MCP 的密钥文件，不会被当作媒体读取）、`sources.jsonl`（下载过的视频来源清单）、`ocr/`（本机 OCR）。
+数据目录默认 `~/.media-look`，环境变量 `MEDIA_LOOK_HOME` 可以换。里面有：`config.json`、`cache/`（缓存和费用账本）、`private/`（cookie 副本和密钥文件，不会被当作媒体读取）、`sources.jsonl`（下载过的视频来源清单）、`ocr/`（本机 OCR）。
 
 | 设置 | 默认 | 说明 |
 | --- | --- | --- |
 | 运行位置（`router.runLocation`、`ocr.runLocation`、`ocr.layout.runLocation`），分别管语音转写、文字识别、版面解析 | 自动 | 「只用本机」从不发起云端请求；「云端优先」在线就先用云端，离线、没有密钥或超出每日上限时改用本机 |
 | 仅本地处理（`offlineOnly`） | 关 | 开启后拒绝所有云端请求（转写、文字识别、网页存档），优先于运行位置设置 |
+| 密钥来源（`dsh.keySource`） | DSH「模型」页 | 只管 DSH 入口：`models` 用 DSH「模型」页的 API 密钥和 API 地址，`file` 用密钥文件，和 Claude Code、Codex 中的 media look 共用；见下方「云端引擎」 |
 | 版面解析的首选引擎（`ocr.layout.engines`） | PaddleOCR-VL-1.6 | 两个本机版面引擎都已安装时才显示；先用选中的引擎，它未安装或解析失败时改用另一个。配置文件里只写一个引擎时只用它 |
 | 版面引擎闲置释放（`ocr.layout.idleSeconds`） | 300 秒 | 本机版面引擎闲置这么久后退出，释放内存（PaddleOCR-VL-1.6 运行时约占 5 GB）；配置页的说明按这个值显示 |
 | 允许查看屏幕和窗口（`look.screen.enabled`） | 开 | 关闭后 `screen`、`window` 写法报错 |
@@ -171,11 +172,12 @@ DSH 入口：插件页 → media look，分「本地和云端」「额度」「�
 | 语音转写 | MiMo、OpenAI、Gemini、MOSS Pro | MiMo 为默认云端引擎 |
 | 文字识别、版面解析 | Gemini（默认）、OpenAI（`ocr.cloud.provider` 设为 `openai`） | `gemini-3.1-flash-lite`、`gpt-6.1-terra` |
 
-- **DSH 入口**的 MiMo（模型页叫 Xiaomi）、OpenAI、Gemini 转写和文字识别都直接跟随 DSH「设置 → 模型」，按每次请求实时使用该提供方配置的 API 密钥和接口地址（含 MiMo 的 Token Plan 路由或自定义地址），不读密钥文件，也不再使用已废弃的 `dsh.keys`。模型页没有那一家时，该提供方不可用，只用本机；用「登录」方式接入的提供方（如 `openai-codex`）暂不支持。MOSS Pro 不在模型页里，DSH 入口从 DSH 凭据库按 `asr['moss-pro'].apiKeyEnv`（默认 `MOSS_API_KEY`）读取，可直接在 media look 设置页保存或移除。
-- **MCP 入口**从数据目录的 `private/keys.env`（可用顶层 `keysFile` 改）读，每行 `KEY=VALUE`，`#` 开头是注释，建议权限 600；接口地址使用配置中的默认值或自定义 `baseURL`。常用名称：`MIMO_API_KEY`、`OPENAI_API_KEY`、`GEMINI_API_KEY`、`MOSS_API_KEY`。文件修改后下次调用就生效，值不会写进日志和结果。
+- **DSH 入口**按配置页「API 密钥」一组的「密钥来源」（`dsh.keySource`）取密钥，默认是「DSH「模型」页」（`models`）：MiMo（模型页叫 Xiaomi）、OpenAI、Gemini 转写和文字识别都直接跟随 DSH「设置 → 模型」，按每次请求实时使用该提供方配置的 API 密钥和 API 地址（含 MiMo 的 Token Plan 路由或自定义地址），不读密钥文件，也不再使用已废弃的 `dsh.keys`。模型页没有那一家时，该提供方不可用，只用本机；用「登录」方式接入的提供方（如 `openai-codex`）暂不支持。MOSS Pro 不在模型页里，DSH 入口从 DSH 凭据库按 `asr['moss-pro'].apiKeyEnv`（默认 `MOSS_API_KEY`）读取，可直接在 media look 设置页保存或移除。
+- 「密钥来源」选「密钥文件」（`file`）时，DSH 入口和 MCP 入口完全一样：按配置里的凭据名从密钥文件取四家（含 MOSS Pro）的密钥，API 地址和模型用 `config.json` 里的，不读模型页。这样 DSH、Claude Code、Codex 共用同一份密钥。配置页这时多一行只显示的「API 地址」，密钥在页面底部「密钥文件」一组填写；切换后点「保存」，DSH 按新配置重新加载 media look。
+- **MCP 入口**一直从数据目录的 `private/keys.env`（可用顶层 `keysFile` 改）读，每行 `KEY=VALUE`，`#` 开头是注释，建议权限 600；API 地址使用配置中的默认值或自定义 `baseURL`。常用名称：`MIMO_API_KEY`、`OPENAI_API_KEY`、`GEMINI_API_KEY`、`MOSS_API_KEY`。文件修改后下次调用就生效，值不会写进日志和结果。
 - Gemini 请使用已开通结算的付费层密钥：免费层上传的内容会被用于改进模型。
-- MiMo 支持按量计费密钥和 Token Plan 密钥：DSH 入口跟随模型页里选用的 Xiaomi 路由或自定义接口地址；MCP 入口在使用 Token Plan 密钥（以 `tp-` 开头）时要把 `asr.mimo.baseURL` 改成 `https://token-plan-cn.xiaomimimo.com/v1`。
-- 转写与文字识别共用 `cloud.maxCostPerDay`：转写按选中模型在 `asr.<引擎>.models` 中的每分钟报价扣减；文字识别按选中模型在 `ocr.cloud.<提供方>.prices` 中的每页估算单价（例如 `gemini-3.1-flash-lite` 0.02 元、`gpt-6.1-terra` 0.15 元，各模型依据见 `docs/cloud-engines.md`）扣减。在 DSH 入口若选中的文字识别模型已从模型页移除或不支持图片输入，将自动改用推荐模型并按推荐模型单价计费。
+- MiMo 支持按量计费密钥和 Token Plan 密钥：跟随模型页时用模型页里选用的 Xiaomi 路由或自定义 API 地址；用密钥文件时（MCP 入口，以及选了「密钥文件」的 DSH 入口），Token Plan 密钥（以 `tp-` 开头）要把 `asr.mimo.baseURL` 改成 `https://token-plan-cn.xiaomimimo.com/v1`，配置页会提示。
+- 转写与文字识别共用 `cloud.maxCostPerDay`：转写按选中模型在 `asr.<引擎>.models` 中的每分钟报价扣减；文字识别按选中模型在 `ocr.cloud.<提供方>.prices` 中的每页估算单价（例如 `gemini-3.1-flash-lite` 0.02 元、`gpt-6.1-terra` 0.15 元，各模型依据见 `docs/cloud-engines.md`）扣减。DSH 入口跟随模型页时，若选中的文字识别模型已从模型页移除或不支持图片输入，将自动改用推荐模型并按推荐模型单价计费；用密钥文件时照配置里选的模型调用，配置页的模型菜单列推荐模型和单价表里的模型。
 
 ## 路由规则
 

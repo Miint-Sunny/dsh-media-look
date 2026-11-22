@@ -7,6 +7,7 @@ import { runInNewContext } from 'node:vm'
 import Schema from '@deepseek-ai/schemastery'
 import { createSettings } from '../../lib/look/settings.js'
 import { registerRoutes } from '../../lib/routes.js'
+import { lookMeta } from '../../lib/look/meta.js'
 
 /** 最小的 React：函数组件按在树里的位置保存 hooks；DSH 组件库的组件换成带原样属性的占位节点（类型写成 ui:组件名）。
  * render 渲染到没有新的状态变化、也没有在途请求为止，返回由 {type, props, children} 和字符串组成的树。 */
@@ -97,14 +98,16 @@ async function loadClient({ fetch, inflight = () => 0 } = {}) {
 }
 
 /** 打开配置页：页面是 lib/client.js 的正式注册，接口是 lib/routes.js 和临时数据目录里的 createSettings，只有运行状态 status 由测试直接给出；
- * 没给 layoutIdleSeconds 时按 ocr.layout.idleSeconds 的默认值 300。 */
-async function openPage(t, { status, cordis = {}, platform = 'darwin', arch = 'arm64', config, locale = 'zh' }) {
+ * 没给 layoutIdleSeconds 时按 ocr.layout.idleSeconds 的默认值 300。keys 是密钥文件的内容；cloud 是 DSH「模型」页的状态，给了才有（像 DSH 入口），writeDshKeys 记下写进 DSH 凭据库的修改。 */
+async function openPage(t, { status, cordis = {}, platform = 'darwin', arch = 'arm64', config, keys, cloud, writeDshKeys, locale = 'zh' }) {
   const dir = await mkdtemp(join(tmpdir(), 'look-config-page-'))
   t.after(async () => { await chmod(join(dir, '.media-look'), 0o700).catch(() => {}); await rm(dir, { recursive: true, force: true }) })
   const data = join(dir, '.media-look'), file = join(data, 'config.json')
   await mkdir(data, { recursive: true })
   if (config) await writeFile(file, JSON.stringify(config))
-  const settings = createSettings({ home: dir, env: { MEDIA_LOOK_HOME: data }, Schema, cordis, platform, arch })
+  const keysFile = join(data, 'private', 'keys.env')
+  if (keys !== undefined) { await mkdir(join(data, 'private'), { recursive: true }); await writeFile(keysFile, keys) }
+  const settings = createSettings({ home: dir, env: { MEDIA_LOOK_HOME: data }, Schema, cordis, platform, arch, ...(cloud ? { readCloud: async () => cloud, writeDshKeys } : {}) })
   const handlers = new Map(), warnings = []
   registerRoutes({ fetch: { register: route => { handlers.set(route.path, route.fetch); return () => handlers.delete(route.path) } } }, {
     settings, status: async () => ({ home: dir, dataDir: data, platform, layoutIdleSeconds: 300, ...status }), progress: () => ({}), openFile: async () => {},
@@ -122,7 +125,7 @@ async function openPage(t, { status, cordis = {}, platform = 'darwin', arch = 'a
   const client = await loadClient({ fetch, inflight: () => pending })
   const { dictionary, t: tr } = client.translate(locale)
   const element = client.element(client.slots.get('plugins.bundle.config:@miint-sunny/dsh-media-look'), { view: 'page', t: tr })
-  return { render: () => client.render(element), file, data, warnings, dictionary }
+  return { render: () => client.render(element), file, data, keysFile, warnings, dictionary }
 }
 
 /** 「文字识别（OCR）」组里本机引擎的状态行、首选引擎的选择和下面的说明。 */
@@ -140,6 +143,43 @@ function ocrEngines(tree, dictionary) {
   }
 }
 const formOf = tree => nodes(tree).find(node => node.type === 'ui:SettingsForm')
+/** 页面上标题为 title 的一组。 */
+const groupOf = (tree, title) => byClass(tree, 'section', 'dml-group').find(section => textOf(section.children[0]) === title)
+/** 放在属性里、没在树里展开的元素（菜单项）的文字。 */
+const elementText = node => (node === null || node === undefined || typeof node === 'boolean' ? '' : typeof node !== 'object' ? String(node) : Array.isArray(node) ? node.map(elementText).join('') : elementText(node.props?.children))
+/** 「API 密钥」组：密钥来源的分段按钮和下面的说明。 */
+function keySourceOf(tree, dictionary) {
+  const group = groupOf(tree, dictionary['route.keys'])
+  assert.ok(group, '页面上有「API 密钥」组')
+  return { control: nodes(group.children).find(node => node.type === 'ui:SegmentedControl'), hint: textOf(byClass(group.children, 'p', 'dml-hint dml-where-note')[0]) }
+}
+/** 「语音转写」或「文字识别（OCR）」组里的云端几行：标签、只显示的值、下面的说明（[色调, 文字]）、两个菜单和各项的 [名字, 右边的说明]。 */
+function cloudOf(tree, dictionary, kind) {
+  const group = groupOf(tree, dictionary[kind === 'asr' ? 'route.asr' : 'route.ocr'])
+  const block = nodes(group.children).find(node => node.type === 'div' && /^dml-cloud( dml-inactive)?$/.test(node.props.className))
+  const menu = name => nodes(block.children).find(node => node.type === 'ui:Menu' && node.props.anchor.props.id === `dml-${kind}-${name}`)
+  const items = list => (list ?? []).map(item => (item.type === 'label' ? ['label', item.text] : item.label.props.children.map(elementText)))
+  return {
+    labels: block.children.filter(child => child.props?.className === 'dml-cloud-label').map(textOf),
+    values: nodes(block.children).filter(node => node.props.className === 'dml-cloud-value').map(textOf),
+    notes: byClass(block.children, 'p', 'dml-hint dml-cloud-note').map(note => [note.props['data-tone'], textOf(note)]),
+    provider: menu('provider'), providerItems: items(menu('provider')?.props.items), providerFooter: menu('provider')?.props.footer, modelItems: items(menu('model')?.props.items),
+    secret: nodes(block.children).find(node => node.type === 'ui:SettingsSecretField'),
+  }
+}
+/** DSH「模型」页的状态：MiMo 和 Gemini 已配置，MOSS Pro 的密钥在 DSH 凭据库里还没有。 */
+const MODELS_CLOUD = {
+  asr: [
+    { engine: 'mimo', kind: 'model', state: 'configured', tokenPlan: false, models: [{ id: 'mimo-v2.5-asr', yuanPerHour: 0.5 }] },
+    { engine: 'openai', kind: 'model', state: 'unset', models: [{ id: 'gpt-transcribe', yuanPerHour: 2.16 }] },
+    { engine: 'gemini', kind: 'model', state: 'configured', models: [{ id: 'gemini-3.5-transcribe', yuanPerHour: 1.44 }] },
+    { engine: 'moss-pro', kind: 'own', credential: 'MOSS_API_KEY', state: 'unset', models: [{ id: 'moss-transcribe-diarize-pro', yuanPerHour: 2 }] },
+  ],
+  ocr: [
+    { engine: 'gemini', kind: 'model', state: 'configured', recommended: 'gemini-3.1-flash-lite', effective: 'gemini-3.1-flash-lite', models: [{ id: 'gemini-3.1-flash-lite', name: 'Gemini 3.1 Flash-Lite', yuanPerPage: 0.02, onModelPage: true }] },
+    { engine: 'openai', kind: 'model', state: 'unset', recommended: 'gpt-6.1-terra', effective: 'gpt-6.1-terra', models: [{ id: 'gpt-6.1-terra', name: 'GPT 6.1 Terra', yuanPerPage: 0.15, onModelPage: false }] },
+  ],
+}
 const ALL = { paddle: true, 'paddle-vl': true, lighton: true }
 /** 本机引擎下面的说明，版面引擎空闲 idle 后释放内存。 */
 const enginesHint = idle => `PaddleOCR-VL-1.6 每页通常需要 5–10 秒，第一页另需约 5 秒启动；运行时约占 5 GB 内存，闲置 ${idle}后释放。LightOnOCR-3 每页通常需要 20–40 秒。未安装时，安装步骤和下载清单见插件说明。本页只显示状态，不会自动下载。`
@@ -263,6 +303,111 @@ test('英文界面的本机引擎和首选引擎有对应的文字', async t => 
   assert.equal(ocrEngines(await intel.render(), intel.dictionary).hint, intel.dictionary['route.layoutIntel'])
 })
 
+test('「API 密钥」组在「运行位置」和「语音转写」之间，默认用 DSH「模型」页；选「密钥文件」后两组按密钥文件显示，多一行只显示的 API 地址，保存写进 dsh.keySource', async t => {
+  const page = await openPage(t, { status: { engines: ALL }, keys: 'MIMO_API_KEY=tp-fixture\nGEMINI_API_KEY=fixture\n', config: { asr: { mimo: { baseURL: 'https://token-plan-cn.xiaomimimo.com/v1' } } } })
+  let tree = await page.render()
+  assert.deepEqual(byClass(tree, 'section', 'dml-group').slice(0, 4).map(section => textOf(section.children[0])), ['运行位置', 'API 密钥', '语音转写', '文字识别（OCR）'])
+  const source = keySourceOf(tree, page.dictionary)
+  assert.deepEqual([source.control.props.value, source.control.props.disabled], ['models', false])
+  assert.deepEqual(Array.from(source.control.props.options, option => option.label), ['DSH「模型」页', '密钥文件'])
+  assert.equal(source.hint, '使用 DSH「模型」页中各提供方的 API 密钥和 API 地址。Claude Code、Codex 中的 media look 使用下方的密钥文件。')
+  assert.deepEqual(cloudOf(tree, page.dictionary, 'asr').labels, ['云端提供方', '云端模型'])
+
+  source.control.props.onChange('file')
+  tree = await page.render()
+  assert.equal(keySourceOf(tree, page.dictionary).hint, '使用下方密钥文件中的 API 密钥和 media look 配置中的 API 地址，与 Claude Code、Codex 中的 media look 共用。')
+  const asr = cloudOf(tree, page.dictionary, 'asr')
+  assert.deepEqual(asr.labels, ['云端提供方', '云端模型', 'API 地址'])
+  assert.deepEqual(asr.values, ['mimo-v2.5-asr', 'https://token-plan-cn.xiaomimimo.com/v1'])
+  assert.deepEqual(asr.notes, [[undefined, '使用密钥文件中的 MIMO_API_KEY：已配置。每小时约 ¥0.50。']])
+  assert.deepEqual(asr.providerItems, [['Xiaomi（MiMo）', '已配置'], ['OpenAI', '未配置'], ['Google（Gemini）', '已配置'], ['MOSS Pro', '未配置']])
+  assert.equal(asr.providerFooter, undefined)
+  const ocr = cloudOf(tree, page.dictionary, 'ocr')
+  assert.deepEqual([ocr.labels, ocr.values], [['云端提供方', '云端模型', 'API 地址'], ['https://generativelanguage.googleapis.com/v1beta']])
+  assert.deepEqual(ocr.modelItems.slice(0, 4), [['label', '推荐'], ['Gemini 3.1 Flash-Lite', '每页约 ¥0.02'], ['label', 'media look 记有单价的模型'], ['gemini-flash-lite-latest', '每页约 ¥0.07']])
+  assert.deepEqual(ocr.notes, [[undefined, '使用密钥文件中的 GEMINI_API_KEY：已配置。每页约 ¥0.02；版面解析也使用这个模型。']])
+
+  formOf(tree).props.onSave()
+  tree = await page.render()
+  assert.deepEqual(JSON.parse(await readFile(page.file, 'utf8')), { asr: { mimo: { baseURL: 'https://token-plan-cn.xiaomimimo.com/v1' } }, dsh: { keySource: 'file' } })
+  assert.deepEqual([keySourceOf(tree, page.dictionary).control.props.value, formOf(tree).props.state.dirty], ['file', false])
+  const keyGroup = groupOf(tree, '密钥文件')
+  assert.equal(textOf(byClass(keyGroup.children, 'p', 'dml-hint')[0]), 'Claude Code、Codex 中的 media look 使用此文件；「密钥来源」选「密钥文件」时，DSH 中的 media look 也使用此文件。文件位于 ~/.media-look/private/keys.env（权限 600）；本页不显示密钥内容，留空表示保持当前密钥。')
+})
+
+test('选「密钥文件」时照配置里选的文字识别模型显示；缺密钥或地址不对：没有 OPENAI_API_KEY、MOSS_API_KEY 时警告色写清后果和在哪里补；MiMo 的 Token Plan 密钥配了按量计费的地址时写明在 config.json 改', async t => {
+  const page = await openPage(t, { status: { engines: ALL }, keys: 'MIMO_API_KEY=tp-fixture\nGEMINI_API_KEY=fixture\n', config: { dsh: { keySource: 'file' }, router: { cloudAsr: 'openai' }, ocr: { cloud: { gemini: { model: 'gemini-3.8-flash' } } } } })
+  let tree = await page.render()
+  // 用密钥文件时照配置里选的文字识别模型调用，不像模型页那样换成推荐模型。
+  assert.deepEqual(cloudOf(tree, page.dictionary, 'ocr').notes, [[undefined, '使用密钥文件中的 GEMINI_API_KEY：已配置。每页约 ¥0.21；版面解析也使用这个模型。']])
+  let asr = cloudOf(tree, page.dictionary, 'asr')
+  assert.equal(asr.values.at(-1), 'https://api.openai.com/v1')
+  assert.deepEqual(asr.notes, [['warn', '密钥文件中没有 OPENAI_API_KEY：云端转写不可用，只用本机。在下方「密钥文件」一组填写。']])
+  asr.provider.props.onSelect('mimo')
+  tree = await page.render()
+  assert.deepEqual(cloudOf(tree, page.dictionary, 'asr').notes, [['warn', '密钥文件中的 MIMO_API_KEY 是 Token Plan 密钥，但 API 地址不是 Token Plan 的地址：在 config.json 中将 asr.mimo.baseURL 改为 https://token-plan-cn.xiaomimimo.com/v1。']])
+  cloudOf(tree, page.dictionary, 'asr').provider.props.onSelect('moss-pro')
+  asr = cloudOf(await page.render(), page.dictionary, 'asr')
+  assert.equal(asr.secret, undefined)
+  assert.deepEqual(asr.notes, [['warn', '密钥文件中没有 MOSS_API_KEY：云端转写不可用，只用本机。在下方「密钥文件」一组填写。']])
+})
+
+test('密钥文件无法读取：两组和底部一组都用错误色写原因，菜单里不写状态，密钥框变灰；别的设置照常保存', async t => {
+  const page = await openPage(t, { status: { engines: ALL }, keys: 'MIMO_API_KEY=fixture\n', config: { dsh: { keySource: 'file' } } })
+  await chmod(page.keysFile, 0o000)
+  const tree = await page.render()
+  const reason = '密钥文件 ~/.media-look/private/keys.env 无法读取（EACCES）：'
+  const asr = cloudOf(tree, page.dictionary, 'asr')
+  assert.deepEqual(asr.notes, [['error', reason + '云端转写不可用，只用本机。']])
+  assert.deepEqual(cloudOf(tree, page.dictionary, 'ocr').notes, [['error', reason + '云端文字识别不可用，只用本机。']])
+  assert.deepEqual(asr.providerItems.map(([, note]) => note), ['', '', '', ''])
+  const keyGroup = groupOf(tree, '密钥文件')
+  assert.deepEqual(byClass(keyGroup.children, 'p', 'dml-hint').filter(hint => hint.props['data-tone'] === 'error').map(textOf), [reason + '本页不能修改其中的密钥。'])
+  assert.deepEqual(nodes(keyGroup.children).filter(node => node.type === 'ui:SettingsSecretField').map(field => [field.props.label, field.props.disabled, field.props.stateLabel]),
+    [['MIMO_API_KEY', true, '无法读取'], ['OPENAI_API_KEY', true, '无法读取'], ['GEMINI_API_KEY', true, '无法读取'], ['MOSS_API_KEY', true, '无法读取']])
+  asr.provider.props.onSelect('gemini')
+  formOf(await page.render()).props.onSave()
+  await page.render()
+  assert.equal(JSON.parse(await readFile(page.file, 'utf8')).router.cloudAsr, 'gemini')
+})
+
+test('dsh.keySource 由 DSH 配置覆盖时分段按钮变灰，说明换成覆盖的那句；开着「仅本地处理」时也变灰', async t => {
+  const pinned = await openPage(t, { status: { engines: ALL }, cordis: { dsh: { keySource: 'file' } } })
+  const source = keySourceOf(await pinned.render(), pinned.dictionary)
+  assert.deepEqual([source.control.props.value, source.control.props.disabled, source.hint], ['file', true, '由 DSH 配置覆盖，请在 DSH 的配置中修改。'])
+  const offline = await openPage(t, { status: { engines: ALL }, config: { offlineOnly: true } })
+  assert.equal(keySourceOf(await offline.render(), offline.dictionary).control.props.disabled, true)
+})
+
+test('选「密钥文件」后 MOSS Pro 的 DSH 凭据框不出现，框里没保存的内容也不提交', async t => {
+  const writes = []
+  const page = await openPage(t, { status: { engines: ALL }, cloud: MODELS_CLOUD, writeDshKeys: async ops => { writes.push(ops) }, config: { router: { cloudAsr: 'moss-pro' } } })
+  let tree = await page.render()
+  const secret = cloudOf(tree, page.dictionary, 'asr').secret
+  assert.equal(secret.props.label, 'MOSS Pro 的 API 密钥')
+  secret.props.onEdit('fixture-moss')
+  tree = await page.render()
+  keySourceOf(tree, page.dictionary).control.props.onChange('file')
+  tree = await page.render()
+  assert.equal(cloudOf(tree, page.dictionary, 'asr').secret, undefined)
+  formOf(tree).props.onSave()
+  await page.render()
+  assert.deepEqual(writes, [])
+  assert.deepEqual(JSON.parse(await readFile(page.file, 'utf8')), { router: { cloudAsr: 'moss-pro' }, dsh: { keySource: 'file' } })
+})
+
+test('英文界面的密钥来源和密钥文件有对应的文字', async t => {
+  const page = await openPage(t, { status: { engines: ALL }, keys: 'MIMO_API_KEY=fixture\n', config: { dsh: { keySource: 'file' } }, locale: 'en' })
+  const tree = await page.render()
+  const source = keySourceOf(tree, page.dictionary)
+  assert.deepEqual(Array.from(source.control.props.options, option => option.label), ['DSH Models page', 'Key file'])
+  assert.equal(source.hint, 'Uses the API keys in the key file below and the base URLs in the media look settings, shared with media look in Claude Code and Codex.')
+  const asr = cloudOf(tree, page.dictionary, 'asr')
+  assert.deepEqual(asr.labels, ['Cloud provider', 'Cloud model', 'Base URL'])
+  assert.deepEqual(asr.notes, [[undefined, 'Uses MIMO_API_KEY from the key file: configured. About ¥0.50 per hour.']])
+  assert.ok(groupOf(tree, 'Key file'))
+})
+
 test('卡片的「读取方式」写出版面解析用的引擎：PaddleOCR-VL-1.6（本机）', async () => {
   const client = await loadClient()
   const look = { v: 1, head: { type: 'PDF', parts: ['paper.pdf'] }, read: [{ stage: 'layout', engines: [{ id: 'PaddleOCR-VL', cloud: false }], pages: 2 }] }
@@ -274,5 +419,43 @@ test('卡片的「读取方式」写出版面解析用的引擎：PaddleOCR-VL-1
     }))
     const row = byClass(tree, 'li', 'dml-step').find(step => textOf(step.children[0]) === dictionary['read.layout'])
     assert.equal(textOf(row.children[1]), expected, locale)
+  }
+})
+
+test('读取网页失败的卡片：找不到浏览器或浏览器未能启动时，建议操作写对应的办法，其余失败仍是另存为 PDF 和登记 Cookie 副本', async () => {
+  const client = await loadClient()
+  const failed = (reason, extra = []) => lookMeta({ kind: 'error', code: 'fetch_failed', title: '【查看失败】', lines: [], ui: { steps: [{ rung: 'direct', state: 'failed', reason: 'http_403', ms: 10 }, { rung: 'chrome', state: 'failed', reason, ms: 0 }, ...extra] } }).look
+  const actions = async (look, locale) => {
+    const { dictionary, t } = client.translate(locale)
+    const tree = await client.render(client.element(client.slots.get('tool.call.toolview:look'), {
+      toolName: 'look', callId: 'call-1', phase: 'result', block: { isError: true, meta: { look }, content: [], args: { text: () => '' } },
+      useDisclosure: () => ({ expanded: true, toggle: () => {} }), t, home: '/fixture',
+    }))
+    const section = byClass(tree, 'div', 'dml-section').find(node => textOf(node.children[0]) === dictionary['section.actions'])
+    return section && nodes(section.children).filter(node => node.type === 'li').map(textOf)
+  }
+  const expected = {
+    zh: { browser_missing: ['安装 Chrome 或 Edge，或在 config.json 的 web.chrome.path 中填写浏览器可执行文件的绝对路径', '在浏览器中将此页另存为 PDF 或截图，再拖入对话'],
+      browser_failed: ['确认这个浏览器能正常打开，或在 config.json 的 web.chrome.path 中改填另一个 Chrome 或 Edge 的绝对路径', '在浏览器中将此页另存为 PDF 或截图，再拖入对话'],
+      browser_error: ['在浏览器中将此页另存为 PDF 或截图，再拖入对话', '需要登录的网站：在 config.json 的 web.cookies 中登记该网站的 Cookie 副本'] },
+    en: { browser_missing: ['Install Chrome or Edge, or enter the absolute path of the browser executable in web.chrome.path in config.json', 'Save the page as PDF or a screenshot in your browser and drop it into the conversation'],
+      browser_failed: ['Check that this browser opens normally, or enter the absolute path of another Chrome or Edge in web.chrome.path in config.json', 'Save the page as PDF or a screenshot in your browser and drop it into the conversation'],
+      browser_error: ['Save the page as PDF or a screenshot in your browser and drop it into the conversation', 'For sites that need login: register a cookie copy in web.cookies in config.json'] },
+  }
+  for (const locale of ['zh', 'en']) for (const [reason, lines] of Object.entries(expected[locale])) assert.deepEqual(await actions(failed(reason), locale), lines, `${locale} ${reason}`)
+})
+
+test('读取网页失败的卡片：跳转过多、压缩格式不支持和 Cookie 请求头不安全各写自己的原因', async () => {
+  const client = await loadClient()
+  const texts = { zh: { too_many_redirects: '网页跳转次数超过 web.maxRedirects', unsupported_compression: '网页使用了不支持的压缩格式', cookie_header_invalid: 'Cookie 副本含有不安全字符' },
+    en: { too_many_redirects: 'Redirects exceeded web.maxRedirects', unsupported_compression: 'Page uses an unsupported compression format', cookie_header_invalid: 'Cookie copy contains unsafe characters' } }
+  for (const locale of ['zh', 'en']) for (const [reason, text] of Object.entries(texts[locale])) {
+    const { t } = client.translate(locale)
+    const look = lookMeta({ kind: 'error', code: 'fetch_failed', title: '【查看失败】', lines: [], ui: { steps: [{ rung: 'direct', state: 'failed', reason, ms: 10 }] } }).look
+    const tree = await client.render(client.element(client.slots.get('tool.call.toolview:look'), {
+      toolName: 'look', callId: 'call-1', phase: 'result', block: { isError: true, meta: { look }, content: [], args: { text: () => '' } },
+      useDisclosure: () => ({ expanded: true, toggle: () => {} }), t, home: '/fixture',
+    }))
+    assert.ok(byClass(tree, 'li', 'dml-step').some(step => textOf(step).includes(text)), `${locale} ${reason}`)
   }
 })

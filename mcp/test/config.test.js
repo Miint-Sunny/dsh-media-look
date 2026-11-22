@@ -1,7 +1,7 @@
 import test from 'node:test'
+import { tempDir } from '../../test/support/temp-dir.js'
 import assert from 'node:assert/strict'
-import { mkdtemp, mkdir, writeFile } from 'node:fs/promises'
-import { tmpdir } from 'node:os'
+import { mkdir, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
 import Schema from '@deepseek-ai/schemastery'
 import { DEFAULT_ASR_MODELS, DEFAULT_OCR_PRICES } from '../../lib/config.js'
@@ -9,7 +9,7 @@ import { windowsExecutable } from '../../lib/windows.js'
 import { loadLookConfig, overlayConfig, readSharedConfig, resolveLookConfig } from '../../lib/look/config.js'
 
 async function home() {
-  return mkdtemp(join(tmpdir(), 'media-look-home-'))
+  return tempDir('media-look-home-')
 }
 
 const load = (dir, env = {}) => loadLookConfig({ home: dir, env, Schema })
@@ -265,7 +265,7 @@ test('本地首选、官方 OpenAI 的模型和人民币预算可以分别配置
   assert.throws(()=>resolveLookConfig({ocr:{cloud:{openai:{prices:{'gpt-x':Infinity}}}}},{Schema,home:dir,dataDir:dir,file:'test.json'}),e=>e.code==='bad_config'&&e.message.includes('prices'))
 })
 
-test('旧的 ocr.layout.preference 读成运行位置：local-first 是自动，cloud-first 是云端优先，同时写了 runLocation 时以它为准；旧的 dsh.keys 可读取并忽略，其它未知 dsh 字段仍报错',async()=>{
+test('旧的 ocr.layout.preference 读成运行位置：local-first 是自动，cloud-first 是云端优先，同时写了 runLocation 时以它为准；旧的 dsh.keys 可读取并忽略，dsh.keySource 照常生效，其它未知 dsh 字段仍报错',async()=>{
   const dir=await home()
   const layout=raw=>resolveLookConfig({ocr:{layout:raw}},{Schema,home:dir,dataDir:dir,file:'test.json'}).ocr.layout
   assert.deepEqual(['local-first','local','cloud-first'].map(preference=>layout({preference}).runLocation),['auto','local','cloud'])
@@ -273,9 +273,11 @@ test('旧的 ocr.layout.preference 读成运行位置：local-first 是自动，
   assert.equal(layout({preference:'local',runLocation:'cloud'}).runLocation,'cloud')
   assert.throws(()=>layout({preference:'remote'}),e=>e.code==='bad_config'&&/ocr\.layout\.runLocation/.test(e.message))
   const empty=resolveLookConfig({},{Schema,home:dir,dataDir:dir,file:'test.json'})
-  assert.equal('dsh' in empty,false)
+  assert.deepEqual(empty.dsh,{keySource:'models'})
   const legacy=resolveLookConfig({dsh:{keys:{gemini:'GOOGLE-KEY',mimo:'XIAOMI_API_KEY'}}},{Schema,home:dir,dataDir:dir,file:'test.json'})
-  assert.equal('dsh' in legacy,false)
+  assert.deepEqual(legacy.dsh,{keySource:'models'})
+  assert.deepEqual(resolveLookConfig({dsh:{keys:{mimo:'XIAOMI_API_KEY'},keySource:'file'}},{Schema,home:dir,dataDir:dir,file:'test.json'}).dsh,{keySource:'file'})
+  for(const keySource of ['keys','FILE','',1]) assert.throws(()=>resolveLookConfig({dsh:{keySource}},{Schema,home:dir,dataDir:dir,file:'test.json'}),e=>e.code==='bad_config'&&/keySource/.test(e.message),String(keySource))
   assert.throws(()=>resolveLookConfig({dsh:{typo:1}},{Schema,home:dir,dataDir:dir,file:'test.json'}),e=>e.code==='bad_config'&&/无法识别.*dsh/.test(e.message))
   assert.throws(()=>resolveLookConfig({dsh:{keys:{gemini:'X'},typo:1}},{Schema,home:dir,dataDir:dir,file:'test.json'}),e=>e.code==='bad_config'&&/无法识别.*dsh/.test(e.message))
 })

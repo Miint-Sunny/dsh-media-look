@@ -5,10 +5,10 @@
   "description": "media look 的 MCP 入口：为模型读取图片、视频、音频、网页、文档、文件夹和 ZIP 压缩包；macOS 上还能截取屏幕和窗口。",
   "type": "module",
   "bin": {
-    "media-look": "./server.js"
+    "media-look-mcp": "./cli.js"
   },
   "scripts": {
-    "test": "node --test test/*.test.js"
+    "test": "node ../scripts/test.mjs js"
   },
   "engines": {
     "node": ">=22.19.0"
@@ -33,6 +33,9 @@
   },
   "files": [
     "server.js",
+    "runtime.js",
+    "cli.js",
+    "manage.js",
     "README.md",
     "README.en.md",
     "test"
