@@ -1,0 +1,38 @@
+<!doctype html>
+<!-- 测试用的微博移动页（渲染后）：$render_data 和页面元素都在，人物、正文和图片网址都是虚构的。 -->
+<html lang="zh-CN">
+<head><meta charset="utf-8"><title>微博正文 - 微博</title></head>
+<body>
+<div id="app">
+  <div class="lite-topbar"><a class="nav-login" href="/login">登录</a></div>
+  <div class="weibo-main">
+    <div class="weibo-top"><div class="m-text-box"><h3 class="m-text-cut">海边记录者</h3><h4><span class="time">11-22</span></h4></div></div>
+    <div class="weibo-og"><div class="weibo-text">今天去海边记录了潮汐</div></div>
+  </div>
+</div>
+<script>
+var $render_data = [{
+  "status": {
+    "created_at": "Sun Nov 22 20:15:00 +0800 2026",
+    "id": "3627685263737466",
+    "mid": "3627685263737466",
+    "bid": "AbCdEfGhI",
+    "text": "今天去海边记录了潮汐<br />第二行写了话题 <a href=\"https://m.weibo.cn/search?containerid=231522\"><span class=\"surl-text\">#潮汐观察#</span></a> 和表情 <span class=\"url-icon\"><img alt=\"[笑cry]\" src=\"https://h5.sinaimg.cn/m/emoticon/icon/fixture.png\" /></span>",
+    "source": "测试客户端",
+    "isLongText": false,
+    "user": { "id": 1000000001, "screen_name": "海边记录者" },
+    "pics": [
+      { "pid": "fixture1", "url": "https://wx1.sinaimg.cn/orj360/fixture1.jpg", "large": { "url": "https://wx1.sinaimg.cn/large/fixture1.jpg" } },
+      { "pid": "fixture2", "url": "https://wx1.sinaimg.cn/orj360/fixture2.jpg", "large": { "url": "https://wx1.sinaimg.cn/large/fixture2.jpg" } }
+    ],
+    "retweeted_status": {
+      "text": "原微博：本周潮汐表<br />周一 06:12 高潮",
+      "user": { "id": 1000000002, "screen_name": "潮汐站" },
+      "pics": [ { "pid": "fixture3", "url": "https://wx2.sinaimg.cn/orj360/fixture3.jpg", "large": { "url": "https://wx2.sinaimg.cn/large/fixture3.jpg" } } ]
+    }
+  },
+  "call": "fixture"
+}][0] || {};
+</script>
+</body>
+</html>

@@ -18,7 +18,7 @@ body:
     id: plugin-version
     attributes:
       label: 插件名和版本 / Plugin name and version
-      placeholder: "@miint-sunny/dsh-media-look 0.2.1"
+      placeholder: "@miint-sunny/dsh-media-look 0.2.2"
     validations:
       required: true
   - type: input

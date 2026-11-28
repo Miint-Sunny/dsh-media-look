@@ -14,7 +14,7 @@
 ## 在插件页安装
 
 1. 打开 DSH「插件」页。
-2. 添加 `.tgz` 的绝对路径，例如 `/Users/alice/Downloads/miint-sunny-dsh-media-look-0.2.1.tgz`。这是虚构路径，请换成下载文件的实际路径。
+2. 添加 `.tgz` 的绝对路径，例如 `/Users/alice/Downloads/miint-sunny-dsh-media-look-0.2.2.tgz`。这是虚构路径，请换成下载文件的实际路径。
 3. 等待安装结束，按 App 提示重新加载。
 4. 打开插件详情，确认 `media-look` 行显示「运行中」。
 
@@ -27,7 +27,7 @@
 ```sh
 "/Applications/DeepSeek Harness.app/Contents/Resources/runtime/cli/bin/dsh" \
   plugin --profile desktop add \
-  "/Users/alice/Downloads/miint-sunny-dsh-media-look-0.2.1.tgz"
+  "/Users/alice/Downloads/miint-sunny-dsh-media-look-0.2.2.tgz"
 ```
 
 发布到 npm 后，可将文件路径替换为 `@miint-sunny/dsh-media-look`。安装后返回「插件」页确认运行状态。

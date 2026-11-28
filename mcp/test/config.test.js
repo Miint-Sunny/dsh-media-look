@@ -33,6 +33,7 @@ test('网页配置补全请求、缓存、Chrome 和 Ego 的预算与默认值',
     chrome: { path: '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome', maxBrowsers: 2, pageTimeoutSeconds: 30, viewportWidth: 1280, maxScreenshotHeight: 20000 },
     ego: { command: '/fixture/.local/bin/ego-browser', sites: [], timeoutSeconds: 60 },
     archive: { enabled: false, maxPerDay: 20, timeoutSeconds: 15 },
+    social: { enabled: false, sites: [], maxPerMinute: 6 },
   })
 })
 test('网页配置拒绝无效端口、cookie 范围、路径和拼错的字段', () => {
@@ -56,6 +57,25 @@ test('网页存档默认关闭，限次必须为正整数，未知存档字段�
   assert.equal(resolveWeb({ allowFakeIpRange: false }).web.allowFakeIpRange, false)
   for(const maxPerDay of [0,-1,1.5]) assert.throws(()=>resolveWeb({archive:{maxPerDay}}),e=>e.code==='bad_config' && /maxPerDay/.test(e.message))
   assert.throws(()=>resolveWeb({archive:{enable:true}}),e=>e.code==='bad_config' && /archive.enable/.test(e.message))
+})
+test('微博、小红书读取默认关闭、不选网站、每分钟 6 次，上限 30；拒绝未知网站、重复、空元素、超出 1–30 的整数和拼错的字段', () => {
+  assert.deepEqual(resolveWeb({ social: { enabled: true, sites: ['xiaohongshu', 'weibo'], maxPerMinute: 2 } }).web.social, { enabled: true, sites: ['xiaohongshu', 'weibo'], maxPerMinute: 2 })
+  assert.equal(resolveWeb({ social: { maxPerMinute: 30 } }).web.social.maxPerMinute, 30)
+  for (const [social, field] of [[{ sites: ['twitter'] }, 'web.social.sites'], [{ sites: ['weibo', 'weibo'] }, 'web.social.sites 中的网站不能重复'], [{ sites: [null] }, 'web.social.sites'],
+    [{ maxPerMinute: 0 }, 'maxPerMinute'], [{ maxPerMinute: 1.5 }, 'web.social.maxPerMinute 必须是 1–30 的整数'], [{ maxPerMinute: 31 }, 'maxPerMinute'], [{ maxPerMinute: 1e9 }, 'maxPerMinute'],
+    [{ enabled: 'yes' }, 'enabled'], [{ enable: true }, 'web.social.enable']]) {
+    assert.throws(() => resolveWeb({ social }), e => e.code === 'bad_config' && e.message.includes(field), JSON.stringify(social))
+  }
+})
+test('两个入口都认 web.social：MCP 入口读 config.json，DSH 入口在它上面叠加 cordis 里的配置', async () => {
+  const dir = await home()
+  await mkdir(join(dir, '.media-look'))
+  await writeFile(join(dir, '.media-look/config.json'), JSON.stringify({ web: { social: { enabled: true, sites: ['weibo'] } } }))
+  assert.deepEqual((await load(dir)).web.social, { enabled: true, sites: ['weibo'], maxPerMinute: 6 })
+  const shared = await readSharedConfig({ home: dir, env: {} })
+  const dsh = cordis => resolveLookConfig(overlayConfig(shared.raw, cordis, shared.file), { Schema, home: dir, ...shared })
+  assert.deepEqual(dsh({ web: { social: { sites: ['weibo', 'xiaohongshu'], maxPerMinute: 3 } } }).web.social, { enabled: true, sites: ['weibo', 'xiaohongshu'], maxPerMinute: 3 })
+  assert.throws(() => dsh({ web: { social: { maxPerMinut: 3 } } }), e => e.code === 'bad_config' && e.message.includes('web.social.maxPerMinut'))
 })
 
 test('没有配置文件时用默认值，缓存放在数据目录下', async () => {

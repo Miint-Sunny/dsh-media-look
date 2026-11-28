@@ -49,6 +49,8 @@ MCP clients usually start one server process per session. At startup the server 
 
 To update, download the new install package, unpack it as in "Install" and run `install`. The new version goes into a new directory and `current` points at it; the previous version is kept and older ones are removed. Servers that are running keep using their directory; clients switch to the new version when they start a new session.
 
+To turn on Weibo and Xiaohongshu reading (`web.social`), update to an install package that includes it before writing the settings: older versions do not recognize `web.social` and fail to start when they read it. While the installed MCP entry is still an older version, the DSH entry's settings page refuses to save these fields and says to update first.
+
 To uninstall, run `claude mcp remove media-look -s user` and `codex mcp remove media-look`, then delete `~/.media-look/app/`. The rest of the data directory `~/.media-look/` is not deleted automatically; keep it while the DSH entry still uses it.
 
 ## Tools
@@ -83,6 +85,7 @@ The settings file is `config.json` in the data directory, `~/.media-look` by def
 | `look.budget.lookImages` / `look.budget.zoomImages` | 4 / 6 | Maximum images per call |
 | `web.cookies` | `[]` | For sites that need sign-in, register Netscape-format cookie copies by host; browser cookie stores are never read |
 | `web.archive.enabled` | `false` | When on and a page fails to load, queries the Internet Archive for an existing snapshot, at most `web.archive.maxPerDay` (20) times a day |
+| `web.social.enabled` / `web.social.sites` / `web.social.maxPerMinute` | `false` / `[]` / 6 | Reads single Weibo posts and Xiaohongshu notes: turn it on, choose `weibo` and/or `xiaohongshu` in `sites`, and register the site's cookie copy in `web.cookies` (`weibo.cn` for Weibo, `xiaohongshu.com` for Xiaohongshu); at most `maxPerMinute` reads per site per minute (1–30), and media look waits beyond that. Update the MCP install package before turning it on (see Update and uninstall). See [Web reading](../README.en.md#web-reading) in the repository README for how it works and its limits. Risk statement: Reading Weibo and Xiaohongshu uses your own account's cookies, which is programmatic access prohibited by both platforms' terms. Any account restriction, ban or other consequence is the user's own responsibility. media look does not bypass the platforms' verification or risk controls. The first read of either site in each server process also carries this statement in its result |
 
 Other fields are in `lib/config.js` and in [Settings](../README.en.md#settings) of the repository README.
 

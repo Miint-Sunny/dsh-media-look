@@ -49,6 +49,8 @@ MCP 客户端一般给每个会话各起一个服务器进程。服务器启动�
 
 更新时下载新版本的安装包，照「安装」解开后运行 `install`。新版本放进新的目录，`current` 改指它，上一个版本留着，更旧的删掉。正在运行的服务器继续用原来的目录，客户端新开会话时换成新版本。
 
+要开启微博、小红书读取（`web.social`），先更新到带这项功能的安装包，再写配置：旧版本不支持 `web.social`，读到这一组会无法启动。DSH 入口的配置页在已装的 MCP 入口还是旧版时，拒绝保存这几项并提示先更新。
+
 卸载时运行 `claude mcp remove media-look -s user` 和 `codex mcp remove media-look`，再删除 `~/.media-look/app/`。数据目录 `~/.media-look/` 的其余内容不会自动删除；DSH 入口仍在使用时请保留。
 
 ## 工具
@@ -83,6 +85,7 @@ MCP 客户端一般给每个会话各起一个服务器进程。服务器启动�
 | `look.budget.lookImages` / `look.budget.zoomImages` | 4 / 6 | 每次返回的图片数上限 |
 | `web.cookies` | `[]` | 需要登录的网站，按主机登记 Netscape 格式的 cookie 副本；不读浏览器的 cookie 库 |
 | `web.archive.enabled` | `false` | 开启后，网页读取失败时向 Internet Archive 查询已有快照，每天最多 `web.archive.maxPerDay`（20）次 |
+| `web.social.enabled` / `web.social.sites` / `web.social.maxPerMinute` | `false` / `[]` / 6 | 读取单条微博和小红书笔记：开启，在 `sites` 中选择 `weibo`、`xiaohongshu`，并在 `web.cookies` 中为该网站登记 Cookie 副本（微博登记 `weibo.cn`，小红书登记 `xiaohongshu.com`）；同一网站每分钟最多读取 `maxPerMinute` 次（1–30），超过时等待。先更新 MCP 安装包再开启（见「更新和卸载」）。做法和限制见[仓库 README 的「网页读取」](../README.md#网页读取)。风险声明：读取微博、小红书使用的是你自己账号的 Cookie，属于这两个平台条款禁止的程序访问。账号被限制、封禁或产生其他后果，由用户自行承担。media look 不绕过平台的验证和风控。每个服务进程第一次读取这两个网站时，结果里也带这段声明 |
 
 其余字段见 `lib/config.js` 和[仓库 README 的「设置」](../README.md#设置)。
 

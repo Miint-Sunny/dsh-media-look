@@ -13,7 +13,7 @@ Inside DeepSeek Harness, use only the plugin entry. Do not also connect the MCP 
 
 ## Install, update and uninstall
 
-The package has not been published to npm yet. Download `miint-sunny-dsh-media-look-0.2.1.tgz` from [GitHub Releases](https://github.com/Miint-Sunny/dsh-media-look/releases), then add its absolute path on the DSH Plugins page, for example `/absolute/path/miint-sunny-dsh-media-look-0.2.1.tgz`. The example path is a placeholder; replace it with your file's path. The tgz already carries the dependencies the plugin needs, so installing it does not go online.
+The package has not been published to npm yet. Download `miint-sunny-dsh-media-look-0.2.2.tgz` from [GitHub Releases](https://github.com/Miint-Sunny/dsh-media-look/releases), then add its absolute path on the DSH Plugins page, for example `/absolute/path/miint-sunny-dsh-media-look-0.2.2.tgz`. The example path is a placeholder; replace it with your file's path. The tgz already carries the dependencies the plugin needs, so installing it does not go online.
 
 After publication on npm, add the full package name `@miint-sunny/dsh-media-look` on the Plugins page. Only installations made by npm package name have an update button. For a local `.tgz` installation, uninstall the old package and add the new archive's absolute path. You can also uninstall from the Plugins page. Uninstalling does not automatically delete `~/.media-look/`; keep that directory if you want to retain settings or cached files.
 
@@ -134,7 +134,7 @@ The interpreter and model paths default to `ocr/` in the data directory and can 
 
 DSH entry: Plugins → media look, with three tabs: "Local and cloud", "Quota" and "Web". Settings are stored in `config.json` in the data directory and shared by both entries. Every field is validated before saving, and if one fails nothing is written. The previous file is kept as `config.json.prev`, and a damaged config can be restored from the page. The DSH entry reloads with the new settings when no call or background task is running; the MCP entry reads them at its next start.
 
-The data directory is `~/.media-look` by default; the environment variable `MEDIA_LOOK_HOME` changes it. It holds `config.json`, `cache/` (caches and the cost ledger), `private/` (cookie copies and the MCP key file; never read as media), `sources.jsonl` (list of downloaded video sources) and `ocr/` (local OCR).
+The data directory is `~/.media-look` by default; the environment variable `MEDIA_LOOK_HOME` changes it. It holds `config.json`, `cache/` (caches and the cost ledger), `private/` (cookie copies and the MCP key file; never read as media), `sources.jsonl` (list of downloaded video sources), `ocr/` (local OCR) and `web-social/` (stop records and rate counts of Weibo and Xiaohongshu reading).
 
 | Setting | Default | Notes |
 | --- | --- | --- |
@@ -156,10 +156,11 @@ The data directory is `~/.media-look` by default; the environment variable `MEDI
 | Images returned (`look.budget.lookImages`, `look.budget.zoomImages`) | 4 / 6 | Per `look` / `look_zoom` call |
 | Extracted text limit (`look.budget.textChars`) | 6000 characters | Per result |
 | Web request timeout / page size limit (`web.timeoutSeconds`, `web.maxPageMB`) | 15 s / 10 MB | |
-| Web text cache / reading-level memory (`web.cacheMinutes`, `web.siteMemoryDays`) | 60 minutes / 7 days | |
+| Web text cache / reading-level memory (`web.cacheMinutes`, `web.siteMemoryDays`) | 60 minutes / 7 days | Stop records of Weibo and Xiaohongshu reading are also kept for `web.siteMemoryDays`, but at least 1 day; with 0 they are still kept for 1 day |
 | Cookie copies (`web.cookies`, `download.cookiesFile`) | Empty | For sites that need sign-in, register a Netscape-format cookie copy; browser cookie stores are never read |
 | Allow Clash Fake IP (`web.allowFakeIpRange`) | On | Allows DNS answers in 198.18.0.0/15. Private, loopback and other reserved addresses and Fake IP literals are refused. |
 | Web archive (`web.archive.enabled`) | Off | When on and a page fails to load, only queries the Internet Archive for an existing snapshot, up to 20 times a day; nothing is submitted for archiving |
+| Weibo and Xiaohongshu reading (`web.social.enabled`, `web.social.sites`, `web.social.maxPerMinute`) | Off / none / 6 per minute | When on, with the site chosen and a cookie copy registered for it, reads single Weibo posts and Xiaohongshu notes with your own account's cookies; `web.social.maxPerMinute` caps the reads per site per minute (1–30), and media look waits beyond it. If you use the MCP entry in Claude Code or Codex, update the MCP install package before turning it on: older versions fail to start when they read these fields. See Web reading below. Risk statement: Reading Weibo and Xiaohongshu uses your own account's cookies, which is programmatic access prohibited by both platforms' terms. Any account restriction, ban or other consequence is the user's own responsibility. media look does not bypass the platforms' verification or risk controls. |
 
 Other fields (engine addresses, timeouts, concurrency) are defined in `lib/config.js`. A wrong field or type makes startup fail with the field name.
 
@@ -192,11 +193,31 @@ On battery, frame extraction and silence detection run ffmpeg at a lower priorit
 
 ## Web reading
 
-Tried in order: direct request → registered cookie copy → local headless Chrome → Chrome with the cookie copy. Each step checks whether body text was obtained, and the result lists each failure reason, the level finally used and the fetch time. Verification pages are not bypassed and CAPTCHAs are not solved; once a paywall is detected, no further attempts are made. When everything fails, the result suggests saving the page as PDF, taking a screenshot, or registering a cookie copy.
+Tried in order: direct request → registered cookie copy → local headless Chrome → Chrome with the cookie copy. Each step checks whether body text was obtained, and the result lists each failure reason, the level finally used and the fetch time. Verification pages are not bypassed and CAPTCHAs are not solved; once a paywall is detected, no further attempts are made. When everything fails, the result suggests saving the page as PDF, taking a screenshot, or registering a cookie copy. Single Weibo posts and Xiaohongshu notes have their own reading method, off by default; see Weibo and Xiaohongshu below.
 
 Web requests use HTTP(S) on ports 80 and 443 by default. The address guard refuses local, private and reserved addresses, with the Clash Fake IP exception controlled by `web.allowFakeIpRange`. The headless browser uses a blank temporary profile, removes it afterwards and refuses page-triggered downloads.
 
 `look` does not return web images by default. When the text exceeds the budget it returns an excerpt with section positions; continue with `look_zoom(at='sec2')`, view an in-text image with `img1`, and the top of the full-page screenshot with `@0,0,1,0.3`. With the web archive on, the result is a historical snapshot with its date and source, containing text and sections only, without images or screenshots.
+
+### Weibo and Xiaohongshu
+
+> Reading Weibo and Xiaohongshu uses your own account's cookies, which is programmatic access prohibited by both platforms' terms. Any account restriction, ban or other consequence is the user's own responsibility. media look does not bypass the platforms' verification or risk controls.
+
+Off by default. To read a single Weibo post or Xiaohongshu note:
+
+1. If you use the MCP entry in Claude Code or Codex, first update the MCP install package to a version that includes this feature (see Update and uninstall in [mcp/README.en.md](mcp/README.en.md)): older versions do not recognize `web.social` and fail to start when they read it. While the installed MCP entry is still an older version, the DSH settings page refuses to save these fields and says to update first.
+2. Sign in to Weibo's mobile site (m.weibo.cn) or the Xiaohongshu website in your own browser, export that site's cookies as a Netscape-format file, put it under `~/.media-look/private/` and set its permission to 600.
+3. Register the file in `web.cookies` in `config.json`: `weibo.cn` for Weibo, `xiaohongshu.com` for Xiaohongshu, for example `{ "hosts": ["weibo.cn"], "file": "~/.media-look/private/weibo.cookies.txt" }`.
+4. Turn on `web.social.enabled` and choose `weibo` and/or `xiaohongshu` in `web.social.sites`.
+
+Supported links: Weibo `weibo.com/<uid>/<id>`, `weibo.com/detail/<mid>`, `m.weibo.cn/detail/<id>`, `m.weibo.cn/status/<id>` and `m.weibo.cn/<uid>/<id>`; Xiaohongshu `xiaohongshu.com/explore/<id>`, `xiaohongshu.com/discovery/item/<id>`, `xiaohongshu.com/user/profile/<uid>/<id>` and `xhslink.com` short links. For Xiaohongshu, use the full shared link: links without the `xsec_token` parameter may be refused. media look opens Weibo's mobile page or the Xiaohongshu note page in the local headless Chrome with the cookie copy, takes the text, images, author and publish time (plus the title on Xiaohongshu), and checks that it got the post that was asked for; it takes no page screenshot.
+
+- While opening the page, every redirect of the page itself and of the frames (iframes) in it is checked before it is sent: if the page itself heads to a sign-in, visitor, verification or risk-control page, or leaves the site (Weibo also allows a few Sina single sign-on relay addresses), or a frame opens a sign-in, visitor or verification page, reading stops at that step, so that page is not loaded and its scripts do not run. New windows the page opens are blocked by Chrome's pop-up blocker; a new window that still opens is closed at once, though its first request may already have been sent. If the Xiaohongshu page data says the session is not signed in (content behind a sign-in wall is not read), or if the content is deleted, unrecognized, not the requested post, or times out, reading also stops with the reason, and no other reading method is tried.
+- Stop records are kept in `web-social/` in the data directory and shared by the DSH and MCP entries: sign-in, verification and risk-control stops per site; deleted, unrecognized, timed-out and off-site content per link (both the mid and bid forms of a Weibo post); for `web.siteMemoryDays` (7 days by default, at least 1). A per-site stop applies to every address on that site, and no request is sent meanwhile. Only a sign-in stop is lifted by replacing the cookie copy file; verification and risk-control stops run their full period. A timeout with no response at all from the site is not recorded. For Xiaohongshu links without `xsec_token`, or with an empty one, sign-in and per-link results are not recorded; the result only suggests the full shared link. To clear the stop records early, delete the `web-social/` folder in the data directory, then restart DSH and the Claude Code or Codex that uses the MCP entry: a running entry keeps its own copy in memory.
+- At most `web.social.maxPerMinute` reads per site per minute (6 by default, up to 30); beyond that media look waits. Only one read per site runs at a time, and the DSH and MCP entries share the count. If the count cannot be read, media look treats this minute as used up and waits a full minute.
+- Whether Xiaohongshu can be read depends on its risk controls; reading may fail. Without cookies, Xiaohongshu page data always says the session is not signed in, and media look does not read content behind a sign-in wall, so with the switch off Xiaohongshu reading almost always stops; to read Xiaohongshu, turn the switch on and register your own cookie copy.
+- Only single posts are read; timelines, search and batch reading are not supported. With the switch off, the site not chosen, or no cookie copy registered, these two sites go through the reading methods above as usual but without the cookie copy, and stop by the same rules: once any reading method meets a sign-in, visitor, verification or deleted page (including one the site signals with a status code such as 401, 403 or 429), or Xiaohongshu page data that says the session is not signed in, no further method is tried, and a failure states why and carries the risk statement. With the switch on and the site chosen, a verification page met without cookies is also recorded for the site.
+- The first result a session gets from either site (including a failed one) carries the risk statement above; while the result is still being processed in the background, every response carries it until the result is delivered; the MCP entry carries it once per server process.
 
 ## Known limitations
 

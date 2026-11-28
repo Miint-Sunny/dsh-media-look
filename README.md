@@ -13,7 +13,7 @@ media look 让模型直接查看本机文件和网页：给它一个图片、视
 
 ## 安装、更新和卸载
 
-目前尚未发布到 npm。从 [GitHub Releases](https://github.com/Miint-Sunny/dsh-media-look/releases) 下载 `miint-sunny-dsh-media-look-0.2.1.tgz`，在 DSH「插件」页添加该文件的绝对路径，例如 `/absolute/path/miint-sunny-dsh-media-look-0.2.1.tgz`。示例路径是占位值，请换成实际路径。运行所需的依赖已经打在 tgz 里，安装时不联网。
+目前尚未发布到 npm。从 [GitHub Releases](https://github.com/Miint-Sunny/dsh-media-look/releases) 下载 `miint-sunny-dsh-media-look-0.2.2.tgz`，在 DSH「插件」页添加该文件的绝对路径，例如 `/absolute/path/miint-sunny-dsh-media-look-0.2.2.tgz`。示例路径是占位值，请换成实际路径。运行所需的依赖已经打在 tgz 里，安装时不联网。
 
 发布到 npm 后，在「插件」页添加完整包名 `@miint-sunny/dsh-media-look`。仅按 npm 包名安装的插件提供更新按钮；使用本地 `.tgz` 安装时，先卸载旧包，再添加新 `.tgz` 的绝对路径。卸载可在「插件」页完成。卸载不会自动删除数据目录 `~/.media-look/`；需要保留设置或缓存时请保留该目录。
 
@@ -134,7 +134,7 @@ ELECTRON_RUN_AS_NODE=1 "/Applications/DeepSeek Harness.app/Contents/MacOS/DeepSe
 
 DSH 入口：插件页 → media look，分「本地和云端」「额度」「网页」三个选项卡。设置写在数据目录的 `config.json`，两个入口共用；保存前逐项校验，有一处不合格就都不写，旧文件留作 `config.json.prev`，配置文件损坏时可以在页面上恢复。DSH 入口在没有调用和后台任务时按新配置重新加载，MCP 入口下次启动时读取。
 
-数据目录默认 `~/.media-look`，环境变量 `MEDIA_LOOK_HOME` 可以换。里面有：`config.json`、`cache/`（缓存和费用账本）、`private/`（cookie 副本和密钥文件，不会被当作媒体读取）、`sources.jsonl`（下载过的视频来源清单）、`ocr/`（本机 OCR）。
+数据目录默认 `~/.media-look`，环境变量 `MEDIA_LOOK_HOME` 可以换。里面有：`config.json`、`cache/`（缓存和费用账本）、`private/`（cookie 副本和密钥文件，不会被当作媒体读取）、`sources.jsonl`（下载过的视频来源清单）、`ocr/`（本机 OCR）、`web-social/`（微博、小红书读取的停止记录和限速计数）。
 
 | 设置 | 默认 | 说明 |
 | --- | --- | --- |
@@ -156,10 +156,11 @@ DSH 入口：插件页 → media look，分「本地和云端」「额度」「�
 | 返回的图片数（`look.budget.lookImages`、`look.budget.zoomImages`） | 4 / 6 | `look` 和 `look_zoom` 每次返回的图片数上限 |
 | 素材文字上限（`look.budget.textChars`） | 6000 字 | 每次结果 |
 | 网页请求超时 / 页面大小上限（`web.timeoutSeconds`、`web.maxPageMB`） | 15 秒 / 10 MB | |
-| 网页正文缓存 / 读取级别记忆（`web.cacheMinutes`、`web.siteMemoryDays`） | 60 分钟 / 7 天 | |
+| 网页正文缓存 / 读取级别记忆（`web.cacheMinutes`、`web.siteMemoryDays`） | 60 分钟 / 7 天 | 微博、小红书读取的停止记录也保留 `web.siteMemoryDays` 天，但至少 1 天，设为 0 也照样保留 1 天 |
 | Cookie 副本（`web.cookies`、`download.cookiesFile`） | 空 | 需要登录的网站，登记 Netscape 格式的 cookie 副本文件；不读浏览器的 cookie 库 |
 | 允许 Clash Fake IP（`web.allowFakeIpRange`） | 开 | 允许域名解析到 198.18.0.0/15，继续拒绝私网、回环、其他保留地址和 Fake IP 字面量 |
 | 网页存档（`web.archive.enabled`） | 关 | 开启后，网页读取失败时只向 Internet Archive 查询已有快照，每天最多 20 次，不提交新存档 |
+| 微博、小红书读取（`web.social.enabled`、`web.social.sites`、`web.social.maxPerMinute`） | 关 / 都不选 / 每分钟 6 次 | 开启、选择网站并为该网站登记 Cookie 副本后，用你自己账号的 Cookie 读取单条微博和小红书笔记；`web.social.maxPerMinute` 是同一网站每分钟的读取次数上限（1–30），超过时等待。在 Claude Code、Codex 中用 MCP 入口的，先更新 MCP 安装包再开启，旧版本读到这一组会无法启动。见下方「网页读取」。风险声明：读取微博、小红书使用的是你自己账号的 Cookie，属于这两个平台条款禁止的程序访问。账号被限制、封禁或产生其他后果，由用户自行承担。media look 不绕过平台的验证和风控。 |
 
 其余字段（引擎地址、超时、并发等）见 `lib/config.js`；配置写错字段或类型时，启动就报错并写明字段。
 
@@ -192,11 +193,31 @@ DSH 入口：插件页 → media look，分「本地和云端」「额度」「�
 
 ## 网页读取
 
-依次尝试：直接请求 → 登记过的 cookie 副本 → 本机无头 Chrome → Chrome 加 cookie 副本，每种方式都检查是否取得正文，结果写明失败原因、最终使用的读取方式和抓取时间。遇到验证页不会绕过，也不解决验证码；识别出付费墙就不再尝试。全部失败时，结果会说明改用另存 PDF、截图或登记 cookie 副本。
+依次尝试：直接请求 → 登记过的 cookie 副本 → 本机无头 Chrome → Chrome 加 cookie 副本，每种方式都检查是否取得正文，结果写明失败原因、最终使用的读取方式和抓取时间。遇到验证页不会绕过，也不解决验证码；识别出付费墙就不再尝试。全部失败时，结果会说明改用另存 PDF、截图或登记 cookie 副本。单条微博和小红书笔记另有读取方式，默认关闭，见下方「微博、小红书」。
 
 网页请求使用 HTTP(S)，默认端口为 80 和 443。地址校验拒绝本机、内网和保留地址，Clash Fake IP 例外由 `web.allowFakeIpRange` 控制。无头浏览器每次用临时空白配置，用完删除，网页不能下载文件。
 
 `look` 默认不返回网页图片，正文超出预算时只给节选并列出小节位置；`look_zoom(at='sec2')` 继续读，`img1` 查看文中图片，`@0,0,1,0.3` 查看整页截图顶部。开启网页存档后得到的是历史快照，结果会标明日期和来源，只有正文和小节，没有图片和截图。
+
+### 微博、小红书
+
+> 读取微博、小红书使用的是你自己账号的 Cookie，属于这两个平台条款禁止的程序访问。账号被限制、封禁或产生其他后果，由用户自行承担。media look 不绕过平台的验证和风控。
+
+默认关闭。要读取单条微博或小红书笔记：
+
+1. 在 Claude Code、Codex 中用 MCP 入口的，先把 MCP 安装包更新到带这项功能的版本（见 [mcp/README.md](mcp/README.md) 的「更新和卸载」）：旧版本不支持 `web.social`，读到这一组会无法启动。DSH 配置页在已装的 MCP 入口还是旧版时，拒绝保存这几项并提示先更新。
+2. 在自己的浏览器里登录微博移动版（m.weibo.cn）或小红书网页版，把这个网站的 Cookie 导出成 Netscape 格式的文件，放在 `~/.media-look/private/` 下，权限设为 600。
+3. 在 `config.json` 的 `web.cookies` 中登记这个文件：微博登记 `weibo.cn`，小红书登记 `xiaohongshu.com`，例如 `{ "hosts": ["weibo.cn"], "file": "~/.media-look/private/weibo.cookies.txt" }`。
+4. 开启 `web.social.enabled`，在 `web.social.sites` 中选择 `weibo`、`xiaohongshu`。
+
+支持的链接：微博 `weibo.com/<uid>/<id>`、`weibo.com/detail/<mid>`、`m.weibo.cn/detail/<id>`、`m.weibo.cn/status/<id>`、`m.weibo.cn/<uid>/<id>`；小红书 `xiaohongshu.com/explore/<id>`、`xiaohongshu.com/discovery/item/<id>`、`xiaohongshu.com/user/profile/<uid>/<id>` 和 `xhslink.com` 短链。小红书请使用分享得到的完整链接，不带 `xsec_token` 参数的链接可能被拒绝访问。media look 用本机无头 Chrome 加 Cookie 副本打开微博移动页或小红书笔记页，取正文、图片、作者和发布时间（小红书另有标题），并核对读到的是请求的那一条；不截取网页。
+
+- 打开时，页面本身和页面里的框架（iframe）的每一次跳转都在发出之前检查：页面本身要跳到登录页、访客页、验证页或风控页，或者跳出这个网站（微博另外允许新浪的几个单点登录中转地址），框架要打开登录页、访客页或验证页，就停在这一步，那个页面不加载，它的脚本也不运行。页面自己弹出的新窗口由 Chrome 的弹出窗口拦截拦下；个别仍然开出来的新窗口会立刻关掉，这时它的第一个请求可能已经发出。小红书页面写着没有登录（盖着登录墙的内容不读），或者内容已删除、认不出、不是请求的那一条、超时，也都停止并写明原因，不换其他读取方式重试。
+- 停止记录在数据目录的 `web-social/` 里，DSH 入口和 MCP 入口共用：需要登录、验证和风控记在网站上，删除、认不出、超时和跳出网站记在这条链接上（一条微博的 mid 和 bid 两种写法都记），保留 `web.siteMemoryDays`（默认 7 天，至少 1 天）。记在网站上的停止原因对这个网站的所有网址都有效，期间不再请求；只有「需要登录」在替换 Cookie 副本文件后解除，验证和风控要等满期限。网站一次都没有响应就超时的不记。小红书链接没有 `xsec_token` 或取值为空时，需要登录和按链接记的结果都不记，只提示改用完整链接。要提前清除停止记录，删除数据目录下的 `web-social/` 文件夹，再重启 DSH 和用到 MCP 入口的 Claude Code、Codex：运行中的入口在内存里另记了一份。
+- 同一网站每分钟最多读取 `web.social.maxPerMinute` 次（默认 6，最多 30），超过时等待；同一网站同时只读取一条，DSH 入口和 MCP 入口共用计数。计数读不了时按这一分钟的额度已满处理，等满一分钟。
+- 小红书能否读取取决于平台风控，可能无法读取。不带 Cookie 打开小红书时，页面数据写的都是没有登录，media look 不读登录墙后面的内容，所以开关关着时读小红书基本都会停下；要读小红书，需要打开开关并登记自己的 Cookie 副本。
+- 只读取单条内容，不支持时间线、搜索和批量读取。开关关闭、没有选择该网站或没有登记 Cookie 副本时，这两个网站照常按上面的读取方式依次尝试，但不使用 Cookie 副本，并照同样的规矩停止：任何一种读取方式碰到登录页、访客页、验证页或删除提示（网站返回 401、403、429 这类状态码也算），或者小红书页面写着没有登录，就不再换下一种，读取失败时写明原因并附上风险声明。开关开着并选择了该网站时，不带 Cookie 的读取碰到验证页也记在网站上。
+- 每个会话第一次得到这两个网站的结果（包括读取失败的结果）时带上面的风险声明；结果还在后台处理时，每次返回都带，直到交出结果为止；MCP 入口每个服务进程带一次。
 
 ## 已知限制
 

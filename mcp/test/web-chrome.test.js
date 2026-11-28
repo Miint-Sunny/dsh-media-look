@@ -170,7 +170,8 @@ test('真的Chrome：页面超时后进程与临时配置目录都已清理', { 
   const records = []
   const f = await fixture(t, { allowedPorts:[port], lookup:localLookup, chrome:{ pageTimeoutSeconds:2 }, launch:recordingLaunch(records) })
   const result = f.instance.render(`http://article.test:${port}/hang`)
-  const rejected = assert.rejects(result, error => error.code === 'fetch_failed' && error.webReason === 'timeout' && /超时/.test(error.message))
+  // 网站一直没有应答：报错写明主框架没有收到过响应。
+  const rejected = assert.rejects(result, error => error.code === 'fetch_failed' && error.webReason === 'timeout' && /超时/.test(error.message) && error.responded === false)
   await rejected
   assert.equal(records.length, 1)
   dead(records[0].process)
@@ -319,6 +320,169 @@ test('HTTP起始页预装Secure cookie时只使用HTTPS设置来源，不改变�
     { name:'parent',value:'narrowed',path:'/sso',secure:true,httpOnly:true,domain:'.app.example.test' },
   ])
   assert.equal(navigated,'http://app.example.test:8080/article')
+})
+
+test('cookieScope 包含起始主机时，父域cookie交给登记的主机及其子域，不超过cookie自己的域；不传或不包含时照旧只给起始主机', async t => {
+  const runs = []
+  const launch = async () => ({ process:() => null,async close() {},async newPage() { const installed = []; runs.push(installed); return {
+    async setViewport() {},async setBypassServiceWorker() {},async setRequestInterception() {},on() {},
+    async setCookie(...cookies) { installed.push(...cookies) },
+    async goto() { return { status:() => 200,headers:() => ({}) } },
+    async evaluate() { return 0 },async content() { return '<title>笔记</title>' },async title() { return '笔记' },url:() => 'https://www.example.test/note',
+  } } })
+  const f = await fixture(t,{ chrome:fakeChrome,launch })
+  const cookies = [
+    { name:'parent',value:'p',domain:'example.test',path:'/',secure:true,httpOnly:true,expires:0,hostOnly:false },
+    { name:'narrow',value:'n',domain:'www.example.test',path:'/',secure:true,httpOnly:true,expires:0,hostOnly:false },
+  ]
+  for (const cookieScope of ['example.test', undefined, 'www.example.test', 'other.test']) await f.instance.render('https://www.example.test/note',{ cookies,cookieScope })
+  const domains = installed => installed.map(cookie => `${cookie.name} ${cookie.domain}`)
+  assert.deepEqual(domains(runs[0]),['parent .example.test','narrow .www.example.test'])
+  for (const run of runs.slice(1)) assert.deepEqual(domains(run),['parent .www.example.test','narrow .www.example.test'])
+})
+
+test('真的Chrome：cookieScope 是登记的父域时，同一父域下其他子域的请求也带上父域cookie；不在登记范围内的主机收不到', { skip:!chromeAvailable }, async t => {
+  const seen = []
+  const port = await serve(t, (req,res) => {
+    seen.push({ host:req.headers.host, cookie:req.headers.cookie ?? '' })
+    if (req.url === '/note') { res.writeHead(200,{ 'content-type':'text/html' }); res.end(`<title>笔记</title><img src="http://api.example.test:${port}/pixel.png"><img src="http://cdn.elsewhere.test:${port}/pixel.png"><img src="http://example.test.elsewhere.test:${port}/pixel.png">`) }
+    else { res.writeHead(204); res.end() }
+  })
+  const local = ['www.example.test','api.example.test','cdn.elsewhere.test','example.test.elsewhere.test']
+  const lookup = createLookup({ lookup:(host,_opts,cb) => cb(null,[{ address:local.includes(host) ? '127.0.0.1' : '10.0.0.1',family:4 }]),isAllowed:ip => ip === '127.0.0.1' })
+  const f = await fixture(t, { allowedPorts:[port],lookup })
+  await f.instance.render(`http://www.example.test:${port}/note`, { cookieScope:'example.test', cookies:[
+    { name:'session',value:'parent-scope-secret',domain:'example.test',path:'/',secure:false,httpOnly:true,expires:0,hostOnly:false },
+  ] })
+  assert.equal(seen.find(item => item.host.startsWith('www.example.test')).cookie,'session=parent-scope-secret')
+  const sibling = seen.filter(item => item.host.startsWith('api.example.test'))
+  assert.ok(sibling.length > 0)
+  assert.ok(sibling.every(item => item.cookie === 'session=parent-scope-secret'))
+  const outside = seen.filter(item => item.host.startsWith('cdn.elsewhere.test') || item.host.startsWith('example.test.elsewhere.test'))
+  assert.equal(outside.length, 2)
+  assert.ok(outside.every(item => item.cookie === ''), JSON.stringify(outside))
+})
+
+test('真的Chrome：结果按顺序列出主框架经过的每一个网址：服务器跳转的每一跳、页面脚本触发的跳转和页面内的路由切换都算', { skip:!chromeAvailable }, async t => {
+  const port = await serve(t, (req,res) => {
+    if (req.url === '/post') { res.writeHead(302,{ location:`http://passport.example.test:${port}/visitor` }); res.end() }
+    else if (req.url === '/visitor') { res.writeHead(200,{ 'content-type':'text/html' }); res.end(`<title>访客</title><script>location.replace('http://www.example.test:${port}/final')</script>`) }
+    // 单页应用不发请求就把地址换成别的路由，只有 framenavigated 看得到。
+    else { res.writeHead(200,{ 'content-type':'text/html' }); res.end(`<title>正文</title><p>跳回来的正文</p><script>history.pushState(null, '', '/spa-route')</script>`) }
+  })
+  const lookup = createLookup({ lookup:(host,_opts,cb) => cb(null,[{ address:['www.example.test','passport.example.test'].includes(host) ? '127.0.0.1' : '10.0.0.1',family:4 }]),isAllowed:ip => ip === '127.0.0.1' })
+  const f = await fixture(t, { allowedPorts:[port],lookup })
+  const result = await f.instance.render(`http://www.example.test:${port}/post`)
+  assert.equal(result.url, `http://www.example.test:${port}/spa-route`)
+  assert.deepEqual(result.navigations, [`http://www.example.test:${port}/post`, `http://passport.example.test:${port}/visitor`, `http://www.example.test:${port}/final`, `http://www.example.test:${port}/spa-route`])
+})
+
+test('真的Chrome：超时时报错带上已经加载的 HTML、最终网址和经过的网址，调用方可以再判一次', { skip:!chromeAvailable }, async t => {
+  const port = await serve(t, (req,res) => {
+    // 这几张图一直不回，页面等不到网络空闲。
+    if (req.url.startsWith('/hang')) return
+    res.writeHead(200,{ 'content-type':'text/html; charset=utf-8' })
+    res.end(`<title>慢页面</title><p>已经加载的正文</p>${[1,2,3,4].map(n => `<img src="/hang${n}.png">`).join('')}`)
+  })
+  const f = await fixture(t, { allowedPorts:[port], lookup:localLookup, chrome:{ pageTimeoutSeconds:2 } })
+  const error = await f.instance.render(`http://article.test:${port}/page`).then(() => assert.fail('应当超时'), failure => failure)
+  assert.equal(error.webReason, 'timeout')
+  assert.equal(error.responded, true)
+  assert.match(error.partial.html, /已经加载的正文/)
+  assert.equal(error.partial.url, `http://article.test:${port}/page`)
+  assert.deepEqual(error.partial.navigations, [`http://article.test:${port}/page`])
+  assert.equal(error.partial.status, 200)
+})
+
+test('真的Chrome：stopAt 命中的一跳在发出之前取消，不等页面加载完；服务器跳转和页面脚本跳转到访客页时，访客页和它的脚本请求都没有发出', { skip:!chromeAvailable }, async t => {
+  const hits = []
+  const port = await serve(t, (req,res) => {
+    hits.push(`${req.headers.host.split(':')[0]}${req.url}`)
+    if (req.url === '/post') { res.writeHead(302,{ location:`http://passport.example.test:${port}/visitor` }); res.end() }
+    // 访客页的脚本先向网站登记访客，再跳回正文；停在这一跳时这些请求都不该发出。
+    else if (req.url === '/visitor') { res.writeHead(200,{ 'content-type':'text/html' }); res.end(`<title>访客</title><script>fetch('/visitor/genvisitor',{ method:'POST' }).finally(() => location.replace('http://www.example.test:${port}/final'))</script>`) }
+    else if (req.url === '/script') { res.writeHead(200,{ 'content-type':'text/html' }); res.end(`<title>正文</title><script>location.replace('http://passport.example.test:${port}/visitor')</script>`) }
+    else { res.writeHead(200,{ 'content-type':'text/html' }); res.end('<title>正文</title><p>跳回来的正文</p>') }
+  })
+  const lookup = createLookup({ lookup:(host,_opts,cb) => cb(null,[{ address:['www.example.test','passport.example.test'].includes(host) ? '127.0.0.1' : '10.0.0.1',family:4 }]),isAllowed:ip => ip === '127.0.0.1' })
+  const f = await fixture(t, { allowedPorts:[port],lookup,chrome:{ pageTimeoutSeconds:10 } })
+  const visitor = `http://passport.example.test:${port}/visitor`
+  // 对照：不给 stopAt 时访客页的脚本会运行。
+  await f.instance.render(`http://www.example.test:${port}/post`)
+  assert.ok(hits.includes('passport.example.test/visitor/genvisitor'), hits.join(' '))
+  hits.length = 0
+  const asked = []
+  for (const start of ['/post','/script']) {
+    const began = Date.now()
+    const result = await f.instance.render(`http://www.example.test:${port}${start}`, { stopAt:url => { asked.push(url); return new URL(url).hostname.startsWith('passport.') } })
+    assert.equal(result.stoppedAt, visitor)
+    assert.equal(result.url, visitor)
+    assert.equal(result.html, '')
+    assert.deepEqual(result.navigations, [`http://www.example.test:${port}${start}`, visitor])
+    assert.ok(Date.now() - began < 8000, `用时 ${Date.now() - began} 毫秒`)
+  }
+  // 问的是导航请求（这两个页面没有子框架）：起始网址和访客页，各两次。
+  assert.deepEqual(asked, [`http://www.example.test:${port}/post`, visitor, `http://www.example.test:${port}/script`, visitor])
+  assert.deepEqual(hits.filter(hit => !hit.endsWith('/favicon.ico')), ['www.example.test/post','www.example.test/script'])
+})
+
+test('真的Chrome：子框架（iframe）的导航请求同样先问 stopAt，命中就整次渲染停在这一跳；同站和跨站的 iframe 都一样，访客页和它的脚本请求都没有发出', { skip:!chromeAvailable }, async t => {
+  const hits = []
+  const port = await serve(t, (req,res) => {
+    hits.push(`${req.headers.host.split(':')[0]}${req.url}`)
+    if (req.url === '/same' || req.url === '/cross') {
+      const visitorHost = req.url === '/same' ? 'passport.example.test' : 'visitor.other.test'
+      res.writeHead(200,{ 'content-type':'text/html' }); res.end(`<title>正文</title><p>正文</p><iframe src="http://${visitorHost}:${port}/visitor"></iframe>`)
+    }
+    else if (req.url === '/visitor') { res.writeHead(200,{ 'content-type':'text/html' }); res.end(`<title>访客</title><script>fetch('/visitor/genvisitor',{ method:'POST' })</script>`) }
+    else { res.writeHead(204); res.end() }
+  })
+  const local = ['www.example.test','passport.example.test','visitor.other.test']
+  const lookup = createLookup({ lookup:(host,_opts,cb) => cb(null,[{ address:local.includes(host) ? '127.0.0.1' : '10.0.0.1',family:4 }]),isAllowed:ip => ip === '127.0.0.1' })
+  const f = await fixture(t, { allowedPorts:[port],lookup,chrome:{ pageTimeoutSeconds:10 } })
+  // 对照：不给 stopAt 时 iframe 里的访客页会加载，它的脚本会运行。
+  await f.instance.render(`http://www.example.test:${port}/cross`)
+  assert.ok(hits.includes('visitor.other.test/visitor/genvisitor'), hits.join(' '))
+  hits.length = 0
+  const asked = []
+  for (const [start, visitorHost] of [['/same','passport.example.test'],['/cross','visitor.other.test']]) {
+    const visitor = `http://${visitorHost}:${port}/visitor`
+    const result = await f.instance.render(`http://www.example.test:${port}${start}`, { stopAt:(url, frame) => { asked.push([url, frame.mainFrame]); return new URL(url).pathname === '/visitor' } })
+    assert.equal(result.stoppedAt, visitor)
+    assert.equal(result.url, visitor)
+    assert.equal(result.html, '')
+    // navigations 只列主框架经过的网址，子框架停下的这一跳不在里面。
+    assert.deepEqual(result.navigations, [`http://www.example.test:${port}${start}`])
+  }
+  assert.deepEqual(asked, [[`http://www.example.test:${port}/same`, true], [`http://passport.example.test:${port}/visitor`, false], [`http://www.example.test:${port}/cross`, true], [`http://visitor.other.test:${port}/visitor`, false]])
+  assert.deepEqual(hits.filter(hit => !hit.endsWith('/favicon.ico')), ['www.example.test/same','www.example.test/cross'])
+})
+
+test('真的Chrome：页面用 window.open 弹出访客页时，Chrome 的弹出窗口拦截拦下，新窗口不创建、不发请求；放开拦截时开出来的新窗口也马上关掉', { skip:!chromeAvailable }, async t => {
+  const hits = []
+  const port = await serve(t, (req,res) => {
+    hits.push(`${req.headers.host.split(':')[0]}${req.url}`)
+    if (req.url === '/popup') {
+      // 先引用一次访客页所在的主机，守卫代理才放行这个主机；正文拖 2.5 秒才结束，渲染至少持续这么久。
+      res.writeHead(200,{ 'content-type':'text/html; charset=utf-8' })
+      res.write(`<title>正文</title><img src="http://visitor.other.test:${port}/pixel.png"><script>window.open('http://visitor.other.test:${port}/visitor')</script>`)
+      setTimeout(() => res.end('<p>正文</p>'), 2500)
+    }
+    // 弹出的访客页 1 秒后再发一个请求：新窗口没被关掉就会发出。
+    else if (req.url === '/visitor') { res.writeHead(200,{ 'content-type':'text/html' }); res.end(`<title>访客</title><script>setTimeout(() => fetch('/visitor/later'), 1000)</script>`) }
+    else { res.writeHead(204); res.end() }
+  })
+  const lookup = createLookup({ lookup:(host,_opts,cb) => cb(null,[{ address:['www.example.test','visitor.other.test'].includes(host) ? '127.0.0.1' : '10.0.0.1',family:4 }]),isAllowed:ip => ip === '127.0.0.1' })
+  const visits = () => hits.filter(hit => hit.startsWith('visitor.other.test/visitor'))
+  // 对照：Puppeteer 的默认参数放开弹出窗口，新窗口会开出来、请求访客页；它一出现就被关掉，1 秒后的请求没有发出。
+  const allowing = await fixture(t, { allowedPorts:[port],lookup,chrome:{ pageTimeoutSeconds:10 },launch:options => puppeteer.launch({ ...options, ignoreDefaultArgs:false }) })
+  assert.equal((await allowing.instance.render(`http://www.example.test:${port}/popup`)).title, '正文')
+  assert.deepEqual(visits(), ['visitor.other.test/visitor'])
+  hits.length = 0
+  const f = await fixture(t, { allowedPorts:[port],lookup,chrome:{ pageTimeoutSeconds:10 } })
+  assert.equal((await f.instance.render(`http://www.example.test:${port}/popup`)).title, '正文')
+  assert.ok(hits.includes('visitor.other.test/pixel.png'), hits.join(' '))
+  assert.deepEqual(visits(), [])
 })
 
 test('代理启动失败后仍能close并删掉临时配置目录', async t => {

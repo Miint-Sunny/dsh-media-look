@@ -23,6 +23,16 @@ test('类型探测只读最终响应头，不读取超大 HTML 正文', async t 
   const result=await fetcher.get(url,{headersOnly:true,maxBytes:10})
   assert.equal(result.contentType,'text/html');assert.equal(result.body,undefined)
 })
+test('followRedirects 为 false 时只发一次请求，返回跳转状态和检查过的绝对 location；跳到本机地址照样拒绝', async t => {
+  let visits = 0, location = '/next?x=1'
+  const { fetcher, url } = await fixture(t, (_req, res) => { visits++; res.writeHead(302, { location }); res.end() })
+  const result = await fetcher.get(`${url}/start`, { headersOnly: true, followRedirects: false })
+  assert.equal(result.status, 302); assert.equal(result.location, `${url}/next?x=1`); assert.deepEqual(result.redirects, []); assert.equal(result.url, `${url}/start`)
+  assert.equal(visits, 1)
+  location = 'http://localhost/private'
+  await assert.rejects(fetcher.get(`${url}/start`, { headersOnly: true, followRedirects: false }), isCode('blocked_url'))
+  assert.equal(visits, 2)
+})
 test('只读接口的地址策略在每次跳转前检查，拒绝转发到其他服务', async t=>{
   let visits=0, location
   const {fetcher,url}=await fixture(t,(_req,res)=>{visits++;res.writeHead(302,{location});res.end()})

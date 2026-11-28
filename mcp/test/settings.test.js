@@ -40,6 +40,46 @@ test('保存只改给出的字段并留上一版；版本过期时拒绝覆盖�
   assert.equal(restored.values.offlineOnly, false); assert.equal(restored.values['router.cloudAsr'], 'gemini')
 })
 
+test('微博、小红书读取的三项能在配置页改：网站整组写入，未知网站和非正整数按字段报错，文件不变', async t => {
+  const h = await home(t)
+  const settings = createSettings({ home: h.dir, env: h.env, Schema })
+  const paths = ['web.social.enabled', 'web.social.sites', 'web.social.maxPerMinute']
+  const before = await settings.read()
+  assert.deepEqual(paths.map(path => before.values[path]), [false, [], 6])
+  const after = await settings.save({ changes: { 'web.social.enabled': true, 'web.social.sites': ['weibo'], 'web.social.maxPerMinute': 3 }, version: before.version })
+  assert.deepEqual(paths.map(path => after.values[path]), [true, ['weibo'], 3])
+  const saved = { web: { social: { enabled: true, sites: ['weibo'], maxPerMinute: 3 } } }
+  assert.deepEqual(JSON.parse(await readFile(h.file, 'utf8')), saved)
+  await assert.rejects(settings.save({ changes: { 'web.social.sites': ['twitter'], 'web.social.maxPerMinute': 0 }, version: after.version }),
+    e => e.code === 'bad_config' && e.errors['web.social.sites'].code === 'invalid' && e.errors['web.social.maxPerMinute'].code === 'invalid')
+  assert.deepEqual(JSON.parse(await readFile(h.file, 'utf8')), saved)
+})
+
+test('数据目录里装着的 MCP 入口还不认识 web.social 时，配置页拒绝保存这几项并说明先更新安装包；更新后、或没装 MCP 入口时照常保存', async t => {
+  const h = await home(t)
+  const settings = createSettings({ home: h.dir, env: h.env, Schema })
+  const current = join(h.data, 'app', 'current')
+  await mkdir(join(current, 'mcp'), { recursive: true })
+  const before = await settings.read()
+  await assert.rejects(settings.save({ changes: { 'web.social.enabled': true, 'web.social.sites': ['weibo'], 'cloud.maxCostPerDay': 5 }, version: before.version }), e => {
+    assert.equal(e.code, 'bad_config')
+    assert.deepEqual(Object.keys(e.errors).sort(), ['web.social.enabled', 'web.social.sites'])
+    assert.equal(e.errors['web.social.enabled'].code, 'mcp_outdated')
+    assert.match(e.errors['web.social.sites'].message, /^先更新 MCP 安装包/)
+    return true
+  })
+  await assert.rejects(readFile(h.file), { code: 'ENOENT' })
+  // 别的字段照常保存。
+  const other = await settings.save({ changes: { 'cloud.maxCostPerDay': 5 }, version: before.version })
+  await mkdir(join(current, 'lib', 'look', 'web'), { recursive: true })
+  await writeFile(join(current, 'lib', 'look', 'web', 'social.js'), '// 新版安装包\n')
+  const updated = await settings.save({ changes: { 'web.social.enabled': true }, version: other.version })
+  assert.equal(updated.values['web.social.enabled'], true)
+  const bare = await home(t)
+  const fresh = createSettings({ home: bare.dir, env: bare.env, Schema })
+  assert.equal((await fresh.save({ changes: { 'web.social.enabled': true }, version: (await fresh.read()).version })).values['web.social.enabled'], true)
+})
+
 test('运行位置三项都能在配置页改；旧文件里的 ocr.layout.preference 按运行位置显示，保存时换成 runLocation', async t => {
   const h = await home(t)
   await writeFile(h.file, JSON.stringify({ ocr: { layout: { preference: 'local', lighton: { timeoutSeconds: 300 } } } }))
