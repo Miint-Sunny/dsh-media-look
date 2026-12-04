@@ -4,7 +4,7 @@
 import { createInterface } from 'node:readline'
 import { control, reporter } from './common.mjs'
 
-// argv 和真进程相同：-I <worker.py> <版面模型目录> <模型目录> <服务地址> <服务进程号> <临时目录>。
+// argv 和真进程相同：-I <worker.py> <版面模型目录> <模型目录> <服务地址> <服务进程号> <临时目录> <流水线版本> <版面模型名>。
 const [, , , model] = process.argv.slice(2)
 const report = reporter('worker', model)
 report({ event:'start' })

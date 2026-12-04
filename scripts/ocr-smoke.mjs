@@ -1,4 +1,4 @@
-/** 按组验证已装好的隔离环境：文字行识别、LightOnOCR-3 和 PaddleOCR-VL-1.6 都用本机生成的已知文字；PaddleOCR-VL 另查服务的口令和 worker 的沙箱规则。任一项不合格即停止。 */
+/** 按组验证已装好的隔离环境：文字行识别、LightOnOCR-3 和 PaddleOCR-VL（PaddleOCR-VL-1.8）都用本机生成的已知文字；PaddleOCR-VL 另查服务的口令和 worker 的沙箱规则。任一项不合格即停止。 */
 import { execFile } from 'node:child_process'
 import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises'
 import { request as httpRequest } from 'node:http'
@@ -155,7 +155,7 @@ async function run() {
     // 门槛和插件用同一组默认值：从配置定义里取，只把四个路径换到 --root 下。
     const defaults=createConfig(loadPeer('@deepseek-ai/schemastery')).resolveConfig({})
     paddleSettings={...defaults.ocr.layout['paddle-vl'],python:join(root,'paddle-vl','venv','bin','python'),serverPython:join(root,'vlm-venv','bin','python'),
-      modelDir:join(root,'paddle-vl','models','PaddleOCR-VL-1.6'),layoutModelDir:join(root,'paddle-vl','models','PP-DocLayoutV3')}
+      modelDir:join(root,'paddle-vl','models','PaddleOCR-VL-1.8'),layoutModelDir:join(root,'paddle-vl','models','PP-DocLayoutV3')}
     paddle=createPaddleVl({settings:paddleSettings,killGraceMs:defaults.process.killGraceMs,tmpDir:join(temp,'paddle-vl'),logger:{warn:message=>console.error(message)}})
   }
   async function record(row, failure) {
@@ -179,7 +179,7 @@ async function run() {
     const r=await paddle.recognize(image,{page:1})
     const boxed=r.blocks.some(b=>b.box[2]>b.box[0] && b.box[5]>b.box[1])
     const calls=r.calls.length>0 && r.calls.every(c=>c.finish!=='length' && c.maxTokens===paddleSettings.maxBlockTokens)
-    await record({group:'paddle-vl',lang,image,expected,text:r.text,ms:r.ms,cold:r.cold,...(r.startup?{startup:r.startup}:{}),attempts:r.attempts,
+    await record({group:'paddle-vl',lang,image,expected,text:r.text,model:r.model,ms:r.ms,cold:r.cold,...(r.startup?{startup:r.startup}:{}),attempts:r.attempts,
       blocks:r.blocks.length,calls:r.calls,passed:normalize(r.text).includes(normalize(expected)) && boxed && calls},
     'paddle-vl '+lang+' 门槛未通过：预期「'+expected+'」，识别「'+r.text+'」，块 '+r.blocks.length+' 个，块请求 '+JSON.stringify(r.calls))
   }

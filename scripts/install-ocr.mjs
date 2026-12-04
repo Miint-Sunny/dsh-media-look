@@ -36,10 +36,11 @@ const environments = {
 const onnxFiles = ['inference.onnx','inference.yml']
 const lightonFiles = ['chat_template.jinja','config.json','generation_config.json','merges.txt','model.safetensors',
   'preprocessor_config.json','processor_config.json','tokenizer.json','tokenizer_config.json','vocab.json']
-// mlx_vlm.server（mlx-vlm 0.7.11）只读这 7 个文件，PaddleX 不读这个目录；另带 LICENSE。仓库里 auto_map 指向的 .py、
-// processor_config.json、inference.yml、added_tokens.json、special_tokens_map.json、tokenizer.model、README 和评测结果都不下载：
-// 去掉它们后在断网沙箱里解析同一页，块、文字和每个块请求的结束原因、token 数都和全部文件时相同（计划「实现时的出入」）。
-const paddleVlFiles = ['LICENSE','chat_template.jinja','config.json','generation_config.json','model.safetensors',
+// mlx_vlm.server（mlx-vlm 0.7.11）只读这 7 个文件，PaddleX 不读这个目录。仓库里 auto_map 指向的 .py、processor_config.json、
+// inference.yml、added_tokens.json、special_tokens_map.json、tokenizer.model、args.json、README 和评测结果都不下载：去掉它们后
+// 在断网沙箱里解析，结果和全部文件时相同（1.6 见计划「实现时的出入」，1.8 见 progress.md 的 feat#276）。1.8 的仓库里没有
+// LICENSE 文件（模型卡写 Apache-2.0），所以不下载许可文本。
+const paddleVlFiles = ['chat_template.jinja','config.json','generation_config.json','model.safetensors',
   'preprocessor_config.json','tokenizer.json','tokenizer_config.json']
 /** 批准的模型仓库：预算组和要下载的文件。 */
 const repositories = {
@@ -48,7 +49,7 @@ const repositories = {
   'PaddlePaddle/PP-OCRv5_mobile_det_onnx': { group:'korean', files:onnxFiles },
   'PaddlePaddle/korean_PP-OCRv5_mobile_rec_onnx': { group:'korean', files:onnxFiles },
   'lightonai/LightOnOCR-3-0.8B': { group:'vlm', files:lightonFiles },
-  'PaddlePaddle/PaddleOCR-VL-1.6': { group:'paddle-vl', files:paddleVlFiles },
+  'PaddlePaddle/PaddleOCR-VL-1.8': { group:'paddle-vl', files:paddleVlFiles },
   'PaddlePaddle/PP-DocLayoutV3': { group:'paddle-vl', files:['inference.json','inference.pdiparams','inference.yml'] },
 }
 /** 模型预算组在安装目录里的上级目录，模型目录名取仓库名的后半段。 */
@@ -82,6 +83,15 @@ const legacy = {
     lighton:'92495d488dbbeec430a79d4df7ffb8d4a545e8f2db91b0b4ad55c8dfcc37bb72',
   },
   gates:{line:1, lighton:1},
+}
+/**
+ * 换过模型的组在上一版锁里的样子（feat#276 把 paddle-vl 组的 PaddleOCR-VL-1.6 换成 1.8，wheel 和 PP-DocLayoutV3 不变）：
+ * lockSha256 是上一版锁里这一组的 groupHash，modelDir 是上一版模型的目录（相对安装目录），repo 是换上的仓库。
+ * 按上一版装好的组和没登记、有上一版模型目录的组，再装时只换模型（upgrade），上一版的模型目录留在原处。
+ */
+export const superseded = {
+  'paddle-vl': { lockSha256:'10ba617c7997332e2b3a515803822b173cbd0373cf112a1cf15b0e3c1f81e528',
+    modelDir:'paddle-vl/models/PaddleOCR-VL-1.6', repo:'PaddlePaddle/PaddleOCR-VL-1.8' },
 }
 const pin = w => w.name + '==' + w.version
 const origin = m => 'https://huggingface.co/' + m.repo + '/resolve/' + m.revision + '/'
@@ -402,6 +412,38 @@ async function adopt(lock, root, temp, group) {
   return artifacts
 }
 
+/**
+ * 只换模型（见 superseded）：这一组已有的模型文件逐个按锁重算字节数和哈希，venv 用 verifyVenv 核对，对不上就停止，不改动；
+ * 缺的模型文件先核对 Hugging Face 的元数据再下载，wheel 和 venv 不动；最后跑这组的检查。
+ * 返回已有文件的登记；下载的文件每下完一个经 record 登记。
+ */
+async function upgrade(lock, root, temp, group, {transferred, record}) {
+  const artifacts={}, missing=[]
+  try {
+    for (const m of groupModels(lock,group)) for (const f of m.files) {
+      const path=join(modelDir(root,m),f.filename)
+      let actual
+      try {actual=await verifyCachedFile(path,f)}
+      catch(error) {
+        if (error.code==='ENOENT') {missing.push([m,f]);continue}
+        throw Error(relative(root,path)+' 与锁不符（'+error.message+'）')
+      }
+      artifacts[m.repo+'/'+f.filename]={...f,repo:m.repo,revision:m.revision,url:origin(m)+f.filename,sha256:actual.sha256,actualBytes:actual.bytes,adopted:true}
+    }
+    const venv=join(root,GROUPS[group].venv), bin=join(venv,'bin','python')
+    try {await access(bin)}
+    catch(error) {throw error.code==='ENOENT' ? Error(relative(root,bin)+' 不存在或指向的解释器不存在') : error}
+    await verifyVenv(venv,groupWheels(lock,group),temp)
+  } catch(error) {throw Error('换 '+group+' 的模型失败，这一组的文件没有改动：'+error.message)}
+  if (missing.length) await verifySources([],[...new Set(missing.map(([m])=>m))])
+  for (const [m,f] of missing) {
+    const url=origin(m)+f.filename
+    await record(m.repo+'/'+f.filename,{...f,repo:m.repo,revision:m.revision,url},await acquire(join(modelDir(root,m),f.filename),f,url,true,transferred))
+  }
+  await runChecks(root,temp,group)
+  return artifacts
+}
+
 /** 已登记完成的组是否还在：venv 的解释器在，模型文件都在且字节数和锁相同。只看文件属性，不重算哈希。 */
 async function present(lock, root, group) {
   try {
@@ -421,21 +463,29 @@ async function exists(path) {
 
 /**
  * 一组这次怎么处理：keep 已装好；recheck 已装好，但记下的门槛版本不是 GATE_VERSIONS 里现在的版本，只重跑门槛；
- * adopt 认领目录里已有、清单没登记的文件（含接着上次没认领完的）；install 下载并安装（含接着上次没装完的、装好后又缺了文件的）。
+ * adopt 认领目录里已有、清单没登记的文件（含接着上次没认领完的，和换完模型后门槛没通过的）；install 下载并安装（含接着上次没装完的、
+ * 装好后又缺了文件的）；upgrade 只换模型：按 previous 里上一版锁装好或认领过的组，以及没登记、目录里有上一版模型目录的组
+ * （换上的模型目录不在、不全或已齐都算，接着上次没换完的也走这里）。按上一版锁没装完也没认领、或 venv 的解释器已经不在的组，照这一版重装。
  */
-async function planGroup(lock, root, manifest, group) {
-  const record=manifest.groups[group], mode=GROUPS[group].gate
+async function planGroup(lock, root, manifest, group, previous) {
+  const record=manifest.groups[group], mode=GROUPS[group].gate, old=previous[group]
+  const added=old && groupModels(lock,group).find(m=>m.repo===old.repo)
   if (!record) {
+    if (added && await exists(join(root,old.modelDir))) return 'upgrade'
     const targets=[...(GROUPS[group].env ? [join(root,GROUPS[group].venv)] : []),...groupModels(lock,group).map(m=>modelDir(root,m))]
     for (const path of targets) if (await exists(path)) return 'adopt'
     return 'install'
+  }
+  if (added && record.lockSha256===old.lockSha256) {
+    const runnable=await access(join(root,GROUPS[group].venv,'bin','python')).then(()=>true,error=>{if (error.code==='ENOENT') return false; throw error})
+    return (record.stage==='complete' || record.adopted) && runnable ? 'upgrade' : 'install'
   }
   if (record.lockSha256!==groupHash(lock,group)) throw Error(group+' 组按另一版清单装过，停止')
   if (record.stage==='complete') {
     if (!await present(lock,root,group)) return 'install'
     return mode && record.gate!==GATE_VERSIONS[mode] ? 'recheck' : 'keep'
   }
-  return record.adopted ? 'adopt' : 'install'
+  return record.adopted || record.upgradedFrom ? 'adopt' : 'install'
 }
 
 async function installGroup(lock, root, temp, group, {transferred, record}) {
@@ -474,15 +524,18 @@ async function runGate(mode, root, temp) {
 
 /**
  * 按顺序处理 groups，写 manifest.json：已装好的保留；目录里已有、清单没登记的先按锁核对再认领，不下载；
- * 其余联网预检后下载安装。新装或认领的组跑一次门槛，通过后在这一组的记录里写下门槛版本（gate）；已装好、
- * 但记下的版本不是现在的组只重跑门槛，不预检也不下载，没通过时记录不变。认领对不上、或锁里一组的内容和装好的不同时停止。
+ * 其余联网预检后下载安装。按上一版锁装好的组只换模型：核对已有的文件，只下载缺的模型文件，下完才把这一组记成这一版
+ * （记下 upgradedFrom），中途失败时这一组的记录不变，再装时接着换。新装、认领或换了模型的组跑一次门槛，通过后在这一组的记录里
+ * 写下门槛版本（gate）；已装好、但记下的版本不是现在的组只重跑门槛，不预检也不下载，没通过时记录不变。认领或换模型时对不上、
+ * 或锁里一组的内容和装好的不同时停止。
  * @param {object} lock 安装锁；命令行入口先用 validateLock 核对过。
  * @param {string} root 安装目录（真实路径）。
  * @param {string} temp 本次的临时目录。
- * @param {{groups:string[],gate?:Function,log?:Function}} options 要处理的组；gate(mode, root, temp) 跑一组门槛并返回结果，不合格时抛错；log 收进度说明。
+ * @param {{groups:string[],gate?:Function,log?:Function,previous?:object}} options 要处理的组；gate(mode, root, temp) 跑一组门槛并返回结果，
+ *   不合格时抛错；log 收进度说明；previous 是换过模型的组在上一版锁里的样子，格式同 superseded，默认就是它。
  * @returns {Promise<object>} 本次的下载字节数、安装目录占用、各组的处理方式和门槛结果。
  */
-export async function install(lock, root, temp, {groups, gate=runGate, log=()=>{}}) {
+export async function install(lock, root, temp, {groups, gate=runGate, log=()=>{}, previous=superseded}) {
   await mkdir(root,{recursive:true,mode:0o700})
   if (await realpath(root)!==root) throw Error('安装目录不能经过符号链接')
   const claim=new DatabaseSync(join(root,'.install-lock.sqlite'))
@@ -495,7 +548,7 @@ export async function install(lock, root, temp, {groups, gate=runGate, log=()=>{
     try {manifest=upgradeManifest(JSON.parse(await readFile(receipt,'utf8')))}
     catch(e) {if (e.code!=='ENOENT') throw e;manifest={format:2,python,groups:{},artifacts:{},gates:{}}}
     delete manifest.failure
-    for (const group of groups) actions[group]=await planGroup(lock,root,manifest,group)
+    for (const group of groups) actions[group]=await planGroup(lock,root,manifest,group,previous)
     log('各组的处理方式：'+JSON.stringify(actions))
     const downloads=groups.filter(g=>actions[g]==='install')
     if (downloads.length) {
@@ -503,6 +556,10 @@ export async function install(lock, root, temp, {groups, gate=runGate, log=()=>{
       log('已核对 '+downloads.join('、')+' 的元数据和 uv 闭包，开始下载')
     }
     const transferred=bytes=>{downloaded+=bytes}
+    const record=async(key,entry,actual)=>{
+      manifest.artifacts[key]={...entry,sha256:actual.sha256,actualBytes:actual.bytes}
+      await save()
+    }
     for (const group of groups) {
       if (actions[group]==='keep') continue
       manifest.stage=group
@@ -514,10 +571,11 @@ export async function install(lock, root, temp, {groups, gate=runGate, log=()=>{
       } else if (actions[group]==='install') {
         manifest.groups[group]={lockSha256:groupHash(lock,group),stage:'installing'}
         await save()
-        await installGroup(lock,root,temp,group,{transferred,record:async(key,entry,actual)=>{
-          manifest.artifacts[key]={...entry,sha256:actual.sha256,actualBytes:actual.bytes}
-          await save()
-        }})
+        await installGroup(lock,root,temp,group,{transferred,record})
+      } else if (actions[group]==='upgrade') {
+        Object.assign(manifest.artifacts,await upgrade(lock,root,temp,group,{transferred,record}))
+        manifest.groups[group]={lockSha256:groupHash(lock,group),stage:'installing',upgradedFrom:previous[group].lockSha256}
+        await save()
       }
       const mode=GROUPS[group].gate
       if (mode) {
@@ -526,7 +584,7 @@ export async function install(lock, root, temp, {groups, gate=runGate, log=()=>{
       }
       manifest.groups[group].stage='complete'
       await save()
-      log(group+' 已完成')
+      log(group+' 已完成'+(actions[group]==='upgrade' ? '：模型换成 '+previous[group].repo+'，'+previous[group].modelDir+' 不再使用，配置里没有指向它时可以删除' : ''))
     }
     manifest.stage='complete'
   } catch(error) {

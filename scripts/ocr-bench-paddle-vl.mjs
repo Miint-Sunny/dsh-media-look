@@ -1,4 +1,4 @@
-/** PaddleOCR-VL-1.6 对照候选：mlx_vlm.server 与 PaddleX worker 都用 env -i 起，各自在只放行本机一个端口的 sandbox-exec 里。只用于基准，不进插件。 */
+/** PaddleOCR-VL 对照候选：mlx_vlm.server 与 PaddleX worker 都用 env -i 起，各自在只放行本机一个端口的 sandbox-exec 里。只用于基准，不进插件。 */
 import { spawn } from 'node:child_process'
 import { createWriteStream } from 'node:fs'
 import { mkdtemp, rm } from 'node:fs/promises'
@@ -26,8 +26,10 @@ function launch(args,env,profile,log) {
  * 创建串行候选。第一次 recognize 依次起服务进程（预加载本地 bf16 权重）和 worker，冷启动耗时算在第一页里。
  * recognize 返回原始块、换算后的块、VLM 调用记录、两个进程的内存计数；close 先停 worker 再停服务并等两者退出。
  * serverArgs 追加到 mlx_vlm.server 命令行，例如 `--max-num-seqs 4` 限制同时解码的块数。killGraceMs 是关闭 worker 的 stdin 后等它自己退出的毫秒数。
+ * pipelineVersion 和 layoutModel 是 PaddleOCRVL 的 pipeline_version 和 layout_detection_model_name，layoutDir 里要是这个版面模型。
  */
-export function createPaddleVlCandidate({serverPython,python,layoutDir,modelDir,port,chart,serverLog,serverArgs=[],timeoutSeconds=600,readySeconds=300,killGraceMs=10000}) {
+export function createPaddleVlCandidate({serverPython,python,layoutDir,modelDir,port,chart,serverLog,serverArgs=[],pipelineVersion='v1.6',layoutModel='PP-DocLayoutV3',
+  timeoutSeconds=600,readySeconds=300,killGraceMs=10000}) {
   const url=`http://127.0.0.1:${port}/v1`
   let state,queue=Promise.resolve(),closed=false
   async function start() {
@@ -47,7 +49,7 @@ export function createPaddleVlCandidate({serverPython,python,layoutDir,modelDir,
       if(Date.now()>deadline) throw Error('mlx_vlm.server 启动超时')
       await new Promise(ok=>setTimeout(ok,250))
     }
-    active.worker=launch([python,'-I',worker,layoutDir,modelDir,url,String(server.child.pid),scratch],
+    active.worker=launch([python,'-I',worker,layoutDir,modelDir,url,String(server.child.pid),scratch,pipelineVersion,layoutModel],
       {...base,HOME:join(scratch,'worker'),PADDLE_PDX_CACHE_HOME:join(scratch,'worker','paddlex'),PADDLE_PDX_DISABLE_MODEL_SOURCE_CHECK:'True'},
       `${deny}(allow network-outbound (remote ip "localhost:${port}"))`)
     const fail=e=>active.pending?.reject(e)

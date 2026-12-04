@@ -1,4 +1,4 @@
-"""Run mlx_vlm.server for PaddleOCR-VL-1.6 with a per-start API key, until the parent process goes away.
+"""Run mlx_vlm.server for PaddleOCR-VL (PaddleOCR-VL-1.8 by default) with a per-start API key, until the parent process goes away.
 
 The first stdin line is the API key the parent chose for this start: 64 lowercase hexadecimal
 characters. It is appended to this process's own sys.argv as --api-key, so mlx_vlm.server rejects

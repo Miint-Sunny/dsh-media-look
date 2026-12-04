@@ -1,9 +1,10 @@
-"""Offline JSON Lines benchmark worker for PaddleOCR-VL-1.6.
+"""Offline JSON Lines benchmark worker for PaddleOCR-VL.
 
-PP-DocLayoutV3 runs on Paddle CPU from a local directory; block recognition goes to a
+The layout model runs on Paddle CPU from a local directory; block recognition goes to a
 local mlx_vlm.server. argv: layout model dir, VLM model dir (also the served model id),
-server URL, server pid, scratch dir. Each reply carries the raw parsing_res_list, the
-per-request finish reasons and token counts, and macOS memory counters for this process
+server URL, server pid, scratch dir, PaddleOCRVL pipeline_version (v1.6 or v1.8), layout
+model name (PP-DocLayoutV3 or PP-DocLayoutV4). Each reply carries the raw parsing_res_list,
+the per-request finish reasons and token counts, and macOS memory counters for this process
 and the server.
 """
 import ctypes
@@ -46,7 +47,7 @@ def mlx_peak_bytes(server_url):
 def serve():
     replies = os.fdopen(os.dup(1), "w", encoding="utf-8", buffering=1)
     os.dup2(2, 1)
-    layout_dir, model_dir, server_url, server_pid, scratch = sys.argv[1:6]
+    layout_dir, model_dir, server_url, server_pid, scratch, pipeline_version, layout_model = sys.argv[1:8]
     pipeline = None
     calls = []
     for raw in sys.stdin:
@@ -75,8 +76,8 @@ def serve():
                 from PIL import Image, ImageOps
                 from paddleocr import PaddleOCRVL
                 if not Path(layout_dir, "inference.pdiparams").is_file() or not Path(model_dir, "model.safetensors").is_file():
-                    raise ValueError("PaddleOCR-VL-1.6 或 PP-DocLayoutV3 权重缺失")
-                pipeline = PaddleOCRVL(pipeline_version="v1.6", layout_detection_model_name="PP-DocLayoutV3",
+                    raise ValueError("PaddleOCR-VL 或版面模型的权重缺失")
+                pipeline = PaddleOCRVL(pipeline_version=pipeline_version, layout_detection_model_name=layout_model,
                                        layout_detection_model_dir=layout_dir, vl_rec_backend="mlx-vlm-server",
                                        vl_rec_server_url=server_url, vl_rec_api_model_name=model_dir,
                                        use_doc_orientation_classify=False, use_doc_unwarping=False,

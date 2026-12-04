@@ -1,9 +1,14 @@
-"""JSON Lines worker for PaddleOCR-VL-1.6 page parsing.
+"""JSON Lines worker for PaddleOCR-VL page parsing.
 
 PP-DocLayoutV3 runs on Paddle CPU from a local directory; block recognition goes to the local
-mlx_vlm.server. argv: PP-DocLayoutV3 directory, PaddleOCR-VL-1.6 directory (also the model id the
-server reports), server URL http://127.0.0.1:<port>/v1, scratch directory for page images, startup
-seconds.
+mlx_vlm.server. argv: PP-DocLayoutV3 directory, PaddleOCR-VL model directory (PaddleOCR-VL-1.8 by
+default; also the model id the server reports), server URL http://127.0.0.1:<port>/v1, scratch
+directory for page images, startup seconds.
+
+PaddleOCR 3.7.0 does not know pipeline_version "v1.8", so the worker keeps "v1.6" for
+PaddleOCR-VL-1.8 as well: the 1.8 release changes only the weights, and PaddleOCR 3.8.0's "v1.8"
+pipeline sends the same block prompts and per-block token limit (docs/research/21). The server
+loads the weights from the model directory.
 
 The first stdin line is the server's API key for this start, 64 lowercase hexadecimal characters;
 every request to the server carries it as "Authorization: Bearer <key>". PaddleX is imported and the

@@ -15,6 +15,7 @@ function setup() {
     removeIncomplete: async () => {},
     sameFile: async () => true,
     missing: async () => false,
+    cookieSource: async () => ({ kind: 'none' }),
   }
   const manager = new DownloadManager({ config, io, store, now: () => now, makeId: () => 'item-' + ++serial })
   return { manager, io, removed, setNow: n => { now = n } }
@@ -93,6 +94,7 @@ test('下载 dryRun 只查计划；offlineOnly 和超过容量时不下载', asy
   io.download = async () => { downloads++; throw Error('不应执行') }
   const preview = await manager.download({url:'https://www.bilibili.com/video/BV123/',dryRun:true})
   assert.equal(preview.plan.height,480)
+  assert.deepEqual(preview.cookie,{ kind: 'none' })
   assert.equal(downloads,0)
   io.metadata = async url => ({url,title:'太大',durationSec:600,estimatedBytes:200_000_000})
   await assert.rejects(manager.download({url:'https://www.bilibili.com/video/BV123/'}),/大小/)

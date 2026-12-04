@@ -74,7 +74,7 @@ media look 让模型直接查看本机文件和网页：给它一个图片、视
 PDF、图片等先由会话模型看页面图和已有文字。要搜索文字、读公式、表格或插图时，用 `assist` 参数请求辅助：
 
 - `assist="ocr"`：提取文字，本机 PaddleOCR 返回逐行文字和行框。`look_find` 查扫描页时会自动做。
-- `assist="layout"`：解析公式、表格和带位置的插图。本机按 `ocr.layout.engines` 的顺序选版面引擎，默认先用 PaddleOCR-VL-1.6，它未安装或解析失败时用 LightOnOCR-3；本机都没有结果时使用云端。
+- `assist="layout"`：解析公式、表格和带位置的插图。本机按 `ocr.layout.engines` 的顺序选版面引擎，默认先用 PaddleOCR-VL-1.8，它未安装或解析失败时用 LightOnOCR-3；本机都没有结果时使用云端。
 - `assist="cloud"`：只用云端重新解析这一页，用于本机结果有误时。
 
 ```text
@@ -121,14 +121,16 @@ ELECTRON_RUN_AS_NODE=1 "/Applications/DeepSeek Harness.app/Contents/MacOS/DeepSe
 | 行识别环境 `venv/`：PaddleOCR 3.7.0、ONNX Runtime 1.31.1 及依赖，共 67 个 wheel | PyPI | 约 141 MB |
 | PP-OCRv6 small 检测与识别模型 | Hugging Face，`PaddlePaddle/PP-OCRv6_small_det_onnx`、`PP-OCRv6_small_rec_onnx` | 约 32 MB |
 | 韩文检测与识别模型 | Hugging Face，`PaddlePaddle/PP-OCRv5_mobile_det_onnx`、`korean_PP-OCRv5_mobile_rec_onnx` | 约 18 MB |
-| 版面解析环境 `vlm-venv/`：mlx-vlm 0.7.11 及依赖，共 73 个 wheel；PaddleOCR-VL-1.6 的块识别服务和 LightOnOCR-3 共用 | PyPI | 约 253 MB |
-| PaddleOCR-VL-1.6 环境 `paddle-vl/venv/`：PaddlePaddle 3.2.1、`paddleocr[doc-parser]` 3.7.0（含 PaddleX 3.7.2）及依赖，共 100 个 wheel | PyPI | 约 271 MB |
-| PaddleOCR-VL-1.6 和 PP-DocLayoutV3（版面解析） | Hugging Face，`PaddlePaddle/PaddleOCR-VL-1.6`、`PaddlePaddle/PP-DocLayoutV3` | 约 2.06 GB |
+| 版面解析环境 `vlm-venv/`：mlx-vlm 0.7.11 及依赖，共 73 个 wheel；PaddleOCR-VL 的块识别服务和 LightOnOCR-3 共用 | PyPI | 约 253 MB |
+| PaddleOCR-VL 环境 `paddle-vl/venv/`：PaddlePaddle 3.2.1、`paddleocr[doc-parser]` 3.7.0（含 PaddleX 3.7.2）及依赖，共 100 个 wheel | PyPI | 约 271 MB |
+| PaddleOCR-VL-1.8 和 PP-DocLayoutV3（版面解析） | Hugging Face，`PaddlePaddle/PaddleOCR-VL-1.8`、`PaddlePaddle/PP-DocLayoutV3` | 约 2.06 GB |
 | LightOnOCR-3-0.8B（版面解析，加 `--with-lighton` 才装） | Hugging Face，`lightonai/LightOnOCR-3-0.8B` | 约 1.74 GB |
 
 所有文件的版本和 SHA-256 校验值固定在 `scripts/ocr-install-lock.json`，校验不符或某组体积超出批准值 20% 就中止。安装记录按组写在安装目录的 `manifest.json`，旧版本留下的记录会原样换成按组的格式，不重新下载。安装目录里已有、还没登记的组（例如已下载好的 `paddle-vl/`）先按清单核对：模型文件逐个核对字节数和哈希，环境里每个包的版本都要和清单相同，全部一致才登记，不下载；有一项不符就停止，不改动这一组的文件。新装或登记的组会自动复验一次；复验的内容更新后，再运行 `--install` 时已装好的组只重新复验，不重新下载。运行时不联网。处理耗时取决于设备和页面内容。
 
-解释器和模型路径默认在数据目录下的 `ocr/`，可用 `ocr.local.python`、`ocr.local.modelsDir`、`ocr.layout.lighton.python`、`ocr.layout.lighton.modelsDir` 和 `ocr.layout.paddle-vl` 下的 `python`、`serverPython`、`modelDir`、`layoutModelDir` 改；安装目录不是数据目录下的 `ocr/` 时，要把它们指过去。旧配置直接写在 `ocr.layout` 下的 `python`、`modelsDir` 照旧能读。设了 `MEDIA_LOOK_HOME` 时，新装可以加 `--root "$MEDIA_LOOK_HOME/ocr"`，装进数据目录，不用改这些路径；用前一版安装脚本装在 `~/.media-look/ocr/` 的，再运行 `--install` 时不加 `--root`，已有的组在原处保留、不重新下载，这些路径照旧指向那里。
+版面解析的模型从 PaddleOCR-VL-1.6 换成了 PaddleOCR-VL-1.8，环境和 PP-DocLayoutV3 不变。本机实测 1.8 读英文公式更准，中文无公式页的错字略多、每页慢约 6%，内存不变。已装 1.6 的（按上一版清单装好的，或者没登记、目录里有 `paddle-vl/models/PaddleOCR-VL-1.6` 的），再运行 `--install` 时只换模型：环境和 PP-DocLayoutV3 按清单核对、不重新下载，只下载 PaddleOCR-VL-1.8 的 7 个文件（约 1.93 GB），再复验一次。`PaddleOCR-VL-1.6` 目录留在原处，配置里没有指向它时可以删除。PaddleOCR-VL-1.8 的仓库里没有许可文本文件（模型卡写明 Apache-2.0），所以它的模型目录里没有 `LICENSE`。
+
+解释器和模型路径默认在数据目录下的 `ocr/`（PaddleOCR-VL 的模型目录是 `ocr/paddle-vl/models/PaddleOCR-VL-1.8`），可用 `ocr.local.python`、`ocr.local.modelsDir`、`ocr.layout.lighton.python`、`ocr.layout.lighton.modelsDir` 和 `ocr.layout.paddle-vl` 下的 `python`、`serverPython`、`modelDir`、`layoutModelDir` 改；`modelDir` 指向 `PaddleOCR-VL-1.6` 目录的照旧用 1.6，配置页的「本机引擎」下面会写怎么换成 1.8；安装目录不是数据目录下的 `ocr/` 时，要把它们指过去。旧配置直接写在 `ocr.layout` 下的 `python`、`modelsDir` 照旧能读。设了 `MEDIA_LOOK_HOME` 时，新装可以加 `--root "$MEDIA_LOOK_HOME/ocr"`，装进数据目录，不用改这些路径；用前一版安装脚本装在 `~/.media-look/ocr/` 的，再运行 `--install` 时不加 `--root`，已有的组在原处保留、不重新下载，这些路径照旧指向那里。
 
 ## 设置
 
@@ -141,8 +143,8 @@ DSH 入口：插件页 → media look，分「本地和云端」「额度」「�
 | 运行位置（`router.runLocation`、`ocr.runLocation`、`ocr.layout.runLocation`），分别管语音转写、文字识别、版面解析 | 自动 | 「只用本机」从不发起云端请求；「云端优先」在线就先用云端，离线、没有密钥或超出每日上限时改用本机 |
 | 仅本地处理（`offlineOnly`） | 关 | 开启后拒绝所有云端请求（转写、文字识别、网页存档），优先于运行位置设置 |
 | 密钥来源（`dsh.keySource`） | DSH「模型」页 | 只管 DSH 入口：`models` 用 DSH「模型」页的 API 密钥和 API 地址，`file` 用密钥文件，和 Claude Code、Codex 中的 media look 共用；见下方「云端引擎」 |
-| 版面解析的首选引擎（`ocr.layout.engines`） | PaddleOCR-VL-1.6 | 两个本机版面引擎都已安装时才显示；先用选中的引擎，它未安装或解析失败时改用另一个。配置文件里只写一个引擎时只用它 |
-| 版面引擎闲置释放（`ocr.layout.idleSeconds`） | 300 秒 | 本机版面引擎闲置这么久后退出，释放内存（PaddleOCR-VL-1.6 运行时约占 5 GB）；配置页的说明按这个值显示 |
+| 版面解析的首选引擎（`ocr.layout.engines`） | PaddleOCR-VL-1.8 | 两个本机版面引擎都已安装时才显示；先用选中的引擎，它未安装或解析失败时改用另一个。配置文件里只写一个引擎时只用它 |
+| 版面引擎闲置释放（`ocr.layout.idleSeconds`） | 300 秒 | 本机版面引擎闲置这么久后退出，释放内存（PaddleOCR-VL 运行时约占 5 GB）；配置页的说明按这个值显示 |
 | 允许查看屏幕和窗口（`look.screen.enabled`） | 开 | 关闭后 `screen`、`window` 写法报错 |
 | 云端费用上限（`cloud.maxCostPerDay`） | 10 元 / 天 | 估算值，实际费用以提供方账单为准 |
 | 每天上传分钟数（`cloud.maxMinutesPerDay`） | 30 分钟 | 云端转写上传的音视频时长 |
@@ -158,6 +160,7 @@ DSH 入口：插件页 → media look，分「本地和云端」「额度」「�
 | 网页请求超时 / 页面大小上限（`web.timeoutSeconds`、`web.maxPageMB`） | 15 秒 / 10 MB | |
 | 网页正文缓存 / 读取级别记忆（`web.cacheMinutes`、`web.siteMemoryDays`） | 60 分钟 / 7 天 | 微博、小红书读取的停止记录也保留 `web.siteMemoryDays` 天，但至少 1 天，设为 0 也照样保留 1 天 |
 | Cookie 副本（`web.cookies`、`download.cookiesFile`） | 空 | 需要登录的网站，登记 Netscape 格式的 cookie 副本文件；不读浏览器的 cookie 库 |
+| 下载用的浏览器 Cookie（`download.cookiesFromBrowser`） | 空 | 下载视频时使用浏览器的 Cookie，与 `download.cookiesFile` 只能选一个。写一个浏览器，或按检测顺序写几个，例如 `["ego lite", "chrome", "safari", "edge"]`：`ego lite`、`chrome`、`edge`、`safari` 由 media look 读取（仅 macOS），每次下载前依次检查有没有允许下载的网站的登录 Cookie（只看本机 Cookie 的名称和到期时间，哔哩哔哩看 SESSDATA），使用第一个有的浏览器，都没有时不带 Cookie；只导出允许下载的网站的 Cookie，写入私有临时文件交给 yt-dlp，下载结束后删除。`ego lite`、`chrome`、`edge` 可写成 `chrome:<个人资料名称>`，不写时用最近使用的个人资料；首次读取时钥匙串请求访问该浏览器的项目（如「Chrome Safe Storage」），选择「始终允许」后不再询问；`safari` 需要运行 media look 的应用有完全磁盘访问权限。其他浏览器名（如 `firefox`）只能单独写，交给 yt-dlp 读取。配置页「网页」中的「视频下载的 Cookie」显示每个浏览器的检查结果和下载时使用的那一个 |
 | 允许 Clash Fake IP（`web.allowFakeIpRange`） | 开 | 允许域名解析到 198.18.0.0/15，继续拒绝私网、回环、其他保留地址和 Fake IP 字面量 |
 | 网页存档（`web.archive.enabled`） | 关 | 开启后，网页读取失败时只向 Internet Archive 查询已有快照，每天最多 20 次，不提交新存档 |
 | 微博、小红书读取（`web.social.enabled`、`web.social.sites`、`web.social.maxPerMinute`） | 关 / 都不选 / 每分钟 6 次 | 开启、选择网站并为该网站登记 Cookie 副本后，用你自己账号的 Cookie 读取单条微博和小红书笔记；`web.social.maxPerMinute` 是同一网站每分钟的读取次数上限（1–30），超过时等待。在 Claude Code、Codex 中用 MCP 入口的，先更新 MCP 安装包再开启，旧版本读到这一组会无法启动。见下方「网页读取」。风险声明：读取微博、小红书使用的是你自己账号的 Cookie，属于这两个平台条款禁止的程序访问。账号被限制、封禁或产生其他后果，由用户自行承担。media look 不绕过平台的验证和风控。 |

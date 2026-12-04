@@ -1,3 +1,4 @@
 lib/vendor/pdfjs/** -text
 lib/vendor/pdfjs/cmaps/LICENSE -whitespace
 mcp/test/fixtures/doc/windows-pdf/*.pdf binary
+mcp/test/fixtures/paddle-vl/config-*.json -text

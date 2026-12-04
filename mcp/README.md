@@ -84,6 +84,7 @@ MCP 客户端一般给每个会话各起一个服务器进程。服务器启动�
 | `look.detail` | `brief` | 视频宫格的密度：`brief`、`standard`、`dense` |
 | `look.budget.lookImages` / `look.budget.zoomImages` | 4 / 6 | 每次返回的图片数上限 |
 | `web.cookies` | `[]` | 需要登录的网站，按主机登记 Netscape 格式的 cookie 副本；不读浏览器的 cookie 库 |
+| `download.cookiesFile` / `download.cookiesFromBrowser` | 空 / 空 | 下载视频用的 Cookie，两者只能选一个：Netscape 格式的副本文件，或浏览器（一个，或按检测顺序写几个，例如 `["ego lite", "chrome", "safari", "edge"]`；这四个由 media look 读取，仅 macOS，下载前依次检查，使用第一个有登录 Cookie 的浏览器，只导出允许下载的网站的 Cookie；其他浏览器名只能单独写，交给 yt-dlp 读取） |
 | `web.archive.enabled` | `false` | 开启后，网页读取失败时向 Internet Archive 查询已有快照，每天最多 `web.archive.maxPerDay`（20）次 |
 | `web.social.enabled` / `web.social.sites` / `web.social.maxPerMinute` | `false` / `[]` / 6 | 读取单条微博和小红书笔记：开启，在 `sites` 中选择 `weibo`、`xiaohongshu`，并在 `web.cookies` 中为该网站登记 Cookie 副本（微博登记 `weibo.cn`，小红书登记 `xiaohongshu.com`）；同一网站每分钟最多读取 `maxPerMinute` 次（1–30），超过时等待。先更新 MCP 安装包再开启（见「更新和卸载」）。做法和限制见[仓库 README 的「网页读取」](../README.md#网页读取)。风险声明：读取微博、小红书使用的是你自己账号的 Cookie，属于这两个平台条款禁止的程序访问。账号被限制、封禁或产生其他后果，由用户自行承担。media look 不绕过平台的验证和风控。每个服务进程第一次读取这两个网站时，结果里也带这段声明 |
 

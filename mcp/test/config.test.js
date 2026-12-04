@@ -4,7 +4,7 @@ import assert from 'node:assert/strict'
 import { mkdir, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
 import Schema from '@deepseek-ai/schemastery'
-import { DEFAULT_ASR_MODELS, DEFAULT_OCR_PRICES } from '../../lib/config.js'
+import { createConfig, DEFAULT_ASR_MODELS, DEFAULT_OCR_PRICES } from '../../lib/config.js'
 import { windowsExecutable } from '../../lib/windows.js'
 import { loadLookConfig, overlayConfig, readSharedConfig, resolveLookConfig } from '../../lib/look/config.js'
 
@@ -243,10 +243,12 @@ test('版面解析默认先本机，在线一级默认 Gemini；未设置路径�
     enabled:true, runLocation:'auto', engines:['paddle-vl','lighton'], idleSeconds:300,
     lighton:{python:join(data,'ocr/vlm-venv/bin/python'), modelsDir:join(data,'ocr/models/LightOnOCR-3-0.8B'), maxTokens:3072, temperature:0.2, topP:0.9, timeoutSeconds:240},
     'paddle-vl':{python:join(data,'ocr/paddle-vl/venv/bin/python'), serverPython:join(data,'ocr/vlm-venv/bin/python'),
-      modelDir:join(data,'ocr/paddle-vl/models/PaddleOCR-VL-1.6'), layoutModelDir:join(data,'ocr/paddle-vl/models/PP-DocLayoutV3'),
+      modelDir:join(data,'ocr/paddle-vl/models/PaddleOCR-VL-1.8'), layoutModelDir:join(data,'ocr/paddle-vl/models/PP-DocLayoutV3'),
       maxConcurrentBlocks:4, chart:false, maxEdge:2048, maxBlockTokens:4096, truncatedRetries:1, timeoutSeconds:240, startupTimeoutSeconds:120},
   })
   assert.deepEqual((await load(dir)).ocr.layout,layoutIn(join(dir,'.media-look')))
+  // 配置定义里的默认值（DSH 的插件配置和门槛脚本从这里取）也是 1.8 的目录。
+  assert.equal(createConfig(Schema).resolveConfig({}).ocr.layout['paddle-vl'].modelDir,'~/.media-look/ocr/paddle-vl/models/PaddleOCR-VL-1.8')
   const c=await load(dir,{MEDIA_LOOK_HOME:'~/alternate-look'})
   assert.deepEqual(c.ocr.layout,layoutIn(join(dir,'alternate-look')))
   assert.equal(c.ocr.local.python,join(dir,'alternate-look/ocr/venv/bin/python'))
@@ -318,14 +320,14 @@ test('按引擎分组前直接写在 ocr.layout 下的 LightOnOCR-3 字段读进
   assert.deepEqual(layout({lighton:null,maxTokens:2048,python:'~/venvs/vlm/bin/python'}).lighton,{...defaults,maxTokens:2048,python:'/fixture/venvs/vlm/bin/python'})
 })
 
-test('PaddleOCR-VL-1.6 的解释器和模型目录写了就展开 ~/，没写的仍在数据目录下；边界值可以使用',()=>{
+test('PaddleOCR-VL 的解释器和模型目录写了就展开 ~/，照写的用（写的是上一版 1.6 的目录也不改），没写的仍在数据目录下；边界值可以使用',()=>{
   const layout=raw=>resolveLookConfig({ocr:{layout:raw}},{Schema,home:'/fixture',dataDir:'/fixture/data',file:'test.json'}).ocr.layout
   const c=layout({engines:['lighton'],idleSeconds:60,'paddle-vl':{python:'~/pvl/bin/python',modelDir:'/models/PaddleOCR-VL-1.6',maxEdge:8192,maxBlockTokens:1,truncatedRetries:0,maxConcurrentBlocks:1,chart:true}})
   assert.deepEqual([c.engines,c.idleSeconds],[['lighton'],60])
   assert.deepEqual(c['paddle-vl'],{python:'/fixture/pvl/bin/python',serverPython:'/fixture/data/ocr/vlm-venv/bin/python',modelDir:'/models/PaddleOCR-VL-1.6',
     layoutModelDir:'/fixture/data/ocr/paddle-vl/models/PP-DocLayoutV3',maxConcurrentBlocks:1,chart:true,maxEdge:8192,maxBlockTokens:1,truncatedRetries:0,timeoutSeconds:240,startupTimeoutSeconds:120})
   const low=layout({'paddle-vl':{maxEdge:256,truncatedRetries:3}})['paddle-vl']
-  assert.deepEqual([low.maxEdge,low.truncatedRetries],[256,3])
+  assert.deepEqual([low.maxEdge,low.truncatedRetries,low.modelDir],[256,3,'/fixture/data/ocr/paddle-vl/models/PaddleOCR-VL-1.8'])
 })
 
 test('无效版面参数或云端页成本在读配置时指出具体字段',async()=>{
@@ -409,4 +411,17 @@ test('Flash-Lite 滚动别名的每页估价覆盖单价表中的 Flash-Lite 版
   const config = resolveLookConfig({}, { Schema, home: '/fixture', dataDir: '/fixture', file: 'config.json' })
   const prices = config.ocr.cloud.gemini.prices
   assert.ok(prices['gemini-flash-lite-latest'] >= Math.ceil(8 * (0.002 * 0.30 + 0.003 * 2.50) * 100) / 100)
+})
+
+test('download.cookiesFromBrowser 接受一个浏览器或按检测顺序的列表：列表和 ego lite 只在 macOS 上接受，列表只能是插件读取的浏览器，仍与 Cookie 文件互斥', () => {
+  const resolve = (platform, download) => createConfig(Schema, { platform }).resolveConfig({ download }).download.cookiesFromBrowser
+  assert.equal(resolve('darwin', { cookiesFromBrowser: 'ego lite:日常' }), 'ego lite:日常')
+  assert.deepEqual(resolve('darwin', { cookiesFromBrowser: ['ego lite:日常', 'chrome', 'safari', 'edge'] }), ['ego lite:日常', 'chrome', 'safari', 'edge'])
+  assert.equal(resolve('win32', { cookiesFromBrowser: 'chrome' }), 'chrome')
+  assert.equal(resolve('darwin', {}), '')
+  assert.throws(() => resolve('linux', { cookiesFromBrowser: 'ego lite' }), /ego lite 只支持 macOS/)
+  assert.throws(() => resolve('win32', { cookiesFromBrowser: ['chrome', 'edge'] }), /多个浏览器只支持 macOS/)
+  assert.throws(() => resolve('darwin', { cookiesFromBrowser: ['ego lite', 'firefox'] }), /只支持 ego lite、chrome、edge、safari：firefox/)
+  assert.throws(() => resolve('darwin', { cookiesFile: '/fixture/b.txt', cookiesFromBrowser: ['ego lite:日常', 'chrome'] }), /只能选择一个/)
+  assert.throws(() => resolve('darwin', { cookiesFromBrowser: 3 }))
 })

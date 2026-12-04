@@ -140,6 +140,8 @@ function ocrEngines(tree, dictionary) {
     rows: facts.length ? facts[0].children.map(row => row.children.map(textOf)) : undefined,
     control, note: choice && textOf(byClass(choice.children, 'p', 'dml-hint dml-cloud-note')[0]),
     hint: hints.length ? textOf(hints.at(-1)) : undefined,
+    // 本机引擎一块里的说明，不含组开头和开关下面的。
+    hints: byClass(byClass(group.children, 'div', 'dml-engines')[0]?.children ?? [], 'p', 'dml-hint').map(textOf),
   }
 }
 const formOf = tree => nodes(tree).find(node => node.type === 'ui:SettingsForm')
@@ -182,16 +184,16 @@ const MODELS_CLOUD = {
 }
 const ALL = { paddle: true, 'paddle-vl': true, lighton: true }
 /** 本机引擎下面的说明，版面引擎空闲 idle 后释放内存。 */
-const enginesHint = idle => `PaddleOCR-VL-1.6 每页通常需要 5–10 秒，第一页另需约 5 秒启动；运行时约占 5 GB 内存，闲置 ${idle}后释放。LightOnOCR-3 每页通常需要 20–40 秒。未安装时，安装步骤和下载清单见插件说明。本页只显示状态，不会自动下载。`
+const enginesHint = idle => `PaddleOCR-VL-1.8 每页通常需要 5–10 秒，第一页另需约 5 秒启动；运行时约占 5 GB 内存，闲置 ${idle}后释放。LightOnOCR-3 每页通常需要 20–40 秒。未安装时，安装步骤和下载清单见插件说明。本页只显示状态，不会自动下载。`
 
 test('两个版面引擎都装了：三行已安装，出现首选引擎的选择；选 LightOnOCR-3 后保存写成 [lighton, paddle-vl]，选回文件里的首选不算修改', async t => {
   // 文件里只写了一个引擎：选回它时页面恢复文件里的写法，不把另一个引擎补进去。
   const page = await openPage(t, { status: { engines: ALL, layoutEngines: ['paddle-vl'] }, config: { ocr: { layout: { runLocation: 'local', engines: ['paddle-vl'] } } } })
   let tree = await page.render()
   let ocr = ocrEngines(tree, page.dictionary)
-  assert.deepEqual(ocr.rows, [['PaddleOCR（文字行识别）', '已安装'], ['PaddleOCR-VL-1.6（版面解析）', '已安装'], ['LightOnOCR-3（版面解析）', '已安装']])
+  assert.deepEqual(ocr.rows, [['PaddleOCR（文字行识别）', '已安装'], ['PaddleOCR-VL-1.8（版面解析）', '已安装'], ['LightOnOCR-3（版面解析）', '已安装']])
   assert.equal(ocr.control.props.value, 'paddle-vl')
-  assert.deepEqual(Array.from(ocr.control.props.options, option => option.label), ['PaddleOCR-VL-1.6', 'LightOnOCR-3'])
+  assert.deepEqual(Array.from(ocr.control.props.options, option => option.label), ['PaddleOCR-VL-1.8', 'LightOnOCR-3'])
   assert.equal(ocr.control.props.disabled, false)
   assert.equal(ocr.note, '首选引擎未安装或解析失败时，改用另一个。')
   assert.equal(ocr.hint, enginesHint('5 分钟'))
@@ -223,10 +225,27 @@ test('只装了一个版面引擎或都没装：状态照实写，不出现首�
     const page = await openPage(t, { status: { engines, layoutEngines: ['paddle-vl', 'lighton'] } })
     const ocr = ocrEngines(await page.render(), page.dictionary)
     const state = ok => (ok ? '已安装' : '未安装')
-    assert.deepEqual(ocr.rows, [['PaddleOCR（文字行识别）', state(engines.paddle)], ['PaddleOCR-VL-1.6（版面解析）', state(engines['paddle-vl'])], ['LightOnOCR-3（版面解析）', state(engines.lighton)]])
+    assert.deepEqual(ocr.rows, [['PaddleOCR（文字行识别）', state(engines.paddle)], ['PaddleOCR-VL-1.8（版面解析）', state(engines['paddle-vl'])], ['LightOnOCR-3（版面解析）', state(engines.lighton)]])
     assert.equal(ocr.control, undefined, JSON.stringify(engines))
     assert.equal(ocr.hint, enginesHint('5 分钟'))
   }
+})
+
+test('配置把 PaddleOCR-VL 的模型目录指向 1.6 时（status.paddleVlModel），本机引擎下面写一句怎么换成默认的 1.8；1.8、没装或认不出版本时不写', async t => {
+  const zh = '配置中的 ocr.layout.paddle-vl.modelDir 指向 PaddleOCR-VL-1.6 的目录，版面解析用的是 1.6。默认模型已换成 PaddleOCR-VL-1.8；要改用 1.8，先运行 scripts/install-ocr.mjs --install，再从配置中删除这一项。'
+  const previous = await openPage(t, { status: { engines: ALL, paddleVlModel: 'PaddleOCR-VL-1.6' } })
+  const ocr = ocrEngines(await previous.render(), previous.dictionary)
+  assert.deepEqual(ocr.hints, [zh, enginesHint('5 分钟')])
+  assert.equal(ocr.rows[1][1], '已安装')
+  for (const status of [{ engines: ALL, paddleVlModel: 'PaddleOCR-VL-1.8' }, { engines: ALL, paddleVlModel: 'PaddleOCR-VL' }, { engines: ALL },
+    { engines: { ...ALL, 'paddle-vl': false }, paddleVlModel: 'PaddleOCR-VL-1.6' }]) {
+    const page = await openPage(t, { status })
+    assert.deepEqual(ocrEngines(await page.render(), page.dictionary).hints, [enginesHint('5 分钟')], JSON.stringify(status))
+  }
+  const en = await openPage(t, { locale: 'en', status: { engines: ALL, paddleVlModel: 'PaddleOCR-VL-1.6' } })
+  assert.equal(ocrEngines(await en.render(), en.dictionary).hints[0], 'ocr.layout.paddle-vl.modelDir in the configuration points to a PaddleOCR-VL-1.6 folder, so layout analysis uses 1.6. The default model is now PaddleOCR-VL-1.8. To use 1.8, run scripts/install-ocr.mjs --install, then remove this setting from the configuration.')
+  const intel = await openPage(t, { arch: 'x64', status: { engines: ALL, paddleVlModel: 'PaddleOCR-VL-1.6' } })
+  assert.deepEqual(ocrEngines(await intel.render(), intel.dictionary).hints, [intel.dictionary['route.layoutIntel']], 'Intel Mac 不做本机版面解析，不提')
 })
 
 test('本机引擎的说明按 status.layoutIdleSeconds 写释放时间：能被 60 整除时写分钟，否则写秒', async t => {
@@ -237,7 +256,7 @@ test('本机引擎的说明按 status.layoutIdleSeconds 写释放时间：能被
 })
 
 test('英文界面的本机引擎说明同样按 status.layoutIdleSeconds 写释放时间', async t => {
-  const hint = idle => `PaddleOCR-VL-1.6 usually takes 5–10 seconds per page, plus about 5 seconds to start on the first page; while running it uses about 5 GB of memory and releases it after ${idle} idle. LightOnOCR-3 usually takes 20–40 seconds per page. To install an engine, see the steps and download list in the plugin description. This page shows status only and never downloads.`
+  const hint = idle => `PaddleOCR-VL-1.8 usually takes 5–10 seconds per page, plus about 5 seconds to start on the first page; while running it uses about 5 GB of memory and releases it after ${idle} idle. LightOnOCR-3 usually takes 20–40 seconds per page. To install an engine, see the steps and download list in the plugin description. This page shows status only and never downloads.`
   for (const [seconds, idle] of [[300, '5 min'], [120, '2 min'], [45, '45 s']]) {
     const page = await openPage(t, { locale: 'en', status: { engines: ALL, layoutIdleSeconds: seconds } })
     assert.equal(ocrEngines(await page.render(), page.dictionary).hint, hint(idle), String(seconds))
@@ -249,7 +268,7 @@ test('Intel Mac：本机引擎只留文字行识别一行，写明不支持本�
   const ocr = ocrEngines(await intel.render(), intel.dictionary)
   assert.deepEqual(ocr.rows, [['PaddleOCR（文字行识别）', '已安装']])
   assert.equal(ocr.control, undefined)
-  assert.equal(ocr.hint, 'Intel Mac 不支持本机版面解析：PaddleOCR-VL-1.6 和 LightOnOCR-3 需要 Apple 芯片。版面解析按「运行位置」使用云端。')
+  assert.equal(ocr.hint, 'Intel Mac 不支持本机版面解析：PaddleOCR-VL-1.8 和 LightOnOCR-3 需要 Apple 芯片。版面解析按「运行位置」使用云端。')
   const windows = await openPage(t, { platform: 'win32', status: { engines: ALL } })
   const cloudOnly = ocrEngines(await windows.render(), windows.dictionary)
   assert.equal(cloudOnly.rows, undefined)
@@ -295,9 +314,9 @@ test('保存失败：表单写「未保存」和原因，选择留在刚选的�
 test('英文界面的本机引擎和首选引擎有对应的文字', async t => {
   const page = await openPage(t, { locale: 'en', status: { engines: ALL } })
   const ocr = ocrEngines(await page.render(), page.dictionary)
-  assert.deepEqual(ocr.rows.map(row => row[0]), ['PaddleOCR (text lines)', 'PaddleOCR-VL-1.6 (layout)', 'LightOnOCR-3 (layout)'])
+  assert.deepEqual(ocr.rows.map(row => row[0]), ['PaddleOCR (text lines)', 'PaddleOCR-VL-1.8 (layout)', 'LightOnOCR-3 (layout)'])
   assert.equal(ocr.control.props.label, 'Preferred layout engine')
-  assert.deepEqual(Array.from(ocr.control.props.options, option => option.label), ['PaddleOCR-VL-1.6', 'LightOnOCR-3'])
+  assert.deepEqual(Array.from(ocr.control.props.options, option => option.label), ['PaddleOCR-VL-1.8', 'LightOnOCR-3'])
   assert.equal(ocr.note, page.dictionary['route.layoutEngineHint'])
   const intel = await openPage(t, { locale: 'en', arch: 'x64', status: { engines: ALL } })
   assert.equal(ocrEngines(await intel.render(), intel.dictionary).hint, intel.dictionary['route.layoutIntel'])
@@ -408,10 +427,10 @@ test('英文界面的密钥来源和密钥文件有对应的文字', async t => 
   assert.ok(groupOf(tree, 'Key file'))
 })
 
-test('卡片的「读取方式」写出版面解析用的引擎：PaddleOCR-VL-1.6（本机）', async () => {
+test('卡片的「读取方式」写出版面解析用的引擎：PaddleOCR-VL-1.8（本机）', async () => {
   const client = await loadClient()
   const look = { v: 1, head: { type: 'PDF', parts: ['paper.pdf'] }, read: [{ stage: 'layout', engines: [{ id: 'PaddleOCR-VL', cloud: false }], pages: 2 }] }
-  for (const [locale, expected] of [['zh', 'PaddleOCR-VL-1.6（本机） · 2 页'], ['en', 'PaddleOCR-VL-1.6 (local) · Pages: 2']]) {
+  for (const [locale, expected] of [['zh', 'PaddleOCR-VL-1.8（本机） · 2 页'], ['en', 'PaddleOCR-VL-1.8 (local) · Pages: 2']]) {
     const { dictionary, t } = client.translate(locale)
     const tree = await client.render(client.element(client.slots.get('tool.call.toolview:look_zoom'), {
       toolName: 'look_zoom', callId: 'call-1', phase: 'result', block: { meta: { look }, content: [], args: { text: () => '' } },
@@ -458,4 +477,27 @@ test('读取网页失败的卡片：跳转过多、压缩格式不支持和 Cook
     }))
     assert.ok(byClass(tree, 'li', 'dml-step').some(step => textOf(step).includes(text)), `${locale} ${reason}`)
   }
+})
+
+test('「视频下载的 Cookie」组：浏览器按检测顺序一行一个，下载时使用的那一个写明；副本文件写路径和在不在；未设置时写怎么设置；「Cookie 副本」组不再列下载用的文件', async t => {
+  const factsOf = (tree, title) => byClass(groupOf(tree, title).children, 'dl', 'dml-facts-list').flatMap(list => list.children.map(row => row.children.map(textOf)))
+  const hintsOf = (tree, title) => byClass(groupOf(tree, title).children, 'p', 'dml-hint').map(textOf)
+  const checks = [{ label: 'ego lite「日常」', state: 'no_login_cookie' }, { label: 'Chrome「默认」', state: 'login_cookie' }, { label: 'Safari', state: 'login_cookie' }, { label: 'Edge', state: 'not_installed' }]
+  const browser = await openPage(t, { status: { engines: ALL, download: { kind: 'browser', chosen: 1, checks } } })
+  const tree = await browser.render(), d = browser.dictionary
+  assert.deepEqual(factsOf(tree, d['web.download']), [['ego lite「日常」', '没有登录 Cookie'], ['Chrome「默认」', '有登录 Cookie · 下载时使用'], ['Safari', '有登录 Cookie'], ['Edge', '未安装']])
+  assert.deepEqual(hintsOf(tree, d['web.download']), [d['web.downloadOrder'], d['web.downloadAccess']])
+  const states = ['no_profile', 'denied', 'unreadable'].map(state => ({ label: 'Chrome', state }))
+  assert.deepEqual(factsOf(await (await openPage(t, { status: { engines: ALL, download: { kind: 'browser', chosen: -1, checks: states } } })).render(), d['web.download']), [['Chrome', '找不到该个人资料'], ['Chrome', '没有读取权限'], ['Chrome', '无法读取']])
+
+  const file = await openPage(t, { status: { engines: ALL, cookies: [], download: { kind: 'file', file: '/fixture/bilibili.txt', exists: false } } })
+  const fileTree = await file.render()
+  assert.deepEqual(factsOf(fileTree, d['web.download']), [['副本文件/fixture/bilibili.txt', '文件不存在']])
+  assert.deepEqual(factsOf(fileTree, d['web.cookies']), [])
+  assert.deepEqual(factsOf(await (await openPage(t, { status: { engines: ALL, download: { kind: 'yt-dlp', value: 'firefox' } } })).render(), d['web.download']), [['firefox', '由 yt-dlp 读取']])
+  assert.deepEqual(hintsOf(await (await openPage(t, { status: { engines: ALL, download: { kind: 'none' } } })).render(), d['web.download']), [d['web.downloadNone']])
+
+  const en = await openPage(t, { locale: 'en', status: { engines: ALL, download: { kind: 'browser', chosen: 1, checks } } })
+  const enTree = await en.render()
+  assert.deepEqual(factsOf(enTree, en.dictionary['web.download']), [['ego lite「日常」', 'No sign-in cookie'], ['Chrome「默认」', 'Has a sign-in cookie · Used for downloads'], ['Safari', 'Has a sign-in cookie'], ['Edge', 'Not installed']])
 })

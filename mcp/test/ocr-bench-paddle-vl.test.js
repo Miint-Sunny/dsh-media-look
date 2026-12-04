@@ -29,7 +29,7 @@ async function within(promise, ms, message) {
 /** 假模型目录里的 fake.json 决定假 worker 是否理会 stdin 关闭；两个假进程以可执行文件的形式代替两个 Python。 */
 async function setup(t, control = {}) {
   const dir = await mkdtemp(join(tmpdir(), 'paddle-vl-bench-'))
-  const model = join(dir, 'PaddleOCR-VL-1.6'), report = join(dir, 'report')
+  const model = join(dir, 'PaddleOCR-VL-1.8'), report = join(dir, 'report')
   for (const path of [model, report]) await mkdir(path)
   await writeFile(join(model, 'fake.json'), JSON.stringify({ report, ...control }))
   const executable = async name => {

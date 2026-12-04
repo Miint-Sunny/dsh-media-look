@@ -1,7 +1,7 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import { spawn,spawnSync } from 'node:child_process'
-import { chmod,mkdir,mkdtemp,readdir,readFile,rm,writeFile } from 'node:fs/promises'
+import { chmod,copyFile,mkdir,mkdtemp,readdir,readFile,rm,writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { dirname,join } from 'node:path'
 import { fileURLToPath,pathToFileURL } from 'node:url'
@@ -14,13 +14,15 @@ import { createLocalOcr } from '../../lib/look/ocr/local.js'
 import { createOcrRuntime } from '../../lib/look/ocr/runtime.js'
 import { createSpeed } from '../../lib/look/speed.js'
 
+const paddleFixtures=fileURLToPath(new URL('./fixtures/paddle-vl/',import.meta.url))
+
 async function fixture(t,{offlineOnly=false,power='ac',online=true,localOk=true}={}){
  const dir=await mkdtemp(join(tmpdir(),'look-ocr-router-'));t.after(()=>rm(dir,{recursive:true,force:true}))
  const config=createConfig(Schema).resolveConfig({cache:{dir},offlineOnly,router:{slowSeconds:1},ocr:{maxInputPixels:100}})
  // 两个本机版面引擎的文件都指向这个空目录：测试不注入假引擎时，它们照真的检查按未安装处理。
  Object.assign(config.ocr.layout.lighton,{python:join(dir,'vlm-venv/bin/python'),modelsDir:join(dir,'models/LightOnOCR-3-0.8B')})
  Object.assign(config.ocr.layout['paddle-vl'],{python:join(dir,'paddle-vl/venv/bin/python'),serverPython:join(dir,'vlm-venv/bin/python'),
-  modelDir:join(dir,'paddle-vl/models/PaddleOCR-VL-1.6'),layoutModelDir:join(dir,'paddle-vl/models/PP-DocLayoutV3')})
+  modelDir:join(dir,'paddle-vl/models/PaddleOCR-VL-1.8'),layoutModelDir:join(dir,'paddle-vl/models/PP-DocLayoutV3')})
  const cache=new Map(),seen=[],samples=[],warnings=[];let currentPower=power
  const environment={async online(){if(offlineOnly)throw Error('unexpected network probe');return online},async power(){return currentPower}}
  const speed={async estimate(e,m,n){return {seconds:samples.find(s=>s.engine===e&&s.model===m)?2*n:undefined,notes:[]}},async record(s){samples.push(s)}}
@@ -58,7 +60,7 @@ function fakeEngine(recognize,{available=async()=>({ok:true}),close=async()=>{}}
  }}
 }
 const box=[0,0,10,0,10,10,0,10]
-const paddleVlPage=(extra={})=>({engine:'PaddleOCR-VL',model:'PaddleOCR-VL-1.6',width:10,height:10,text:'$$x^2$$',ms:1200,truncated:false,cold:false,attempts:1,calls:[{finish:'stop',tokens:7}],
+const paddleVlPage=(extra={})=>({engine:'PaddleOCR-VL',model:'PaddleOCR-VL-1.8',width:10,height:10,text:'$$x^2$$',ms:1200,truncated:false,cold:false,attempts:1,calls:[{finish:'stop',tokens:7}],
  blocks:[{type:'formula',label:'display_formula',latex:'x^2',area:[0,0,1,1],box,anchor:'p1@0,0,1,1'}],...extra})
 // LightOnOCR-3 的候选进程不在结果里写引擎名和模型名，由运行时补上。
 const lightOnPage=(extra={})=>({width:10,height:10,text:'light',ms:900,tokens:20,truncated:false,blocks:[{type:'text',label:'text',text:'light',area:[0,0,1,1],box}],...extra})
@@ -129,13 +131,13 @@ test('替换本机模型配置仍复用同一 Gemini 结果，不再上传',asyn
  const saved=await other.readPage(f.a,{kind:'lines'});assert.deepEqual(saved.receipts,[]);assert.deepEqual(f.seen,['gemini'])
 })
 
-test('默认先用 PaddleOCR-VL-1.6；它未安装时改用 LightOnOCR-3，说明写明缺什么；进度、速度记录和结果的模型名按引擎写，模型名不带路径',async t=>{
+test('默认先用 PaddleOCR-VL；它未安装时改用 LightOnOCR-3，说明写明缺什么；进度、速度记录和结果的模型名按引擎写，模型名不带路径',async t=>{
  const f=await fixture(t,{offlineOnly:true}),engines=[]
  const progress=event=>engines.push(event.engine)
  const paddleVl=fakeEngine(async()=>paddleVlPage()),lightOn=fakeEngine(async()=>lightOnPage())
  const both=createOcrRuntime({...f.options,makePaddleVl:paddleVl.make,makeLightOn:lightOn.make});t.after(()=>both.close())
  const first=await both.readPage(f.a,{kind:'layout',progress})
- assert.deepEqual([first.engine,first.model,first.complete],['PaddleOCR-VL','PaddleOCR-VL-1.6',true])
+ assert.deepEqual([first.engine,first.model,first.complete],['PaddleOCR-VL','PaddleOCR-VL-1.8',true])
  assert.deepEqual(first.notes,['已开启「仅本地处理」，使用本机'])
  assert.deepEqual([paddleVl.calls,lightOn.calls],[[1],[]])
  // PaddleOCR-VL 用真的 createPaddleVl 查文件：fixture 的目录是空的。
@@ -146,7 +148,7 @@ test('默认先用 PaddleOCR-VL-1.6；它未安装时改用 LightOnOCR-3，说�
  assert.match(second.notes[1],/^PaddleOCR-VL 未安装（缺 .+）。需经用户批准后运行 scripts\/install-ocr\.mjs --install。改用 LightOnOCR-3。$/)
  assert.equal(second.notes[1].includes(f.dir),false,'说明里不写本机路径')
  assert.deepEqual(engines,['PaddleOCR-VL','LightOnOCR'])
- assert.deepEqual(f.samples.map(s=>[s.engine,s.model,s.ms,s.units]),[['PaddleOCR-VL','PaddleOCR-VL-1.6',1200,1],['LightOnOCR','LightOnOCR-3-0.8B',900,1]])
+ assert.deepEqual(f.samples.map(s=>[s.engine,s.model,s.ms,s.units]),[['PaddleOCR-VL','PaddleOCR-VL-1.8',1200,1],['LightOnOCR','LightOnOCR-3-0.8B',900,1]])
 })
 
 test('版面进程按页串行；空闲不到 ocr.layout.idleSeconds 时下一页沿用同一进程，空闲满后关闭，之后的未缓存页新开一个进程',async t=>{
@@ -323,13 +325,13 @@ test('版面解析最后的结果截断时，速度记录带 truncated: true 并
  const paddleVl=fakeEngine(async()=>paddleVlPage({truncated}))
  const file=join(f.dir,'speed.json'),speed=createSpeed({file,samples:5})
  const runtime=createOcrRuntime({...f.options,speed,makePaddleVl:paddleVl.make});t.after(()=>runtime.close())
- const key=JSON.stringify(['PaddleOCR-VL','PaddleOCR-VL-1.6'])
+ const key=JSON.stringify(['PaddleOCR-VL','PaddleOCR-VL-1.8'])
  await runtime.readPage(f.a,{kind:'layout'})
  assert.deepEqual(JSON.parse(await readFile(file,'utf8')),{version:1,rows:{[key]:[1200]},runs:{[key]:1},truncated:{[key]:1}})
  truncated=false
  await runtime.readPage(f.b,{kind:'layout'})
  assert.deepEqual(JSON.parse(await readFile(file,'utf8')),{version:1,rows:{[key]:[1200,1200]},runs:{[key]:2},truncated:{[key]:1}})
- assert.equal((await speed.estimate('PaddleOCR-VL','PaddleOCR-VL-1.6',3)).seconds,3.6)
+ assert.equal((await speed.estimate('PaddleOCR-VL','PaddleOCR-VL-1.8',3)).seconds,3.6)
  truncated=true
  await runtime.readPage(await f.page(),{kind:'layout'})
  const last=JSON.parse(await readFile(file,'utf8'))
@@ -343,10 +345,10 @@ test('不截断的版面解析不写 truncated 字段；传给记录器的行只
  await runtime.readPage(f.a,{kind:'layout'})
  truncated=true
  await runtime.readPage(f.b,{kind:'layout'})
- assert.deepEqual(f.samples,[{engine:'PaddleOCR-VL',model:'PaddleOCR-VL-1.6',ms:1200,units:1},{engine:'PaddleOCR-VL',model:'PaddleOCR-VL-1.6',ms:1200,truncated:true,units:1}])
+ assert.deepEqual(f.samples,[{engine:'PaddleOCR-VL',model:'PaddleOCR-VL-1.8',ms:1200,units:1},{engine:'PaddleOCR-VL',model:'PaddleOCR-VL-1.8',ms:1200,truncated:true,units:1}])
 })
 
-test('status 给出 PaddleOCR、PaddleOCR-VL-1.6 和 LightOnOCR-3 各自能不能用，不解析；关闭本机版面解析时两个版面引擎都写未启用',async t=>{
+test('status 给出 PaddleOCR、PaddleOCR-VL 和 LightOnOCR-3 各自能不能用，不解析；关闭本机版面解析时两个版面引擎都写未启用',async t=>{
  const f=await fixture(t)
  const lightOn=fakeEngine(async()=>assert.fail('status 不应解析'))
  const runtime=createOcrRuntime({...f.options,makeLightOn:lightOn.make});t.after(()=>runtime.close())
@@ -360,6 +362,26 @@ test('status 给出 PaddleOCR、PaddleOCR-VL-1.6 和 LightOnOCR-3 各自能不�
  const off=createOcrRuntime({...f.options,config,makeLightOn:lightOn.make});t.after(()=>off.close())
  const disabled=await off.status()
  assert.deepEqual([disabled['paddle-vl'],disabled.lighton],[{ok:false,reason:'本机版面解析未启用'},{ok:false,reason:'本机版面解析未启用'}])
+ assert.deepEqual(lightOn.calls,[])
+})
+
+test('status 里能用的 PaddleOCR-VL 带模型目录里的模型名：配置指向 1.6 的目录时写 PaddleOCR-VL-1.6，默认的 1.8 写 PaddleOCR-VL-1.8',async t=>{
+ const f=await fixture(t)
+ const lightOn=fakeEngine(async()=>assert.fail('status 不应解析'))
+ const settings=f.options.config.ocr.layout['paddle-vl']
+ // 两个 Python 只查能不能执行，用测试进程自己的 node 代替。
+ Object.assign(settings,{python:process.execPath,serverPython:process.execPath})
+ for(const file of ['inference.json','inference.pdiparams','inference.yml']){await mkdir(settings.layoutModelDir,{recursive:true});await writeFile(join(settings.layoutModelDir,file),'x')}
+ const previous=join(f.dir,'paddle-vl/models/PaddleOCR-VL-1.6')
+ for(const [dir,version] of [[settings.modelDir,'1.8'],[previous,'1.6']]){
+  await mkdir(dir,{recursive:true});await writeFile(join(dir,'model.safetensors'),'x')
+  await copyFile(join(paddleFixtures,'config-'+version+'.json'),join(dir,'config.json'))
+ }
+ const runtime=createOcrRuntime({...f.options,makeLightOn:lightOn.make});t.after(()=>runtime.close())
+ assert.deepEqual((await runtime.status())['paddle-vl'],{ok:true,model:'PaddleOCR-VL-1.8'})
+ const config=structuredClone(f.options.config);config.ocr.layout['paddle-vl'].modelDir=previous
+ const kept=createOcrRuntime({...f.options,config,makeLightOn:lightOn.make});t.after(()=>kept.close())
+ assert.deepEqual((await kept.status())['paddle-vl'],{ok:true,model:'PaddleOCR-VL-1.6'})
  assert.deepEqual(lightOn.calls,[])
 })
 
@@ -568,7 +590,6 @@ test('Intel Mac 不用本机版面引擎：状态写明不支持，版面解析�
 })
 
 // 下面接上真的 createPaddleVl：服务和版面检测进程换成 fixtures/paddle-vl 里的假进程，经真的 /usr/bin/sandbox-exec 启动。
-const paddleFixtures=fileURLToPath(new URL('./fixtures/paddle-vl/',import.meta.url))
 const sandboxSkip=(()=>{
  if(process.platform!=='darwin') return '只有 macOS 有 /usr/bin/sandbox-exec'
  const probe=spawnSync('/usr/bin/sandbox-exec',['-p','(version 1)(allow default)','/usr/bin/true'],{encoding:'utf8'})
@@ -583,11 +604,12 @@ async function until(check,ms=5000){
  }
 }
 
-test('接上真的 PaddleOCR-VL 引擎：结果和速度记录写 PaddleOCR-VL / PaddleOCR-VL-1.6；重新解析后不截断的写缓存，仍截断的不写；进程报错时改用 LightOnOCR-3，原文只进日志；空闲后两个进程退出、临时目录删除',{skip:sandboxSkip,timeout:60000},async t=>{
+test('接上真的 PaddleOCR-VL 引擎：结果和速度记录写 PaddleOCR-VL / PaddleOCR-VL-1.8；重新解析后不截断的写缓存，仍截断的不写；进程报错时改用 LightOnOCR-3，原文只进日志；空闲后两个进程退出、临时目录删除',{skip:sandboxSkip,timeout:60000},async t=>{
  const dir=await mkdtemp(join(tmpdir(),'look-ocr-paddle-vl-'));t.after(()=>rm(dir,{recursive:true,force:true}))
- const model=join(dir,'PaddleOCR-VL-1.6'),layout=join(dir,'PP-DocLayoutV3'),report=join(dir,'report'),tmp=join(dir,'look-tmp')
+ const model=join(dir,'PaddleOCR-VL-1.8'),layout=join(dir,'PP-DocLayoutV3'),report=join(dir,'report'),tmp=join(dir,'look-tmp')
  for(const path of [model,layout,report]) await mkdir(path)
- for(const file of ['config.json','model.safetensors']) await writeFile(join(model,file),'x')
+ await copyFile(join(paddleFixtures,'config-1.8.json'),join(model,'config.json'))
+ await writeFile(join(model,'model.safetensors'),'x')
  for(const file of ['inference.json','inference.pdiparams','inference.yml']) await writeFile(join(layout,file),'x')
  const control=value=>writeFile(join(model,'fake.json'),JSON.stringify({report,...value}))
  const executable=async name=>{
@@ -613,8 +635,8 @@ test('接上真的 PaddleOCR-VL 引擎：结果和速度记录写 PaddleOCR-VL /
  // 假服务按收到块请求的先后取 finish：第 2 页先截断、重新解析后不截断；第 3 页两次都截断；之后都不截断。
  await control({contents:['标题'],finish:['stop','length','stop','length','length']})
  const p1=await page(),first=await runtime.readPage(p1,{kind:'layout'})
- assert.deepEqual([first.engine,first.model,first.complete,first.blocks[0].text],['PaddleOCR-VL','PaddleOCR-VL-1.6',true,'标题'])
- assert.deepEqual(samples.map(s=>[s.engine,s.model,s.units]),[['PaddleOCR-VL','PaddleOCR-VL-1.6',1]])
+ assert.deepEqual([first.engine,first.model,first.complete,first.blocks[0].text],['PaddleOCR-VL','PaddleOCR-VL-1.8',true,'标题'])
+ assert.deepEqual(samples.map(s=>[s.engine,s.model,s.units]),[['PaddleOCR-VL','PaddleOCR-VL-1.8',1]])
  assert.ok(Number.isFinite(samples[0].ms))
  assert.equal((await runtime.readPage(p1,{kind:'layout'})).reused,true)
  const p2=await page(),retried=await runtime.readPage(p2,{kind:'layout'})

@@ -310,7 +310,7 @@ test('要求云端时不复用本机读的版面；本机结果之后先给云�
 
 test('本机任何引擎读出的版面结果都带 assist="cloud" 的下一步：PaddleOCR-VL、LightOnOCR，以及版面解析没有结果时退回的文字行；只用本机或仅本地处理时不带',async t=>{
   const box=[0,0,10,0,10,10,0,10]
-  for(const [engine,extra] of [['PaddleOCR-VL',{model:'PaddleOCR-VL-1.6'}],['LightOnOCR',{model:'LightOnOCR-3-0.8B'}],['onnxruntime',{kind:'lines',complete:false,linesComplete:true}]]) {
+  for(const [engine,extra] of [['PaddleOCR-VL',{model:'PaddleOCR-VL-1.8'}],['LightOnOCR',{model:'LightOnOCR-3-0.8B'}],['onnxruntime',{kind:'lines',complete:false,linesComplete:true}]]) {
     const lines=engine==='onnxruntime'
     const {docs,file,dir,config}=await setup(t,{readPage:async()=>({engine,complete:true,width:10,height:10,lines:[{text:'行',box}],
       blocks:lines?[]:[{type:'formula',latex:'x^2',area:[0,0,1,1],box}],...extra})})

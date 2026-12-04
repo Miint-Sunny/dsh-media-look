@@ -1,7 +1,7 @@
 /** 本机逐页对比。输出与样张留在 bench 目录，云端结果只接受自制/已授权公开样张的 id。 */
 import { createHash } from 'node:crypto'
 import { readFile, mkdir, writeFile, rename, readdir, mkdtemp, rm } from 'node:fs/promises'
-import { join, resolve } from 'node:path'
+import { isAbsolute, join, resolve } from 'node:path'
 import { homedir, tmpdir } from 'node:os'
 import { pathToFileURL } from 'node:url'
 import { createRequire } from 'node:module'
@@ -12,14 +12,33 @@ import { paddleBlocks } from '../lib/look/ocr/paddle-vl.js'
 import { createPaddleVlCandidate } from './ocr-bench-paddle-vl.mjs'
 const root=join(homedir(),'.media-look','ocr'), paddle=join(root,'paddle-vl')
 export const bench=join(root,'bench')
-function paddleEngine(dir,options) {
+const vl16='PaddleOCR-VL-1.6@132c45f52c0a26ed5a6b2f6bd8e3985794cc27dd', vl18='PaddleOCR-VL-1.8@ca6cbfe01cd8f7a226fdc4d0fcfed35f81695e0f'
+const v3='PP-DocLayoutV3@241f8bdfc77a7c7bee915a5057aaee58c235a8d3', v4='PP-DocLayoutV4@d77d29861881a39d6ca2585a586c34d8e0caffb1'
+const stack37='paddleocr 3.7.0 paddlex 3.7.2 paddlepaddle 3.2.1 mlx-vlm 0.7.11', stack38='paddleocr 3.8.0 paddlex 3.8.0 paddlepaddle 3.2.1 mlx-vlm 0.7.11'
+/** 实验目录，由 --lab 给出，见 labEngine。 */
+let lab
+/**
+ * PaddleOCR-VL 引擎，块识别服务都用数据目录里的 vlm-venv。paths 在起进程时才求值，返回 worker 的 Python、版面模型目录和 VL 模型目录；
+ * 没给 paths 时都取数据目录里装好的，VL 模型目录名是 model。options 进签名，也原样交给 createPaddleVlCandidate。
+ */
+function paddleEngine(dir,options,{mode='paddleocr-vl-1.6',revision=[vl16,v3,stack37].join(' '),model='PaddleOCR-VL-1.6',
+  paths=()=>({python:join(paddle,'venv','bin','python'),layoutDir:join(paddle,'models','PP-DocLayoutV3'),modelDir:join(paddle,'models',model)})}={}) {
   const results=join(bench,dir)
-  return {results,summary:join(results,'summary.json'),mode:'paddleocr-vl-1.6',options,
-    revision:'PaddleOCR-VL-1.6@132c45f52c0a26ed5a6b2f6bd8e3985794cc27dd PP-DocLayoutV3@241f8bdfc77a7c7bee915a5057aaee58c235a8d3 paddleocr 3.7.0 paddlex 3.7.2 paddlepaddle 3.2.1 mlx-vlm 0.7.11',
+  return {results,summary:join(results,'summary.json'),mode,options,revision,
     blocks:output=>paddleBlocks(output),
-    create(group){return createPaddleVlCandidate({serverPython:join(root,'vlm-venv','bin','python'),python:join(paddle,'venv','bin','python'),
-      layoutDir:join(paddle,'models','PP-DocLayoutV3'),modelDir:join(paddle,'models','PaddleOCR-VL-1.6'),...this.options,serverLog:join(this.results,'server-'+group+'.log')})}}
+    create(group){return createPaddleVlCandidate({serverPython:join(root,'vlm-venv','bin','python'),...paths(),...this.options,serverLog:join(this.results,'server-'+group+'.log')})}}
 }
+const labModels=new Set(['PaddleOCR-VL-1.8','PP-DocLayoutV4'])
+/**
+ * 实验目录里的引擎（chore#275），需要 --lab。实验目录下 venv-370 是 ocr/paddle-vl/venv 的副本（paddleocr 3.7.0），venv-380 是另一份副本升到 paddleocr 3.8.0，
+ * models/ 里是 labModels 列出的两个模型；其余模型取数据目录里已装的那份，只读。版面模型目录名取 options.layoutModel，model 是 VL 模型的目录名。
+ */
+function labEngine(dir,options,{venv,model,...rest}) {
+  const where=name=>join(labModels.has(name)?lab:paddle,'models',name)
+  return {...paddleEngine(dir,options,{...rest,paths:()=>({python:join(lab,venv,'bin','python'),modelDir:where(model),layoutDir:where(options.layoutModel)})}),needsLab:true}
+}
+// 日常设置：图表识别照官方默认关，服务同时解码的块数限 4，压住批处理的临时内存。
+const daily={chart:false,port:8111,serverArgs:['--max-num-seqs','4']}
 /** 每个引擎的逐页结果各占一个目录；签名沿用 11-03 的写法，LightOn 已有结果可以续用。 */
 export const engines={
   lighton:{results:join(bench,'lighton-08b-results'),summary:join(bench,'benchmark-summary.json'),mode:'grounding',
@@ -28,8 +47,18 @@ export const engines={
     // 进程自己退出时 stderr 的末尾只经 logger 给出，基准打印到终端。
     create(){return createLayoutCandidate({python:join(root,'vlm-venv','bin','python'),modelsDir:join(root,'models','LightOnOCR-3-0.8B'),...this.options,logger:{warn:message=>console.error(message)}})}},
   'paddle-vl':paddleEngine('paddleocr-vl-16-results',{chart:true,port:8111}),
-  // 日常设置：图表识别照官方默认关，服务同时解码的块数限 4，压住批处理的临时内存。
-  'paddle-vl-daily':paddleEngine('paddleocr-vl-16-daily-results',{chart:false,port:8111,serverArgs:['--max-num-seqs','4']}),
+  'paddle-vl-daily':paddleEngine('paddleocr-vl-16-daily-results',daily),
+  // 现在的默认设置（feat#276）：数据目录里安装脚本装的 PaddleOCR-VL-1.8，3.7.0 流水线和 PP-DocLayoutV3，其余照日常设置。
+  'paddle-vl-18-daily':paddleEngine('paddleocr-vl-18-daily-results',daily,{mode:'paddleocr-vl-1.8',revision:[vl18,v3,stack37].join(' '),model:'PaddleOCR-VL-1.8'}),
+  // paddle-vl-16-lab 是 1.6 日常设置在实验目录的副本里跑，和 1.8 同场对照。
+  'paddle-vl-16-lab':labEngine('paddleocr-vl-16-lab-results',{...daily,pipelineVersion:'v1.6',layoutModel:'PP-DocLayoutV3'},
+    {venv:'venv-370',model:'PaddleOCR-VL-1.6'}),
+  // PaddleOCR 3.8.0 的默认流水线 PaddleOCR-VL-1.8 加 PP-DocLayoutV4，其余照日常设置。
+  'paddle-vl-18':labEngine('paddleocr-vl-18-results',{...daily,pipelineVersion:'v1.8',layoutModel:'PP-DocLayoutV4'},
+    {mode:'paddleocr-vl-1.8',revision:[vl18,v4,stack38].join(' '),venv:'venv-380',model:'PaddleOCR-VL-1.8'}),
+  // 只换模型：1.8 的权重放进现在的 3.7.0 流水线，版面仍是 PP-DocLayoutV3。
+  'paddle-vl-18-v3':labEngine('paddleocr-vl-18-v3-results',{...daily,pipelineVersion:'v1.6',layoutModel:'PP-DocLayoutV3'},
+    {mode:'paddleocr-vl-1.8',revision:[vl18,v3,stack37].join(' '),venv:'venv-370',model:'PaddleOCR-VL-1.8'}),
 }
 export const normalized=s=>Array.from(s.normalize('NFKC').replace(/^\s*#{1,6}\s+/gm,'').replace(/\s+/gu,''))
 const latex=s=>s.trim().replace(/^\$+|\$+$/g,'').replace(/\\(?:left|right)\s*/g,'').replace(/\s+/g,'').replace(/([_^])\{([\w\d])\}/g,'$1$2')
@@ -294,17 +323,24 @@ async function main(){
   const roundAt=args.indexOf('--round'),round=roundAt<0?undefined:Number(args.splice(roundAt,2)[1])
   const altAt=args.indexOf('--alt-round'),altRound=altAt<0?undefined:Number(args.splice(altAt,2)[1])
   const pagesAt=args.indexOf('--pages'),pages=pagesAt<0?undefined:args.splice(pagesAt,2)[1]
+  const pairAt=args.indexOf('--pair'),pair=pairAt<0?undefined:(args.splice(pairAt,2)[1]??'').split(',')
+  const labAt=args.indexOf('--lab')
+  if(labAt>=0) lab=args.splice(labAt,2)[1]
   if(!engines[name]) throw Error('未知引擎：'+name+'；可选 '+Object.keys(engines).join('、'))
+  if(labAt>=0 && !(lab && isAbsolute(lab))) throw Error('--lab 需要实验目录的绝对路径')
+  if(engines[name].needsLab && !lab) throw Error(name+' 需要 --lab <实验目录>')
   if(round!==undefined && !(Number.isInteger(round) && round>0)) throw Error('--round 需要正整数')
   if(altRound!==undefined && !(Number.isInteger(altRound) && altRound>0)) throw Error('--alt-round 需要正整数')
   if(pages!==undefined && !/^[\w.-]+(?:,[\w.-]+)*$/.test(pages)) throw Error('--pages 需要逗号分隔的样张 id')
+  if(pair!==undefined && !(pair.length===2 && pair[0]!==pair[1] && pair.every(n=>Object.hasOwn(engines,n)))) throw Error('--pair 需要两个不同的引擎名，用逗号分开')
   if(args[0]==='--rounds-summary'){
     const group=args[1]??'zh'
-    if(args.length>2 || !['zh','en'].includes(group) || pages!==undefined) throw Error('用法：--rounds-summary [zh|en] [--alt-round N]')
+    if(args.length>2 || !['zh','en'].includes(group) || pages!==undefined) throw Error('用法：--rounds-summary [zh|en] [--alt-round N] [--pair base,alt]')
     const {roundsSummary,roundsRouting}=await import('./ocr-bench-rounds.mjs')
-    await roundsSummary(group,{altRound});await roundsRouting(group,{altRound});return
+    const [base,alt]=pair??[]
+    await roundsSummary(group,{altRound,base,alt});await roundsRouting(group,{altRound,base,alt});return
   }
-  if(altRound!==undefined) throw Error('--alt-round 只用于 --rounds-summary')
+  if(altRound!==undefined || pair!==undefined) throw Error('--alt-round 和 --pair 只用于 --rounds-summary')
   if(pages!==undefined && (args.length!==1 || !Object.hasOwn(sampleDirs,args[0]))) throw Error('--pages 只用于分组推理')
   if(round!==undefined && (args.length!==1 || !Object.hasOwn(sampleDirs,args[0]))) throw Error('--round 只用于分组推理')
   const engine=round===undefined?engines[name]:{...engines[name],results:roundResults(name,round)}
@@ -326,7 +362,7 @@ async function main(){
     }
     await save(join(bench,'cloud-scores.json'),{samples:scored});return
   }
-  if(args.length!==1 || !Object.hasOwn(sampleDirs,args[0])) throw Error('用法：[--engine lighton|paddle-vl|paddle-vl-daily] [--round N] [--pages id,id] synthetic | x | public | zh | en | --summary；--rounds-summary [zh|en] [--alt-round N] | --prepare | --score-cloud <file> | --line-baseline')
+  if(args.length!==1 || !Object.hasOwn(sampleDirs,args[0])) throw Error('用法：[--engine '+Object.keys(engines).join('|')+'] [--lab <实验目录>] [--round N] [--pages id,id] synthetic | x | public | zh | en | --summary；--rounds-summary [zh|en] [--alt-round N] [--pair base,alt] | --prepare | --score-cloud <file> | --line-baseline')
   await run(args[0],engine,pages===undefined?undefined:new Set(pages.split(',')))
 }
 if(process.argv[1] && import.meta.url===pathToFileURL(resolve(process.argv[1])).href) main().catch(e=>{console.error(e.message);process.exitCode=1})

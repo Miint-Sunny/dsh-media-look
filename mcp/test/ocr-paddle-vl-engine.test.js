@@ -2,7 +2,7 @@ import test from 'node:test'
 import assert from 'node:assert/strict'
 import { spawn, spawnSync } from 'node:child_process'
 import { randomBytes } from 'node:crypto'
-import { chmod, mkdir, mkdtemp, readdir, readFile, rm, writeFile } from 'node:fs/promises'
+import { chmod, copyFile, mkdir, mkdtemp, readdir, readFile, rm, writeFile } from 'node:fs/promises'
 import { createServer as createHttpServer, request as httpRequest } from 'node:http'
 import { createServer } from 'node:net'
 import { tmpdir } from 'node:os'
@@ -12,13 +12,15 @@ import { fileURLToPath, pathToFileURL } from 'node:url'
 import sharp from 'sharp'
 import Schema from '@deepseek-ai/schemastery'
 import { createConfig } from '../../lib/config.js'
-import { createPaddleVl, freeLoopbackPort } from '../../lib/look/ocr/paddle-vl-engine.js'
+import { createPaddleVl, freeLoopbackPort, modelName } from '../../lib/look/ocr/paddle-vl-engine.js'
 import { tryConnect } from './fixtures/paddle-vl/common.mjs'
 
 const fixtures = fileURLToPath(new URL('./fixtures/paddle-vl/', import.meta.url))
 const workerScript = fileURLToPath(new URL('../../lib/look/ocr/paddle_vl_worker.py', import.meta.url))
 const launcherScript = fileURLToPath(new URL('../../lib/look/ocr/paddle_vl_server.py', import.meta.url))
 const defaults = createConfig(Schema).resolveConfig({})
+/** 把已发布的那一版（1.8 或 1.6）的 config.json 原样放进模型目录。 */
+const release = (version, dir) => copyFile(join(fixtures, 'config-' + version + '.json'), join(dir, 'config.json'))
 
 // 沙箱是这里要守的部分：两个假进程由引擎经真的 /usr/bin/sandbox-exec 和它生成的规则启动。
 const sandboxSkip = (() => {
@@ -71,7 +73,7 @@ function run(command, args, { env, input } = {}) {
 /** 假模型目录里的 fake.json 决定假服务和假版面检测进程的行为；两个假进程以可执行文件的形式代替两个 Python。 */
 async function setup(t, control = {}, overrides = {}, { allocatePort } = {}) {
   const dir = await mkdtemp(join(tmpdir(), 'paddle-vl-engine-'))
-  const model = join(dir, 'PaddleOCR-VL-1.6'), layout = join(dir, 'PP-DocLayoutV3'), report = join(dir, 'report'), tmp = join(dir, 'look-tmp')
+  const model = join(dir, 'PaddleOCR-VL-1.8'), layout = join(dir, 'PP-DocLayoutV3'), report = join(dir, 'report'), tmp = join(dir, 'look-tmp')
   for (const path of [model, layout, report]) await mkdir(path)
   const write = value => writeFile(join(model, 'fake.json'), JSON.stringify({ report, ...value }))
   await write(control)
@@ -103,10 +105,10 @@ test('available 在两个 Python 可执行、两个模型目录有推理文件�
   for (const file of ['config.json', 'model.safetensors', 'inference.json', 'inference.pdiparams', 'inference.yml']) assert.ok(missing.reason.includes(file), file)
   for (const file of ['config.json', 'model.safetensors']) await writeFile(join(f.model, file), 'x')
   for (const file of ['inference.json', 'inference.pdiparams', 'inference.yml']) await writeFile(join(f.layout, file), 'x')
-  assert.deepEqual(await f.engine.available(), { ok:true })
+  assert.deepEqual(await f.engine.available(), { ok:true, model:'PaddleOCR-VL' })
   await writeFile(join(f.model, 'model.safetensors'), '')
   const empty = await f.engine.available()
-  assert.match(empty.reason, /PaddleOCR-VL-1\.6 的 model\.safetensors/)
+  assert.match(empty.reason, /PaddleOCR-VL-1\.8 的 model\.safetensors/)
   assert.doesNotMatch(empty.reason, /config\.json|inference/)
   const unset = createPaddleVl({ settings:{ ...f.settings, python:join(f.dir, 'missing', 'python'), serverPython:join(f.dir, 'page.png') }, killGraceMs:300, tmpDir:f.tmp })
   const reason = (await unset.available()).reason
@@ -115,10 +117,52 @@ test('available 在两个 Python 可执行、两个模型目录有推理文件�
   for (const text of [missing.reason, empty.reason, reason]) assert.equal(text.includes(f.dir), false)
 })
 
+test('模型名按 config.json 认：和 1.8、1.6 的发布版逐字节相同时写那一版，其他内容或缺文件写 PaddleOCR-VL，不写目录名', async t => {
+  const dir = await mkdtemp(join(tmpdir(), 'paddle-vl-release-'))
+  t.after(() => rm(dir, { recursive:true, force:true }))
+  // 目录名故意写成另一版，再带一个像用户名的段：名字只能来自 config.json。
+  const model = join(dir, 'someone', 'PaddleOCR-VL-1.6')
+  await mkdir(model, { recursive:true })
+  assert.equal(await modelName(model), 'PaddleOCR-VL')
+  await release('1.8', model)
+  assert.equal(await modelName(model), 'PaddleOCR-VL-1.8')
+  await release('1.6', model)
+  assert.equal(await modelName(model), 'PaddleOCR-VL-1.6')
+  // 1.6 的 config.json 只改 transformers_version 的一位，就不再算发布版。
+  const edited = (await readFile(join(model, 'config.json'), 'utf8')).replace('"4.55.0"', '"4.55.1"')
+  await writeFile(join(model, 'config.json'), edited)
+  assert.equal(await modelName(model), 'PaddleOCR-VL')
+})
+
+test('available 能用时带模型目录里的模型名：1.8 是默认，1.6 照样能用', async t => {
+  const f = await setup(t)
+  await writeFile(join(f.model, 'model.safetensors'), 'x')
+  for (const file of ['inference.json', 'inference.pdiparams', 'inference.yml']) await writeFile(join(f.layout, file), 'x')
+  for (const version of ['1.8', '1.6']) {
+    await release(version, f.model)
+    assert.deepEqual(await f.engine.available(), { ok:true, model:'PaddleOCR-VL-' + version }, version)
+  }
+})
+
+test('结果里的模型名是启动进程时认出的：同一套进程里改了目录也不变，重新启动后跟着变', { skip:sandboxSkip, timeout:30000 }, async t => {
+  const f = await setup(t)
+  await release('1.6', f.model)
+  assert.equal((await f.engine.recognize(f.image)).model, 'PaddleOCR-VL-1.6')
+  await release('1.8', f.model)
+  assert.equal((await f.engine.recognize(f.image)).model, 'PaddleOCR-VL-1.6', '进程还是加载 1.6 时起的那一套')
+  await f.engine.close()
+  const again = createPaddleVl({ settings:f.settings, killGraceMs:300, tmpDir:f.tmp })
+  t.after(() => again.close())
+  const r = await again.recognize(f.image)
+  assert.deepEqual([r.model, r.cold], ['PaddleOCR-VL-1.8', true])
+  await again.close()
+})
+
 test('一页往返：结果带引擎名和模型名，块按原图像素给框和页内位置，插图接着 firstFigure 编号，公式删除残留分隔符；之后的页复用进程', { skip:sandboxSkip, timeout:30000 }, async t => {
   const f = await setup(t, { blocks:3, labels:['doc_title', 'image', 'display_formula'], contents:['标题', '', String.raw`x^2+y^2=1 \]`] })
+  await release('1.8', f.model)
   const r = await f.engine.recognize(f.image, { page:3, firstFigure:5 })
-  assert.deepEqual([r.engine, r.model, r.width, r.height, r.truncated, r.cold, r.attempts], ['PaddleOCR-VL', 'PaddleOCR-VL-1.6', 300, 200, false, true, 1])
+  assert.deepEqual([r.engine, r.model, r.width, r.height, r.truncated, r.cold, r.attempts], ['PaddleOCR-VL', 'PaddleOCR-VL-1.8', 300, 200, false, true, 1])
   assert.deepEqual(r.blocks.map(b => b.type), ['text', 'figure', 'formula'])
   assert.deepEqual(r.blocks[0].box, [30, 20, 270, 20, 270, 70, 30, 70])
   assert.ok(r.blocks.every(b => b.anchor.startsWith('p3@')))
@@ -406,7 +450,7 @@ test('版面检测进程的协议（系统 python3 -I，不装 PaddleX）：stdi
 })
 
 test('版面检测进程等服务就绪时带上口令（系统 python3 -I）：口令对时返回；服务回 401 时立刻报 WrongServer，不等到启动时限', { skip:pythonSkip, timeout:30000 }, async t => {
-  const key = randomBytes(32).toString('hex'), model = '/models/PaddleOCR-VL-1.6', seen = []
+  const key = randomBytes(32).toString('hex'), model = '/models/PaddleOCR-VL-1.8', seen = []
   const server = createHttpServer((request, response) => {
     seen.push(request.headers.authorization)
     if (request.headers.authorization !== 'Bearer ' + key) {response.writeHead(401);return response.end('{"detail":"Invalid API key"}')}
@@ -439,7 +483,7 @@ test('服务启动器（系统 python3 -I，假的 mlx_vlm.server）：先从 st
   await writeFile(join(server, '__main__.py'), 'import json, sys, threading\nprint(json.dumps(sys.argv[1:]), flush=True)\nthreading.Event().wait()\n')
   // -I 下 Python 不读 PYTHONPATH，由这段引导代码把假包放进 sys.path，再像直接运行脚本那样运行启动器。
   const boot = 'import runpy, sys\nsys.path.insert(0, sys.argv[1])\nsys.argv = sys.argv[2:]\nrunpy.run_path(sys.argv[0], run_name="__main__")'
-  const args = ['--host', '127.0.0.1', '--port', '9', '--model', '/models/PaddleOCR-VL-1.6', '--max-num-seqs', '4']
+  const args = ['--host', '127.0.0.1', '--port', '9', '--model', '/models/PaddleOCR-VL-1.8', '--max-num-seqs', '4']
   const env = { PATH:'/usr/bin:/bin', LANG:'en_US.UTF-8' }, key = randomBytes(32).toString('hex')
   const child = spawn('/usr/bin/python3', ['-I', '-B', '-c', boot, site, launcherScript, ...args], { env, stdio:['pipe', 'pipe', 'pipe'] })
   t.after(() => child.kill('SIGKILL')) // 断言先失败时假服务一直等着，不结束它测试进程会一直挂着。

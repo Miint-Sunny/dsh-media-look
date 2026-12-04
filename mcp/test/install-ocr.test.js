@@ -8,7 +8,7 @@ import { basename, dirname, join, relative } from 'node:path'
 import { promisify } from 'node:util'
 
 const exec = promisify(execFile)
-const { downloadSizes, groupHash, install, parseArgs, validateLock, verifyCachedFile, verifyVenv } = await import('../../scripts/install-ocr.mjs')
+const { downloadSizes, groupHash, install, parseArgs, superseded, validateLock, verifyCachedFile, verifyVenv } = await import('../../scripts/install-ocr.mjs')
 const { GATE_VERSIONS, checkWorkerRule } = await import('../../scripts/ocr-smoke.mjs')
 const shipped = JSON.parse(await readFile(new URL('../../scripts/ocr-install-lock.json', import.meta.url)))
 /** 前一版脚本装好后写的 manifest.json 记的整份锁哈希。 */
@@ -76,7 +76,7 @@ test('安装清单拒绝多出的模型、源码包、文件缺失和任一组�
   assert.throws(change(l => l.wheels.line[0].filename = 'bad.tar.gz'), /wheel/)
   assert.throws(change(l => l.wheels.line.pop()), /67/)
   assert.throws(change(l => l.wheels.line[0].bytes = 200_000_000), /20%/)
-  assert.throws(change(l => l.models.find(m => m.repo === 'PaddlePaddle/PaddleOCR-VL-1.6').files.push({ filename: 'README.md', bytes: 21424, gitBlobSha1: 'b'.repeat(40) })), /模型文件清单不匹配/)
+  assert.throws(change(l => l.models.find(m => m.repo === 'PaddlePaddle/PaddleOCR-VL-1.8').files.push({ filename: 'README.md', bytes: 21424, gitBlobSha1: 'b'.repeat(40) })), /模型文件清单不匹配/)
 })
 
 test('PaddlePaddle 只在 paddle-vl 组放行，这一组的 cv2 只能来自 opencv-contrib-python', () => {
@@ -96,7 +96,7 @@ test('带 extras 的根依赖按包名和版本核对，paddle-vl 的 wheel 和�
   assert.ok(sizes.wheels['paddle-vl'] <= 270825478 && sizes.models['paddle-vl'] <= 2062488102)
   assert.throws(change(l => l.wheels['paddle-vl'].find(w => w.name === 'paddleocr').version = '3.6.0'), /paddle-vl 缺少批准的 wheel：paddleocr\[doc-parser\]==3\.7\.0/)
   assert.throws(change(l => l.wheels['paddle-vl'].find(w => w.name === 'paddlepaddle').bytes += 60_000_000), /paddle-vl 的 wheel下载量超过批准值 20%/)
-  assert.throws(change(l => l.models.find(m => m.repo === 'PaddlePaddle/PaddleOCR-VL-1.6').files.find(f => f.filename === 'model.safetensors').bytes += 420_000_000), /paddle-vl 的模型下载量超过批准值 20%/)
+  assert.throws(change(l => l.models.find(m => m.repo === 'PaddlePaddle/PaddleOCR-VL-1.8').files.find(f => f.filename === 'model.safetensors').bytes += 420_000_000), /paddle-vl 的模型下载量超过批准值 20%/)
 })
 
 test('--install 默认装文字行、版面环境和 PaddleOCR-VL，LightOn 权重要加 --with-lighton，--root 换安装目录', () => {
@@ -356,6 +356,156 @@ test('已装好的组的 venv 丢了解释器：预检后清掉坏了的 venv，
   assert.deepEqual([...new Set(fetches)], [pypi, wheel.url + '.metadata'])
   await exec(join(venv, 'bin', 'python'), ['-I', '-B', '-c', 'import mlx_vlm.server'])
   assert.deepEqual((await readManifest(root)).groups.layout, { lockSha256: groupHash(lock, 'layout'), stage: 'complete' })
+})
+
+/** 上一版锁（PaddleOCR-VL-1.6）里 paddle-vl 组的 VL 模型，feat#276 换成 1.8 之前的原样。 */
+const shippedVl16 = { group: 'paddle-vl', repo: 'PaddlePaddle/PaddleOCR-VL-1.6', revision: '132c45f52c0a26ed5a6b2f6bd8e3985794cc27dd', files: [
+  { filename: 'LICENSE', bytes: 11376, gitBlobSha1: '0491a00e80b424eb709078b57e35d8b83ffee985' },
+  { filename: 'chat_template.jinja', bytes: 1474, gitBlobSha1: 'd8b8c271d7a7245d4937098f53aa372cff3dba70' },
+  { filename: 'config.json', bytes: 2059, gitBlobSha1: 'c54711466ae75457f8e57b909a49dae570bfa5c5' },
+  { filename: 'generation_config.json', bytes: 133, gitBlobSha1: 'ba87d71b9881c1d52f0be4286fb63e381ce3febf' },
+  { filename: 'model.safetensors', bytes: 1917255968, sha256: '85a479d506a11e724e7285d395c551be69f41dbc16b6342d3cacfb189aed71db' },
+  { filename: 'preprocessor_config.json', bytes: 641, gitBlobSha1: 'd873cd63d04d9e6243999759fc30f7752dab3222' },
+  { filename: 'tokenizer.json', bytes: 11189060, sha256: 'c8a215a59183d0d0781adc33bacd3ce6162716f7fd568fb30234a74d69803a7d' },
+  { filename: 'tokenizer_config.json', bytes: 186947, gitBlobSha1: 'cd9eb7da01a3209f4fb9b3561e04be022cd87764' },
+] }
+
+test('PaddleOCR-VL 换成 1.8：清单只列 mlx_vlm.server 读的 7 个文件（1.8 的仓库没有 LICENSE）；superseded 记的是上一版锁里这一组的哈希和 1.6 的目录', () => {
+  const vl = shipped.models.find(m => m.group === 'paddle-vl' && m.repo.startsWith('PaddlePaddle/PaddleOCR-VL-'))
+  assert.deepEqual([vl.repo, vl.revision], ['PaddlePaddle/PaddleOCR-VL-1.8', 'ca6cbfe01cd8f7a226fdc4d0fcfed35f81695e0f'])
+  assert.deepEqual(vl.files.map(f => f.filename), ['chat_template.jinja', 'config.json', 'generation_config.json', 'model.safetensors', 'preprocessor_config.json', 'tokenizer.json', 'tokenizer_config.json'])
+  const previous = structuredClone(shipped)
+  previous.models[previous.models.indexOf(previous.models.find(m => m.repo === vl.repo))] = shippedVl16
+  assert.deepEqual(superseded, { 'paddle-vl': { lockSha256: groupHash(previous, 'paddle-vl'), modelDir: 'paddle-vl/models/PaddleOCR-VL-1.6', repo: vl.repo } })
+  assert.notEqual(groupHash(shipped, 'paddle-vl'), superseded['paddle-vl'].lockSha256)
+  for (const group of ['line', 'layout', 'lighton']) assert.equal(groupHash(previous, group), groupHash(shipped, group), group)
+})
+
+/** paddle-vl 组的小锁：一个 VL 模型和一个版面模型，venv 只有 tiny-pkg 1.0。old 和 new 换的是 VL 模型的仓库和内容，wheel 和版面模型相同，模拟 1.6 换成 1.8。 */
+const vlFiles = { old: { 'config.json': '{"v":16}\n', 'model.safetensors': 'weights-16' }, new: { 'config.json': '{"v":18}\n', 'model.safetensors': 'weights-18' } }
+const layoutFiles = { 'inference.json': '{}\n', 'inference.pdiparams': 'params' }
+const filesOf = files => Object.entries(files).map(([filename, text]) => ({ filename, ...(filename.endsWith('.json') ? blob(text) : lfs(text)) }))
+const vlLock = version => tinyLock([
+  { group: 'paddle-vl', repo: version === 'old' ? 'Fake/Tiny-VL-16' : 'Fake/Tiny-VL-18', revision: (version === 'old' ? 'a' : 'b').repeat(40), files: filesOf(vlFiles[version]) },
+  { group: 'paddle-vl', repo: 'Fake/Tiny-Layout', revision: 'c'.repeat(40), files: filesOf(layoutFiles) },
+], { 'paddle-vl': [{ name: 'tiny-pkg', version: '1.0' }] })
+const vlPrevious = { 'paddle-vl': { lockSha256: groupHash(vlLock('old'), 'paddle-vl'), modelDir: 'paddle-vl/models/Tiny-VL-16', repo: 'Fake/Tiny-VL-18' } }
+const vlNew = vlLock('new').models[0], vlTree = 'https://huggingface.co/api/models/Fake/Tiny-VL-18/tree/' + vlNew.revision
+const vlResolve = 'https://huggingface.co/Fake/Tiny-VL-18/resolve/' + vlNew.revision + '/'
+/** Hugging Face 上新模型的元数据和文件；mutate 改元数据里的一行。 */
+const vlHub = (mutate = row => row) => url => url === vlTree
+  ? Response.json(vlNew.files.map(f => mutate({ type: 'file', path: f.filename, size: f.bytes, ...(f.sha256 ? { lfs: { oid: f.sha256 } } : { oid: f.gitBlobSha1 }) })))
+  : url.startsWith(vlResolve) ? new Response(vlFiles.new[url.slice(vlResolve.length)]) : undefined
+/** 按上一版装好的 paddle-vl：两个 venv（paddle-vl 的 venv 有 tiny-pkg；两项检查要导入的包放同名的空模块），上一版的 VL 模型和版面模型。 */
+async function vlInstalled(root, temp, { version = '1.0' } = {}) {
+  const site = venv => join(root, venv, 'lib', 'python3.13', 'site-packages')
+  await tinyVenv(join(root, 'paddle-vl', 'venv'), temp, [['tiny-pkg', version]])
+  await writeFiles(join(site('paddle-vl/venv'), 'cv2'), { '__init__.py': 'ximgproc = object()\n' })
+  await writeFiles(join(site('paddle-vl/venv'), 'paddleocr'), { '__init__.py': 'PaddleOCRVL = object\n' })
+  for (const dir of ['openai', 'openai/resources', 'openai/resources/chat']) await writeFiles(join(site('paddle-vl/venv'), dir), { '__init__.py': '' })
+  await writeFiles(join(site('paddle-vl/venv'), 'openai/resources/chat'), { 'completions.py': 'class AsyncCompletions:\n    def create(self):\n        pass\n' })
+  await tinyVenv(join(root, 'vlm-venv'), temp, [])
+  await writeFiles(join(site('vlm-venv'), 'mlx_vlm'), { '__init__.py': '', 'server.py': '' })
+  await writeFiles(join(root, 'paddle-vl', 'models', 'Tiny-VL-16'), vlFiles.old)
+  await writeFiles(join(root, 'paddle-vl', 'models', 'Tiny-Layout'), layoutFiles)
+}
+const vlRecord = (extra = {}) => JSON.stringify({ format: 2, python: '/opt/homebrew/bin/python3.13', artifacts: {}, gates: {},
+  groups: { 'paddle-vl': { lockSha256: vlPrevious['paddle-vl'].lockSha256, stage: 'complete', gate: GATE_VERSIONS['paddle-vl'], ...extra } } })
+
+test('按上一版锁装好的 paddle-vl 再装时只换模型：核对 venv 和版面模型，只下载新的 VL 模型，不碰 wheel；上一版的模型目录留着；门槛通过后记成这一版', { skip: venvSkip }, async t => {
+  const { root, temp } = await scratch(t)
+  await vlInstalled(root, temp)
+  await writeFile(join(root, 'manifest.json'), vlRecord())
+  const kept = { old: await snapshot(join(root, 'paddle-vl', 'models', 'Tiny-VL-16')), layout: await snapshot(join(root, 'paddle-vl', 'models', 'Tiny-Layout')) }
+  responder = vlHub()
+  const lock = vlLock('new'), modes = [], logs = []
+  const summary = await install(lock, root, temp, { groups: ['paddle-vl'], previous: vlPrevious, log: line => logs.push(line), gate: async mode => { modes.push(mode); return [{ passed: true }] } })
+  assert.deepEqual([summary.groups, summary.downloadedBytes, modes], [{ 'paddle-vl': 'upgrade' }, vlNew.files.reduce((n, f) => n + f.bytes, 0), ['paddle-vl']])
+  assert.deepEqual(fetches, [vlTree, ...vlNew.files.map(f => vlResolve + f.filename)], '只核对和下载新的 VL 模型，不查 PyPI')
+  for (const [name, text] of Object.entries(vlFiles.new)) assert.equal(await readFile(join(root, 'paddle-vl', 'models', 'Tiny-VL-18', name), 'utf8'), text)
+  assert.deepEqual(await snapshot(join(root, 'paddle-vl', 'models', 'Tiny-VL-16')), kept.old, '上一版的模型目录不动')
+  assert.deepEqual(await snapshot(join(root, 'paddle-vl', 'models', 'Tiny-Layout')), kept.layout, '版面模型只核对，不重写')
+  await assert.rejects(access(join(root, 'wheels')), { code: 'ENOENT' })
+  const manifest = await readManifest(root)
+  assert.deepEqual(manifest.groups['paddle-vl'], { lockSha256: groupHash(lock, 'paddle-vl'), stage: 'complete', upgradedFrom: vlPrevious['paddle-vl'].lockSha256, gate: GATE_VERSIONS['paddle-vl'] })
+  assert.equal(manifest.artifacts['Fake/Tiny-VL-18/model.safetensors'].sha256, lfs(vlFiles.new['model.safetensors']).sha256)
+  assert.equal(manifest.artifacts['Fake/Tiny-Layout/inference.pdiparams'].adopted, true)
+  assert.match(logs.at(-1), /^paddle-vl 已完成：模型换成 Fake\/Tiny-VL-18，paddle-vl\/models\/Tiny-VL-16 不再使用，配置里没有指向它时可以删除$/)
+  fetches.length = 0
+  assert.deepEqual((await install(lock, root, temp, { groups: ['paddle-vl'], previous: vlPrevious, gate: noGate })).groups, { 'paddle-vl': 'keep' })
+  assert.deepEqual(fetches, [])
+})
+
+test('没登记、目录里有上一版 VL 模型目录的 paddle-vl 也只换模型：新的 VL 模型目录不在或不全时只下载缺的文件，已经齐了就不联网', { skip: venvSkip }, async t => {
+  const lock = vlLock('new'), want = vlNew.files.map(f => vlResolve + f.filename)
+  for (const [state, present, downloads] of [['不在', {}, want], ['不全', { 'config.json': vlFiles.new['config.json'] }, want.slice(1)], ['已齐', vlFiles.new, []]]) {
+    const { root, temp } = await scratch(t)
+    await vlInstalled(root, temp)
+    if (Object.keys(present).length) await writeFiles(join(root, 'paddle-vl', 'models', 'Tiny-VL-18'), present)
+    responder = vlHub()
+    fetches.length = 0
+    const summary = await install(lock, root, temp, { groups: ['paddle-vl'], previous: vlPrevious, gate: passGate })
+    assert.deepEqual(summary.groups, { 'paddle-vl': 'upgrade' }, state)
+    assert.deepEqual(fetches, downloads.length ? [vlTree, ...downloads] : [], state)
+    assert.deepEqual((await readManifest(root)).groups['paddle-vl'], { lockSha256: groupHash(lock, 'paddle-vl'), stage: 'complete', upgradedFrom: vlPrevious['paddle-vl'].lockSha256, gate: GATE_VERSIONS['paddle-vl'] }, state)
+    for (const [name, text] of Object.entries(vlFiles.new)) assert.equal(await readFile(join(root, 'paddle-vl', 'models', 'Tiny-VL-18', name), 'utf8'), text, state)
+  }
+})
+
+test('换模型前先核对：venv 里的版本和锁不同、已有的模型文件哈希不符、Hugging Face 的元数据和锁不同时都停下，不下载，清单不变', { skip: venvSkip }, async t => {
+  const lock = vlLock('new')
+  for (const [problem, prepare, message] of [
+    ['venv', ({ root, temp }) => vlInstalled(root, temp, { version: '1.1' }), /换 paddle-vl 的模型失败，这一组的文件没有改动：venv 的包和锁不同：tiny-pkg 装的是 1\.1，锁里是 1\.0/],
+    ['版面模型', async ({ root, temp }) => { await vlInstalled(root, temp); await writeFile(join(root, 'paddle-vl', 'models', 'Tiny-Layout', 'inference.pdiparams'), 'other!') },
+      /换 paddle-vl 的模型失败，这一组的文件没有改动：paddle-vl\/models\/Tiny-Layout\/inference\.pdiparams 与锁不符/],
+    ['元数据', async ({ root, temp }) => { await vlInstalled(root, temp); responder = vlHub(row => row.path === 'model.safetensors' ? { ...row, size: row.size + 1 } : row) },
+      /模型元数据与锁不符：Fake\/Tiny-VL-18\/model\.safetensors/],
+  ]) {
+    const dirs = await scratch(t)
+    responder = undefined
+    await prepare(dirs)
+    const text = vlRecord()
+    await writeFile(join(dirs.root, 'manifest.json'), text)
+    fetches.length = 0
+    await assert.rejects(install(lock, dirs.root, dirs.temp, { groups: ['paddle-vl'], previous: vlPrevious, gate: noGate }), message, problem)
+    assert.equal(await readFile(join(dirs.root, 'manifest.json'), 'utf8'), text, problem)
+    assert.deepEqual(fetches, problem === '元数据' ? [vlTree] : [], problem)
+    await assert.rejects(access(join(dirs.root, 'paddle-vl', 'models', 'Tiny-VL-18')), { code: 'ENOENT' }, problem)
+  }
+})
+
+test('换完模型门槛没通过：记成这一版、没装完；再装时按认领核对重跑门槛，不联网，通过后记为已装好', { skip: venvSkip }, async t => {
+  const { root, temp } = await scratch(t)
+  await vlInstalled(root, temp)
+  await writeFile(join(root, 'manifest.json'), vlRecord())
+  responder = vlHub()
+  const lock = vlLock('new')
+  await assert.rejects(install(lock, root, temp, { groups: ['paddle-vl'], previous: vlPrevious, gate: async () => { throw Error('paddle-vl zh 门槛未通过') } }), /paddle-vl zh 门槛未通过/)
+  let manifest = await readManifest(root)
+  assert.deepEqual(manifest.groups['paddle-vl'], { lockSha256: groupHash(lock, 'paddle-vl'), stage: 'installing', upgradedFrom: vlPrevious['paddle-vl'].lockSha256 })
+  assert.match(manifest.failure, /paddle-vl zh 门槛未通过/)
+  fetches.length = 0
+  responder = undefined
+  const summary = await install(lock, root, temp, { groups: ['paddle-vl'], previous: vlPrevious, gate: passGate })
+  assert.deepEqual([summary.groups, summary.downloadedBytes], [{ 'paddle-vl': 'adopt' }, 0])
+  manifest = await readManifest(root)
+  assert.equal(manifest.groups['paddle-vl'].stage, 'complete')
+  assert.deepEqual(fetches, [])
+})
+
+test('按上一版锁没装完也没认领、或者 venv 的解释器已经不在的 paddle-vl，照这一版重装：先联网预检', async t => {
+  const lock = vlLock('new')
+  for (const [problem, extra, python] of [['没装完', { stage: 'installing' }, true], ['解释器不在', {}, false]]) {
+    const { root, temp } = await scratch(t)
+    await writeFiles(join(root, 'paddle-vl', 'models', 'Tiny-VL-16'), vlFiles.old)
+    if (python) await writeFiles(join(root, 'paddle-vl', 'venv', 'bin'), { python: '' })
+    await writeFile(join(root, 'manifest.json'), vlRecord(extra))
+    fetches.length = 0
+    const logs = []
+    await assert.rejects(install(lock, root, temp, { groups: ['paddle-vl'], previous: vlPrevious, gate: noGate, log: line => logs.push(line) }), /测试不联网/, problem)
+    assert.deepEqual(logs, ['各组的处理方式：{"paddle-vl":"install"}'], problem)
+    assert.ok(fetches.length > 0 && fetches.every(url => url.startsWith('https://pypi.org/pypi/')), problem)
+  }
 })
 
 test('PaddleOCR-VL 门槛的沙箱检查：规则放行的本机端口能连上，本机其他端口和外网地址被拒绝', { skip: sandboxSkip }, async t => {

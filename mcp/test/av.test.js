@@ -207,3 +207,16 @@ test('建议的时间段不超过时长', async () => {
   const step = result.next.find(text => text.includes('look_zoom'))
   assert.match(step, /at='0:00-0:20'/)
 })
+
+test('在线视频仅探测：最后一行写下载时带哪里的 Cookie，浏览器写检测到的那一个，都没有登录 Cookie 时列出检查过的浏览器', async () => {
+  const lines = async cookie => {
+    const media = { download: async args => { assert.equal(args.dryRun, true); return { plan: { durationSec: 754, height: 720, estimatedBytes: 50e6, title: '测试', url: 'https://www.bilibili.com/video/BV1test' }, cookie } } }
+    return (await createAv({ media, config, environment: environment() }).planDownload('https://www.bilibili.com/video/BV1test', { target: 'BV1test' }, {})).lines
+  }
+  assert.deepEqual((await lines({ kind: 'browser', chosen: 'ego lite「日常」', checked: ['ego lite「日常」'] })).slice(0, 2), ['仅探测，未下载。', '时长 12:34，计划下载 720p，预计 47.7 MB'])
+  assert.equal((await lines({ kind: 'browser', chosen: 'ego lite「日常」', checked: ['ego lite「日常」'] })).at(-1), '下载时使用 ego lite「日常」的 Cookie')
+  assert.equal((await lines({ kind: 'browser', checked: ['ego lite「日常」', 'Chrome「默认」', 'Safari', 'Edge'] })).at(-1), '未在 ego lite「日常」、Chrome「默认」、Safari、Edge 中找到该网站的登录 Cookie，下载时不带 Cookie，需要登录才能查看的内容可能无法获取')
+  assert.equal((await lines({ kind: 'yt-dlp', value: 'firefox' })).at(-1), '下载时由 yt-dlp 读取浏览器 Cookie（firefox）')
+  assert.equal((await lines({ kind: 'file' })).at(-1), '已为该网站登记 Cookie 副本')
+  assert.equal((await lines({ kind: 'none' })).at(-1), '未设置下载用的 Cookie，需要登录才能查看的内容可能无法获取')
+})

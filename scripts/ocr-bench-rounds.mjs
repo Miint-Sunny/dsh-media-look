@@ -1,9 +1,10 @@
 /**
- * zh、en 组多遍实测的汇总。PaddleOCR-VL 日常设置是 base，LightOn 是 alt。
+ * zh、en 组多遍实测的汇总，比较 base 和 alt 两个引擎：默认 base 是 PaddleOCR-VL 日常设置（paddle-vl-daily），alt 是 LightOn。
  * roundsSummary 写 rounds/summary.json（zh）或 rounds/summary-<组>.json：每页 N 遍的均值和极差、逐页配对比较，
- * 以及按 PaddleOCR-VL 同一遍的版面结果决定是否改用 LightOn 的路由模拟。
+ * 以及按 base 同一遍的版面结果决定是否改用 alt 的路由模拟。
  * roundsRouting 写 rounds/routing-<组>.json：删掉残留分隔符后的公式编辑（一对一和子串两种配对）、每页 KaTeX 通过率、插图和截断的配对比较，
- * 加上「PaddleOCR-VL 正文以拉丁字母为主」条件的路由模拟，以及每页每遍的计数（pages）。
+ * 加上「base 正文以拉丁字母为主」条件的路由模拟，以及每页每遍的计数（pages）。
+ * 换了 base 或 alt 时两份文件写到 rounds/<alt>/summary-<组>-vs-<base>.json 和 routing-<组>-vs-<base>.json，默认那两份不动。
  * 不给 altRound 时两个引擎按同一遍配对，只计两者都跑完全部页的遍；给了 altRound 时 base 每个跑完全部页的遍都配 alt 的第 altRound 遍，
  * alt 其余遍里跑过的页逐页和第 altRound 遍比对输出。耗时只计两个引擎每一遍都是热页的页。
  * plain 是去掉 $…$、\(…\)、\[…\] 公式后的正文 CER：真值正文里带行内公式，引擎也会把公式写进正文块，两者都去掉才只比文字。
@@ -13,7 +14,7 @@ import { readFile, readdir } from 'node:fs/promises'
 import { join } from 'node:path'
 import { bench, distance, formulaEdits, mathExpressions, normalized, renderCheck, roundResults, sampleDirs, save, summarize } from './ocr-bench.mjs'
 
-const base='paddle-vl-daily', alt='lighton', engines=[base,alt]
+const BASE='paddle-vl-daily', ALT='lighton'
 const sum=values=>values.reduce((a,b)=>a+b,0)
 const mean=values=>values.length?sum(values)/values.length:null
 const median=values=>{const v=[...values].sort((a,b)=>a-b);return v.length?(v[Math.floor((v.length-1)/2)]+v[Math.floor(v.length/2)])/2:null}
@@ -93,15 +94,15 @@ function roundTotals(perRound,keys=totalKeys) {
 }
 
 /** 逐页配对：差值是 alt 减 base；higher 为真时数值大的算更好。 */
-function paired(pages,value,higher=false) {
+function paired({base,alt},pages,value,higher=false) {
   const diffs=pages.map(p=>({id:p.id,a:value(p,base),b:value(p,alt)})).filter(d=>d.a!=null && d.b!=null).map(d=>d.b-d.a)
   const wins=diffs.filter(d=>higher?d<0:d>0).length,losses=diffs.filter(d=>higher?d>0:d<0).length
   return {pages:diffs.length,better:{[base]:wins,[alt]:losses,tie:diffs.length-wins-losses},medianDiff:median(diffs),signP:signTest(wins,losses)}
 }
 
 /** 读样张和两个引擎的各遍结果，按遍配对后逐页算 measure。 */
-async function loadRounds(group,altRound,extended=false) {
-  const canRender=renderCheck()
+async function loadRounds({base,alt},group,altRound,extended=false) {
+  const canRender=renderCheck(),engines=[base,alt]
   const {samples}=JSON.parse(await readFile(join(bench,sampleDirs[group],'manifest.json'),'utf8'))
   const runs=Object.fromEntries(await Promise.all(engines.map(async name=>[name,await engineRounds(name,group)])))
   const at=(name,round,id)=>runs[name].find(r=>r.round===round)?.rows.get(id)
@@ -121,11 +122,11 @@ async function loadRounds(group,altRound,extended=false) {
     const ids=samples.map(s=>s.id).filter(id=>r.rows.has(id)),different=ids.filter(id=>!same(r.rows.get(id).output,at(alt,altRound,id).output))
     return {round:r.round,pages:ids.length,identical:ids.length-different.length,different}
   })
-  return {runs,all,shared,pairs,pages,altRepeat}
+  return {base,alt,engines,runs,all,shared,pairs,pages,altRepeat}
 }
 
 /** 每一遍按 base 同一遍的结果决定这页是否改用 alt 配对那一遍的结果；耗时 = 所有热页的 base 耗时（paddleFirst 时）+ 改用页的 alt 耗时。 */
-function route({pages,shared},test,paddleFirst=true,total=totals,keys=totalKeys) {
+function route({base,alt,pages,shared},test,paddleFirst=true,total=totals,keys=totalKeys) {
   const warm=pages.filter(p=>p.warmEverywhere)
   return roundTotals(shared.map((round,i)=>{
     const chosen=pages.map(p=>test(p.per[base][i])?p.per[alt][i]:p.per[base][i]),moved=pages.filter(p=>test(p.per[base][i]))
@@ -133,11 +134,14 @@ function route({pages,shared},test,paddleFirst=true,total=totals,keys=totalKeys)
     return {round,routed:moved.length,routedPages:moved.map(p=>p.id),...total(chosen),wallMs}
   }),keys)
 }
-const observed=(pages,k)=>[...new Set(pages.map(p=>p.per[base][0][k]).filter(v=>v>0))].sort((a,b)=>a-b)
-const summaryFile=(group,kind)=>join(bench,'rounds',kind==='summary' && group==='zh'?'summary.json':kind+'-'+group+'.json')
+const observed=({base,pages},k)=>[...new Set(pages.map(p=>p.per[base][0][k]).filter(v=>v>0))].sort((a,b)=>a-b)
+function summaryFile(group,kind,{base,alt}) {
+  if(base!==BASE || alt!==ALT) return join(bench,'rounds',alt,kind+'-'+group+'-vs-'+base+'.json')
+  return join(bench,'rounds',kind==='summary' && group==='zh'?'summary.json':kind+'-'+group+'.json')
+}
 
-export async function roundsSummary(group='zh',{altRound}={}) {
-  const data=await loadRounds(group,altRound),{runs,all,shared,pairs}=data
+export async function roundsSummary(group='zh',{altRound,base=BASE,alt=ALT}={}) {
+  const data=await loadRounds({base,alt},group,altRound),{engines,runs,all,shared,pairs}=data
   const pages=data.pages.map(({subset,...p})=>({...p,stats:Object.fromEntries(engines.map(name=>{
     const rows=p.per[name],cer=rows.map(x=>ratio(x.textErrors,x.textChars)).filter(Number.isFinite),plainCer=rows.map(x=>ratio(x.plainErrors,x.plainChars)).filter(Number.isFinite)
     const rate=rows.map(x=>ratio(x.formulaEdits,x.formulaChars)).filter(Number.isFinite)
@@ -148,20 +152,20 @@ export async function roundsSummary(group='zh',{altRound}={}) {
       formulaBlocks:spread(rows.map(x=>x.formulaBlocks)),formulaArea:spread(rows.map(x=>x.formulaArea))}]
   }))}))
   const cer=(p,name)=>p.stats[name].cer?.mean, plainCer=(p,name)=>p.stats[name].plainCer?.mean, formula=(p,name)=>p.stats[name].formulaRate?.mean
-  const comparison=list=>({text:paired(list,cer),plain:paired(list,plainCer),textNoFormula:paired(list.filter(p=>!p.formulaTruth),cer),
-    plainFormulaPages:paired(list.filter(p=>p.formulaTruth),plainCer),formula:paired(list.filter(p=>p.formulaTruth),formula)})
+  const comparison=list=>({text:paired(data,list,cer),plain:paired(data,list,plainCer),textNoFormula:paired(data,list.filter(p=>!p.formulaTruth),cer),
+    plainFormulaPages:paired(data,list.filter(p=>p.formulaTruth),plainCer),formula:paired(data,list.filter(p=>p.formulaTruth),formula)})
   const categories=[...new Set(pages.map(p=>p.category))].sort()
   const whole=(list,name)=>roundTotals(pairs.map((pair,i)=>({round:pair[name],...totals(list.map(p=>p.per[name][i]))})))
   const variation=Object.fromEntries(engines.map(name=>[name,Object.fromEntries(['cer','plainCer','textErrors','formulaRate','formulaEdits','renderFailures','warmWallMs'].map(k=>{
     const ranges=pages.map(p=>p.stats[name][k]?.range).filter(Number.isFinite)
     return [k,{pages:ranges.length,median:median(ranges),max:Math.max(...ranges),zero:ranges.filter(r=>r===0).length}]
   }))]))
-  const routed=(test,paddleFirst)=>route({pages,shared},test,paddleFirst)
+  const routed=(test,paddleFirst)=>route({base,alt,pages,shared},test,paddleFirst)
   const routing=[
     {rule:'none',...routed(()=>false)},
-    {rule:'all-lighton',...routed(()=>true,false)},
-    ...observed(pages,'formulaBlocks').map(k=>({rule:'formulaBlocks>='+k,threshold:k,...routed(f=>f.formulaBlocks>=k)})),
-    ...observed(pages,'formulaArea').map(t=>({rule:'formulaArea>='+t.toFixed(4),threshold:t,...routed(f=>f.formulaArea>=t)})),
+    {rule:'all-'+alt,...routed(()=>true,false)},
+    ...observed({base,pages},'formulaBlocks').map(k=>({rule:'formulaBlocks>='+k,threshold:k,...routed(f=>f.formulaBlocks>=k)})),
+    ...observed({base,pages},'formulaArea').map(t=>({rule:'formulaArea>='+t.toFixed(4),threshold:t,...routed(f=>f.formulaArea>=t)})),
     {rule:'renderFailure',...routed(f=>f.renderFailures>0)},
     {rule:'cleanFailure',...routed(f=>f.cleanFailures>0)},
     {rule:'truncated',...routed(f=>f.truncated)},
@@ -180,7 +184,7 @@ export async function roundsSummary(group='zh',{altRound}={}) {
     })),
     variation,routing,
     pageStats:pages.map(({per,...rest})=>rest)}
-  await save(summaryFile(group,'summary'),payload)
+  await save(summaryFile(group,'summary',data),payload)
   console.log(JSON.stringify({rounds:shared,incompleteRounds:payload.incompleteRounds,pages:pages.length,comparison:payload.comparison},null,2))
 }
 
@@ -188,8 +192,8 @@ export async function roundsSummary(group='zh',{altRound}={}) {
  * 补充比较和按语言加条件的路由，写 rounds/routing-<组>.json。latin 是 base 正文块（去掉公式）里拉丁字母占全部字母的比例，没有字母的页不算拉丁字母为主。
  * 配对比较里 KaTeX 通过率只计两个引擎都输出了公式的页，插图命中只计真值有插图的页；通过率和命中数大的算更好，其余小的算更好。
  */
-export async function roundsRouting(group='zh',{altRound}={}) {
-  const data=await loadRounds(group,altRound,true),{shared,pairs,pages}=data
+export async function roundsRouting(group='zh',{altRound,base=BASE,alt=ALT}={}) {
+  const data=await loadRounds({base,alt},group,altRound,true),{engines,shared,pairs,pages}=data
   const latin=f=>f.letters?f.latinLetters/f.letters:null, isLatin=f=>latin(f)>LATIN_MAJORITY
   const per=fn=>(p,name)=>mean(p.per[name].map(fn).filter(Number.isFinite))
   const metrics={
@@ -205,18 +209,18 @@ export async function roundsRouting(group='zh',{altRound}={}) {
     truncated:[per(x=>Number(x.truncated))],
     warmWallMs:[per(x=>x.wallMs),false,p=>p.warmEverywhere],
   }
-  const compare=list=>Object.fromEntries(Object.entries(metrics).map(([k,[value,higher=false,keep=()=>true]])=>[k,paired(list.filter(keep),value,higher)]))
+  const compare=list=>Object.fromEntries(Object.entries(metrics).map(([k,[value,higher=false,keep=()=>true]])=>[k,paired(data,list.filter(keep),value,higher)]))
   const sets=list=>({all:compare(list),formulaPages:compare(list.filter(p=>p.formulaTruth)),noFormulaPages:compare(list.filter(p=>!p.formulaTruth))})
   const by=k=>Object.fromEntries([...new Set(pages.map(p=>p[k]))].sort().map(v=>{const list=pages.filter(p=>p[k]===v);return [v,{pages:list.length,...compare(list)}]}))
   const whole=(list,name)=>roundTotals(pairs.map((pair,i)=>({round:pair[name],...extendedTotals(list.map(p=>p.per[name][i]))})),extendedKeys)
   const ranges=k=>{const r=pages.map(p=>spread(p.per[base].map(k).filter(Number.isFinite))?.range).filter(Number.isFinite);return {pages:r.length,median:median(r),max:Math.max(...r),zero:r.filter(x=>x===0).length}}
-  const routed=(test,paddleFirst)=>route({pages,shared},test,paddleFirst,extendedTotals,extendedKeys)
+  const routed=(test,paddleFirst)=>route({base,alt,pages,shared},test,paddleFirst,extendedTotals,extendedKeys)
   const routing=[
     {rule:'none',...routed(()=>false)},
-    {rule:'all-lighton',...routed(()=>true,false)},
+    {rule:'all-'+alt,...routed(()=>true,false)},
     {rule:'latin',...routed(isLatin)},
-    ...observed(pages,'formulaBlocks').map(k=>({rule:'latin&formulaBlocks>='+k,threshold:k,...routed(f=>isLatin(f) && f.formulaBlocks>=k)})),
-    ...observed(pages,'formulaArea').map(t=>({rule:'latin&formulaArea>='+t.toFixed(4),threshold:t,...routed(f=>isLatin(f) && f.formulaArea>=t)})),
+    ...observed({base,pages},'formulaBlocks').map(k=>({rule:'latin&formulaBlocks>='+k,threshold:k,...routed(f=>isLatin(f) && f.formulaBlocks>=k)})),
+    ...observed({base,pages},'formulaArea').map(t=>({rule:'latin&formulaArea>='+t.toFixed(4),threshold:t,...routed(f=>isLatin(f) && f.formulaArea>=t)})),
   ]
   const rows=list=>Object.fromEntries(['textErrors','plainErrors','formulaEdits','cleanFormulaEdits','substringFormulaEdits','outputs','renderFailures','cleanFailures','truncated','formulaBlocks','formulaArea','letters','latinLetters']
     .map(k=>[k,list.map(x=>x[k]??null)]).concat([['warmWallMs',list.map(x=>x.cold?null:x.wallMs)],['figures',list.map(x=>x.figures??null)]]))
@@ -232,6 +236,6 @@ export async function roundsRouting(group='zh',{altRound}={}) {
     comparison:sets(pages),byCategory:by('category'),bySubset:by('subset'),
     variation:{[base]:{cleanFormulaRate:ranges(x=>ratio(x.cleanFormulaEdits,x.formulaChars)),cleanFormulaEdits:ranges(x=>x.cleanFormulaEdits)}},
     routing}
-  await save(summaryFile(group,'routing'),payload)
+  await save(summaryFile(group,'routing',data),payload)
   console.log(JSON.stringify({rounds:shared,latinPages:payload.latin.latinPages,comparison:payload.comparison.all},null,2))
 }
