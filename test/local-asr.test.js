@@ -22,13 +22,50 @@ test('MOSS 参数固定 MLX 和 FP16，模型不完整时绝不启动', async ()
   const calls = []
   const io = { assertModel: async () => {}, runLocal: async (command, args, options) => { calls.push({ command, args, options }); return { stdout: 'Segments:\n[0s-1s][S01] 好', stderr: '' } } }
   const engine = createMoss({ io, modelDir: '/models/moss' })
-  await engine.transcribe({ audioPath: '/audio.wav', chunk: { start: 0, end: 600 }, config: { command: '/speech', maxTokensPerMinute: 700, timeoutSeconds: 900, model: 'int5' } })
+  await engine.transcribe({ audioPath: '/audio.wav', chunk: { start: 0, end: 600 }, config: { command: '/speech', maxTokensPerMinute: 700, minTokens: 256, timeoutSeconds: 900, model: 'int5' } })
   assert.deepEqual(calls[0].args.slice(0, 8), ['transcribe', '/audio.wav', '--engine', 'moss', '--backend', 'mlx', '--model', '/models/moss'])
   assert.ok(calls[0].args.includes('7000'))
   assert.deepEqual(calls[0].args.slice(-2), ['--kv-cache', 'fp16'])
   io.assertModel = async () => { throw Error('模型文件不完整') }
   await assert.rejects(engine.transcribe({ audioPath: '/audio.wav', chunk: { start: 0, end: 1 }, config: {} }), /不完整/)
   assert.equal(calls.length, 1)
+})
+
+test('MOSS 的生成上限按时长折算并保底 minTokens：几秒的片段也给够一句的时间戳、说话人和正文', async () => {
+  const caps = []
+  const io = { assertModel: async () => {}, runLocal: async (_command, args) => { caps.push(Number(args[args.indexOf('--max-tokens') + 1])); return { stdout: 'Segments:\n[0.06s-1.90s][S01] 你告诉我你数过每一块芯片吗', stderr: '' } } }
+  const engine = createMoss({ io, modelDir: '/models/moss' })
+  const config = { command: '/speech', maxTokensPerMinute: 700, minTokens: 256, timeoutSeconds: 900 }
+  const tail = await engine.transcribe({ audioPath: '/tail.wav', chunk: { start: 954.51, end: 956.45 }, config })
+  await engine.transcribe({ audioPath: '/chunk.wav', chunk: { start: 0, end: 40 }, config })
+  assert.deepEqual(caps, [256, 467])
+  assert.equal(tail.segments.length, 1)
+})
+
+test('MOSS 达到生成上限时用两倍上限重跑整段一次，换成重跑的结果；重跑仍截断时照实说明，重跑失败保留第一次的结果', async () => {
+  const truncated = { stdout: 'Segments:\n[0.00s-38.06s][S01] 好你现在在宣誓', stderr: 'Warning: generation stopped at maximumTokens' }
+  const complete = { stdout: 'Segments:\n[0.00s-38.06s][S01] 好你现在在宣誓\n[38.10s-39.92s][S02] 你告诉我你数过每一块芯片吗', stderr: '' }
+  const config = { command: '/speech', maxTokensPerMinute: 700, minTokens: 256, timeoutSeconds: 900 }
+  const transcribe = async outputs => {
+    const caps = []
+    const io = { assertModel: async () => {}, runLocal: async (_command, args) => { caps.push(Number(args[args.indexOf('--max-tokens') + 1])); const next = outputs.shift(); if (next instanceof Error) throw next; return next } }
+    return { caps, result: await createMoss({ io, modelDir: '/models/moss' }).transcribe({ audioPath: '/chunk.wav', chunk: { start: 916.45, end: 956.45 }, config }) }
+  }
+  const fixed = await transcribe([truncated, complete])
+  assert.deepEqual(fixed.caps, [467, 934])
+  assert.equal(fixed.result.truncated, false)
+  assert.deepEqual(fixed.result.segments.map(s => s.text), ['好你现在在宣誓', '你告诉我你数过每一块芯片吗'])
+  assert.equal(fixed.result.warnings[0], 'MOSS 达到生成上限，已用两倍上限重跑这一段。')
+  const still = await transcribe([truncated, truncated])
+  assert.equal(still.result.truncated, true)
+  assert.equal(still.result.warnings[0], 'MOSS 用两倍上限重跑后仍达到生成上限，结果可能截断。')
+  assert.equal(still.caps.length, 2)
+  const failed = await transcribe([truncated, Error('timeout')])
+  assert.equal(failed.result.truncated, true)
+  assert.deepEqual(failed.result.segments.map(s => s.text), ['好你现在在宣誓'])
+  assert.ok(failed.result.warnings.includes('MOSS 用两倍上限重跑失败，保留第一次的结果。'))
+  const complete1 = await transcribe([complete])
+  assert.deepEqual(complete1.caps, [467])
 })
 
 test('尾部覆盖不足只重跑一次并把重跑时间偏移回原段', async () => {
