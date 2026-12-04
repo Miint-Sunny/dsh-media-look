@@ -3,7 +3,7 @@ import assert from 'node:assert/strict'
 import { mkdtemp, readFile, realpath, rm, stat } from 'node:fs/promises'
 import { join } from 'node:path'
 import { tmpdir } from 'node:os'
-import { createDownloadIo } from '../lib/download-io.js'
+import { createDownloadIo, ytDlpError } from '../lib/download-io.js'
 import { createIo } from '../lib/io.js'
 import { PASSWORDS, browserFixture } from './support/browser-fixture.js'
 import { tempDir } from './support/temp-dir.js'
@@ -87,3 +87,30 @@ for (const operation of ['metadata', 'download']) {
     if (operation === 'download') await io.removeIncomplete({ id: 'fixture' })
   })
 }
+
+test('下载视频时按 10 MB 分块请求，读元信息时不分块；yt-dlp 失败时报错带上它最后一条 ERROR 的原因，不带下载地址', async () => {
+  const dir = await tempDir('look-download-chunk-')
+  const config = {
+    cache: { dir: join(dir, 'cache') }, ffmpegPath: 'fixture-ffmpeg',
+    process: { timeoutSeconds: 120, maxOutputMB: 1, killGraceMs: 50 },
+    download: { dir: join(dir, 'downloads'), command: 'fixture-yt-dlp', timeoutSeconds: 3, socketTimeoutSeconds: 1, retries: 0, maxFileMB: 1, visualHeight: 720,
+      allowedHosts: ['www.bilibili.com', 'bilibili.com', 'b23.tv'], cookiesFile: '', cookiesFromBrowser: '' },
+  }
+  const observed = []
+  // 只替换外部程序：yt-dlp 照哔哩哔哩 Akamai 镜像拒绝整段请求时的输出失败。
+  const mediaIo = createIo(config, { run: async (command, args) => {
+    observed.push(args)
+    throw Object.assign(Error('yt-dlp failed'), { exitCode: 1, stderr: '[debug] Invoking http downloader on "https://upos-hz-mirrorakam.akamaized.net/v.m4s?upsig=secret"\nERROR: unable to download video data: HTTP Error 403: Forbidden\n' })
+  } })
+  const io = createDownloadIo(config, mediaIo, { platform: 'darwin' })
+  await io.initialize()
+  await assert.rejects(io.download({ id: 'fixture', url: 'https://www.bilibili.com/video/BV1fixture' }, 720), error =>
+    error.message === 'yt-dlp 执行失败（退出码 1：unable to download video data: HTTP Error 403: Forbidden），请检查链接、下载用的 Cookie 和站点支持情况')
+  await io.removeIncomplete({ id: 'fixture' })
+  await assert.rejects(io.metadata('https://www.bilibili.com/video/BV1fixture'), /HTTP Error 403/)
+  const [download, metadata] = observed
+  assert.equal(download[download.indexOf('--http-chunk-size') + 1], '10M')
+  assert.equal(metadata.includes('--http-chunk-size'), false)
+  assert.equal(ytDlpError('ERROR: [BiliBili] BV1: 下载失败 https://example.test/a?token=x\nERROR: 最后一条 https://example.test/b?sign=y\n'), '最后一条 <链接>')
+  assert.equal(ytDlpError(undefined), '')
+})
