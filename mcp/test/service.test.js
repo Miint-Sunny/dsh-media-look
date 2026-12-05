@@ -12,11 +12,11 @@ import { createJobs } from '../../lib/look/jobs.js'
 import { createPathGuard } from '../../lib/look/paths.js'
 import { createLookService } from '../../lib/look/service.js'
 
-async function setup({ waitSeconds = 40, testDelayMs = 0, av = fakeAv(), web = fakeWeb(), docs = fakeDocs(), run = async () => { throw Error('sips not expected') } } = {}) {
+async function setup({ waitSeconds = 40, testDelayMs = 0, av = fakeAv(), web = fakeWeb(), docs = fakeDocs(), run = async () => { throw Error('sips not expected') }, probe, settings = {} } = {}) {
   const dir = await realpath(await tempDir('media-look-service-'))
-  const config = createConfig(Schema).resolveConfig({ deniedPaths: [] })
+  const config = createConfig(Schema).resolveConfig({ deniedPaths: [], ...settings })
   const guard = createPathGuard({ allowedRoots: [dir], deniedPaths: [], cwd: dir, home: dir, configFile: join(dir, 'config.json') })
-  const service = createLookService({ config, guard, sharp, run, jobs: createJobs({ keepMs: 60000 }), tmpDir: dir, waitMs: waitSeconds * 1000, testDelayMs, av, web, docs, guardWrite: target => guard.resolveWritable(target) })
+  const service = createLookService({ config, guard, sharp, run, probe, jobs: createJobs({ keepMs: 60000 }), tmpDir: dir, waitMs: waitSeconds * 1000, testDelayMs, av, web, docs, guardWrite: target => guard.resolveWritable(target) })
   const png = (width, height) => sharp({ create: { width, height, channels: 3, background: '#88aacc' } }).png().toBuffer()
   return { dir, service, png, av }
 }
@@ -288,4 +288,40 @@ test('下一步中的特殊路径可解析并再次用于真实图片放大',asy
     assert.equal(zoom.kind,'image',zoom.lines.join(' '))
     assert.equal(zoom.images.length,1)
   }
+})
+
+test('m4s 等音视频扩展名交给音视频层；不认识的扩展名先用 ffprobe 判断是不是音视频', async () => {
+  const probed = []
+  const probe = async path => {
+    probed.push(path)
+    if (path.endsWith('.bin')) return { hasAudio: true, hasVideo: false, container: 'mov,mp4,m4a,3gp,3g2,mj2', durationSec: 600 }
+    if (path.endsWith('.still')) return { hasAudio: false, hasVideo: true, container: 'png_pipe', durationSec: null }
+    throw Error('ffprobe 未返回媒体流')
+  }
+  const { dir, service, av, png } = await setup({ probe })
+  await writeFile(join(dir, '30280.m4s'), 'x')
+  await writeFile(join(dir, 'audio.bin'), 'x')
+  await writeFile(join(dir, 'picture.still'), await png(8, 8))
+  assert.equal((await service.look({ target: '30280.m4s' })).title, '【look】')
+  assert.equal(av.calls[0][1].realPath, join(dir, '30280.m4s'))
+  assert.deepEqual(probed, [])
+  assert.equal((await service.look({ target: 'audio.bin' })).title, '【look】')
+  assert.equal(av.calls[1][1].realPath, join(dir, 'audio.bin'))
+  // ffprobe 把单张图片也读成画面，不算音视频，照旧按图片看。
+  assert.match((await service.look({ target: 'picture.still' })).title, /^【图片】8×8/)
+  assert.equal(av.calls.length, 2)
+  assert.deepEqual(probed, [join(dir, 'audio.bin'), join(dir, 'picture.still')])
+})
+
+test('超过图片上限时只有图片提图片上限，不认识类型的大文件说明无法识别', async () => {
+  const { dir, service } = await setup({ probe: async () => { throw Error('ffprobe 未返回媒体流') }, settings: { look: { image: { maxInputMB: 1 } } } })
+  const bytes = Buffer.alloc(2 * 1024 * 1024)
+  await writeFile(join(dir, 'huge.png'), bytes)
+  await writeFile(join(dir, 'blob.dat'), bytes)
+  const image = await service.look({ target: 'huge.png' })
+  assert.equal(image.code, 'too_large')
+  assert.equal(image.lines[0], '图片大小为 2.0 MB，超过上限 1 MB（配置项 look.image.maxInputMB）')
+  const blob = await service.look({ target: 'blob.dat' })
+  assert.equal(blob.code, 'unsupported')
+  assert.equal(blob.lines[0], '无法识别 blob.dat 的类型（2.0 MB）：扩展名不是已知的图片、文档或音视频，ffprobe 未检测到音频或视频流')
 })

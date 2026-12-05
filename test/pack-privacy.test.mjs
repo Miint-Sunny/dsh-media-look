@@ -1,6 +1,7 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { userInfo } from 'node:os'
+import { homedir, userInfo } from 'node:os'
+import { assertNoLocalAccount } from '../scripts/pack-mcp.mjs'
 import { assertNoPersonalBytes } from './support/pack-privacy.mjs'
 
 const account = userInfo().username
@@ -24,4 +25,11 @@ for (const [label, value] of [
 
 test('archive privacy accepts distributable runtime bytes', () => {
   assert.doesNotThrow(() => assertNoPersonalBytes(Buffer.from('package/lib/index.js\0export const name = "public-plugin"')))
+})
+
+test('the MCP bundle check rejects the packing account and home path and accepts ordinary bytes', () => {
+  // Without --uname/--gname the system tar writes the file owner's account name into every header.
+  assert.throws(() => assertNoLocalAccount(Buffer.from(`media-look-mcp/package.json\0${account}\0staff\0`)), /本机账号名/)
+  assert.throws(() => assertNoLocalAccount(Buffer.from(`media-look-mcp/lib/x.js\0${homedir()}/x`)), /本机/)
+  assert.doesNotThrow(() => assertNoLocalAccount(Buffer.from('media-look-mcp/package.json\0\0export const ok = true')))
 })

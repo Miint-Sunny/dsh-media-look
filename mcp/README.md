@@ -58,11 +58,13 @@ MCP 客户端一般给每个会话各起一个服务器进程。服务器启动�
 - `look(target, about?, dryRun?, language?, engine?, assist?)`：查看媒体。`target` 是本机路径、公开网页或允许视频网站的链接，也可以是 `screen`、`screen:2`、`window`、`window:3`（屏幕截图需要 macOS 的「屏幕录制」权限，授予运行本服务器的客户端，如终端）。`about` 写想找什么；`dryRun` 只探测大小、时长、预计耗时和费用。
 - `look_zoom(target, at, language?, engine?, assist?)`：按位置查看细节。`at` 的写法：页 `p3`，章节 `sec2.1`，图片 `img3`，选区 `@x,y,w,h`（四个数是 0 到 1 的相对坐标，左上角是 `0,0`），时间 `1:20-1:45`，表格 `Sheet1!A1:F20`，文件夹和压缩包条目 `item3`。
 - `look_find(target, query, language?, engine?)`：搜索文档、图片、网页或音视频，返回页、框、小节、单元格或时间段。文件夹和 ZIP 压缩包只按文件名搜索。
-- `look_fetch(target, saveTo?, focus?)`：本机文档导出 Markdown；网页导出 Markdown 和截图；也可下载视频或保存文件直链（直链必须给 `saveTo`，不覆盖已有文件）。`focus` 取 `auto`、`speech`（低清晰度）或 `visual`（高清晰度）。
+- `look_fetch(target, saveTo?, focus?)`：本机文档导出 Markdown；网页导出 Markdown 和截图；也可下载视频或保存文件直链（直链必须给 `saveTo`，不覆盖已有文件）。`focus` 取 `auto`、`speech`（低清晰度）、`visual`（高清晰度）或 `audio`（只下载音频，时长上限单独设置，见 `download.maxAudioMinutes`；下载后对同一个链接调用 `look` 即可转写）。
 
 `engine` 选择音视频转写引擎，省略时按电源和网络决定；云端引擎会上传音频并计费。`assist` 取 `ocr`、`layout`、`cloud`，说明见[文档和辅助识别](../README.md#文档和辅助识别)。
 
 结果是一段文字加若干图片块，末尾的「下一步」列出可以直接使用的调用。耗时较长的任务（长视频转写、下载）在 `mcp.waitSeconds`（默认 40）秒内先返回「后台运行中」，任务在后台继续，用相同参数再次调用即可获取结果。`look_zoom` 的图片带 `_meta` 的 `codex/imageDetail: original`，让 Codex 按原图细节查看。
+
+连接时服务器把使用说明作为服务器说明（`instructions`）交给客户端，内容和 DSH 入口的 skill「media-look」相同（`lib/look/guide.js`）。
 
 ## 配置
 

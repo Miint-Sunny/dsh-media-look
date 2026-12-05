@@ -218,9 +218,25 @@ test('Gemini 上传文件清理失败时，原来的错误仍然保留', async (
   }
 })
 
-test('时间戳略超分段末尾时截到末尾，超出容差才判无效', () => {
+test('时间戳超出分段末尾时截到末尾，超出容差的写进警告', () => {
   const chunk = { index: 2, start: 100, end: 160 }
   const result = offsetTranscript({ timing: 'model', segments: [{ start: 59.5, end: 60.8, text: '尾句', speaker: 'S01' }] }, chunk, 1)
   assert.deepEqual(result.segments[0], { start: 159.5, end: 160, text: '尾句', speaker: 'c2:S01', chunk: 2 })
-  assert.throws(() => offsetTranscript({ timing: 'model', segments: [{ start: 59, end: 61.5, text: '越界' }] }, chunk, 1), /无效/)
+  assert.equal(result.warnings, undefined)
+  const over = offsetTranscript({ timing: 'model', segments: [{ start: 59, end: 61.5, text: '越界' }], warnings: ['引擎自己的警告'] }, chunk, 1)
+  assert.deepEqual(over.segments.map(s => [s.start, s.end]), [[159, 160]])
+  assert.deepEqual(over.warnings, ['引擎自己的警告', '转写结果中有 1 句的结束时间超出分段音频末尾（160 秒）1 秒以上，已截到末尾，这几句可能不准确'])
+})
+
+test('fix#297 MOSS 在音频结束后多写的句子丢弃，整段结果保留；时间本身无效时仍整段无效', () => {
+  // 12-05 访谈第 4 段的真实输出：600 秒的音频，最后两句是 599.41–602.83 和 603.06–609.94。
+  const chunk = { index: 4, start: 2096.7, end: 2696.7 }
+  const segments = [{ start: 0.5, end: 12, text: '正文', speaker: 'S01' }, { start: 599.41, end: 602.83, text: '跨过末尾', speaker: 'S02' }, { start: 603.06, end: 609.94, text: '末尾之后', speaker: 'S02' }]
+  const result = offsetTranscript({ timing: 'model', segments }, chunk, 1)
+  assert.deepEqual(result.segments.map(s => s.text), ['正文', '跨过末尾'])
+  assert.equal(result.segments[1].end, 2696.7)
+  assert.deepEqual(result.warnings, ['转写结果中有 1 句开始于分段音频结束（2696.7 秒）之后，已丢弃', '转写结果中有 1 句的结束时间超出分段音频末尾（2696.7 秒）1 秒以上，已截到末尾，这几句可能不准确'])
+  for (const bad of [{ start: 5, end: 2, text: '倒序' }, { start: -1, end: 2, text: '负数' }, { start: 1, end: Infinity, text: '无穷' }, { start: 1, end: 2, text: 3 }]) {
+    assert.throws(() => offsetTranscript({ timing: 'model', segments: [bad] }, chunk, 1), /无效/)
+  }
 })

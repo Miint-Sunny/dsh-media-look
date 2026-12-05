@@ -9,6 +9,7 @@ import { tmpdir } from 'node:os'
 import { dirname, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import sharp from 'sharp'
+import { GUIDE } from '../../lib/look/guide.js'
 import { lazyRuntime } from '../server.js'
 
 const server = join(dirname(fileURLToPath(import.meta.url)), '..', 'server.js')
@@ -59,6 +60,8 @@ test('MCP 入口：列工具、看图、放大，坏位置报错，stdout 只有
   t.after(mcp.stop)
   const init = await mcp.request('initialize', { protocolVersion: '2025-06-18', capabilities: {}, clientInfo: { name: 'e2e', version: '1' } })
   assert.equal(init.result.serverInfo.name, 'media-look')
+  // 使用说明作为服务器说明交给客户端，客户端放进模型的系统提示。
+  assert.equal(init.result.instructions, GUIDE)
   mcp.notify('notifications/initialized')
 
   const list = await mcp.request('tools/list', {})

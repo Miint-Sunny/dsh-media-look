@@ -1,6 +1,6 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { mkdtemp, readFile, realpath, rm, stat } from 'node:fs/promises'
+import { mkdtemp, readFile, realpath, rm, stat, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
 import { tmpdir } from 'node:os'
 import { createDownloadIo, ytDlpError } from '../lib/download-io.js'
@@ -113,4 +113,34 @@ test('下载视频时按 10 MB 分块请求，读元信息时不分块；yt-dlp 
   assert.equal(metadata.includes('--http-chunk-size'), false)
   assert.equal(ytDlpError('ERROR: [BiliBili] BV1: 下载失败 https://example.test/a?token=x\nERROR: 最后一条 https://example.test/b?sign=y\n'), '最后一条 <链接>')
   assert.equal(ytDlpError(undefined), '')
+})
+
+test('只下载音频：yt-dlp 取 bestaudio、不合并画面，照样按 10 MB 分块；元信息给出音频的大小估算', async () => {
+  const dir = await tempDir('look-download-audio-')
+  const url = 'https://www.bilibili.com/video/BV1fixture'
+  const config = {
+    cache: { dir: join(dir, 'cache') }, ffmpegPath: 'fixture-ffmpeg',
+    process: { timeoutSeconds: 120, maxOutputMB: 1, killGraceMs: 50 },
+    download: { dir: join(dir, 'downloads'), command: 'fixture-yt-dlp', timeoutSeconds: 3, socketTimeoutSeconds: 1, retries: 0, maxFileMB: 10, speechHeight: 480, visualHeight: 720,
+      allowedHosts: ['www.bilibili.com', 'bilibili.com', 'b23.tv'], cookiesFile: '', cookiesFromBrowser: '' },
+  }
+  const observed = []
+  // 只替换外部程序：元信息里有一路画面、一路音频；下载时按 -o 写一个音频文件并打印路径。
+  const mediaIo = createIo(config, { run: async (_command, args) => {
+    observed.push(args)
+    if (args.includes('--dump-single-json')) return { stdout: JSON.stringify({ webpage_url: url, title: 't', duration: 100, formats: [{ vcodec: 'avc1', acodec: 'none', height: 480, filesize: 5000 }, { vcodec: 'none', acodec: 'mp4a', tbr: 64 }] }) }
+    const out = args[args.indexOf('-o') + 1].replace('%(ext)s', 'm4a')
+    await writeFile(out, 'audio')
+    return { stdout: `${out}\n` }
+  } })
+  const io = createDownloadIo(config, mediaIo, { platform: 'darwin' })
+  await io.initialize()
+  assert.equal((await io.metadata(url)).estimates.audio, 64 * 100 * 125)
+  const file = await io.download({ id: 'audio', url }, null, undefined, { audio: true })
+  const args = observed.at(-1)
+  assert.equal(args[args.indexOf('-f') + 1], 'bestaudio')
+  assert.equal(args.includes('--merge-output-format'), false)
+  assert.equal(args[args.indexOf('--http-chunk-size') + 1], '10M')
+  assert.match(file.path, /media\.m4a$/)
+  await io.removeIncomplete({ id: 'audio' })
 })

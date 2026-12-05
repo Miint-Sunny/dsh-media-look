@@ -1,7 +1,7 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import { parseMoss, createMoss } from '../lib/asr/moss.js'
-import { transcribeWithCoverage, speechWarnings } from '../lib/asr/index.js'
+import { runAsrChain, transcribeWithCoverage, speechWarnings } from '../lib/asr/index.js'
 
 test('MOSS 只读取 Segments 段并识别退出码零的截断警告', () => {
   const result = parseMoss('加载模型\nText: 汇总\nSegments:\n  [0.48s-1.66s][S01] 你好\n  [2.00s-3.10s][S02] 请讲\nRTF: 0.2\n', 'Warning: generation stopped at max_tokens')
@@ -55,15 +55,15 @@ test('MOSS 达到生成上限时用两倍上限重跑整段一次，换成重跑
   assert.deepEqual(fixed.caps, [467, 934])
   assert.equal(fixed.result.truncated, false)
   assert.deepEqual(fixed.result.segments.map(s => s.text), ['好你现在在宣誓', '你告诉我你数过每一块芯片吗'])
-  assert.equal(fixed.result.warnings[0], 'MOSS 达到生成上限，已用两倍上限重跑这一段。')
+  assert.equal(fixed.result.warnings[0], 'MOSS 达到生成上限，已用两倍上限重新转写该分段。')
   const still = await transcribe([truncated, truncated])
   assert.equal(still.result.truncated, true)
-  assert.equal(still.result.warnings[0], 'MOSS 用两倍上限重跑后仍达到生成上限，结果可能截断。')
+  assert.equal(still.result.warnings[0], 'MOSS 用两倍上限重新转写后仍达到生成上限，结果可能不完整。')
   assert.equal(still.caps.length, 2)
   const failed = await transcribe([truncated, Error('timeout')])
   assert.equal(failed.result.truncated, true)
   assert.deepEqual(failed.result.segments.map(s => s.text), ['好你现在在宣誓'])
-  assert.ok(failed.result.warnings.includes('MOSS 用两倍上限重跑失败，保留第一次的结果。'))
+  assert.ok(failed.result.warnings.includes('MOSS 用两倍上限重新转写失败，保留首次结果。'))
   const complete1 = await transcribe([complete])
   assert.deepEqual(complete1.caps, [467])
 })
@@ -76,7 +76,20 @@ test('尾部覆盖不足只重跑一次并把重跑时间偏移回原段', async
   assert.equal(starts.length, 2)
   assert.deepEqual(result.segments.map(s => s.start), [0, 10])
   assert.deepEqual(result.gaps.map(g => [g.start, g.end]), [[20, 60]])
-  assert.match(result.warnings.join(''), /重跑/)
+  assert.match(result.warnings.join(''), /重新转写/)
+})
+
+test('引擎在分段音频结束后多写的句子不算覆盖：尾部没有转写出来时照常重新转写并记缺失区间', async () => {
+  const starts = []
+  // 真实的话到 30 秒为止，30–60 秒没有转写出来；引擎在音频结束后又多写了一句（开始于 60.5 秒，随后会丢弃）。重新转写的那一段什么也没有返回。
+  const engine = { transcribe: async ({ chunk }) => {
+    starts.push(chunk.start)
+    return { timing: 'model', segments: chunk.start > 0 ? [] : [{ start: 0, end: 10, text: '第一句' }, { start: 20, end: 30, text: '第二句' }, { start: 60.5, end: 69, text: '多写的一句' }] }
+  } }
+  const io = { withAudio: async (_path, _chunk, action) => action('/tail.wav') }
+  const result = await transcribeWithCoverage(engine, { audioPath: '/a.wav', chunk: { index: 0, start: 0, end: 60 }, config: {} }, { io, silence: [], toleranceSeconds: 15 })
+  assert.deepEqual(starts, [0, 30])
+  assert.deepEqual(result.gaps, [{ start: 30, end: 60, reason: '模型提前结束，重新转写后仍未覆盖' }])
 })
 
 test('尾部静音不触发重跑，疑似音乐与相邻重复只警告不删除', async () => {
@@ -99,4 +112,13 @@ test('疑似音乐按长而稀疏的句子标出，疑似重复只看相邻分�
   assert.match(warnings, /疑似音乐：0 秒–60 秒/)
   assert.match(warnings, /疑似重复：「谢谢大家观看」在 60 秒 和 120 秒/)
   assert.doesNotMatch(warnings, /嗯嗯/)
+})
+
+test('引擎写出的句子都在分段音频结束之后：这一段记整段缺失区间，不当成没有声音的成功分段', async () => {
+  const engine = { id: 'gemini', location: 'cloud', transcribe: async () => ({ timing: 'model', segments: [{ start: 60.5, end: 69, text: '多写的一句' }] }) }
+  const config = { offlineOnly: false, asr: { gemini: { model: 'fake' } }, audio: { coverageToleranceSeconds: 15 } }
+  const io = { withAudio: async (_path, _chunk, action) => action('/tail.wav') }
+  const result = await runAsrChain([engine], { audioPath: '/a.wav', chunk: { index: 0, start: 0, end: 60 } }, { config, io, silence: [] })
+  assert.deepEqual(result.gaps, [{ start: 0, end: 60, reason: '识别文字都在分段音频结束之后' }])
+  assert.match(result.warnings.join(''), /都在分段音频结束之后/)
 })

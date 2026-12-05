@@ -220,3 +220,100 @@ test('在线视频仅探测：最后一行写下载时带哪里的 Cookie，浏�
   assert.equal((await lines({ kind: 'file' })).at(-1), '已为该网站登记 Cookie 副本')
   assert.equal((await lines({ kind: 'none' })).at(-1), '未设置下载用的 Cookie，需要登录才能查看的内容可能无法获取')
 })
+
+/** 十段转写，每段 10 秒、一行 22 个字：「[0:00-0:10] 甲乙丙丁戊己庚辛壬癸」。 */
+const TEN = Array.from({ length: 10 }, (_, index) => ({ start: index * 10, end: index * 10 + 10, text: '甲乙丙丁戊己庚辛壬癸' }))
+const CHUNK = [{ start: 0, end: 125, status: 'ok', engine: 'moss', destination: '本机' }]
+const small = createConfig(Schema).resolveConfig({ look: { budget: { textChars: 100 } } })
+
+test('转写超过字数上限时写明读到哪里，下一步先给接着读的 look_zoom', async () => {
+  const media = fakeMedia({ overview: { manifest: { transcript: { chunks: CHUNK, gaps: [], segments: TEN }, warnings: [] } } })
+  const result = await createAv({ media, config: small, environment: environment() }).look(file, { target: 't.mp4' }, {})
+  // 前四行连换行共 92 字，第五行放不完整，从它的开始 0:40 接着读；下一段和已返回的一样长，至少 1 分钟。
+  assert.ok(result.lines.includes('转写文字超过 100 字，已返回 0:00 到 0:40 的部分，还有 129 字未返回'), result.lines.join('\n'))
+  assert.ok(!result.lines.some(line => line.startsWith('文字过长')))
+  assert.equal(result.next[0], `look_zoom(target="t.mp4", at='0:40-1:40') 继续读取 0:40 之后的转写`)
+})
+
+test('放大的时间段转写超过字数上限时，下一步接着读这一段里剩下的部分', async () => {
+  const media = fakeMedia()
+  media.transcribe = async () => ({ manifest: { transcript: { chunks: CHUNK, gaps: [], segments: TEN } }, estimatedCostYuan: 0, destinations: ['本机'] })
+  const result = await createAv({ media, config: small, environment: environment() }).zoom(file, parseAnchor('0:00-1:40'), { target: 't.mp4' }, {})
+  assert.ok(result.lines.includes('转写文字超过 100 字，已返回 0:00 到 0:40 的部分，还有 129 字未返回'), result.lines.join('\n'))
+  assert.equal(result.next[0], `look_zoom(target="t.mp4", at='0:40-1:40') 继续读取 0:40 之后的转写`)
+  const whole = await createAv({ media, config, environment: environment() }).zoom(file, parseAnchor('0:00-1:40'), { target: 't.mp4' }, {})
+  assert.ok(!whole.lines.some(line => line.startsWith('转写文字超过')))
+  assert.ok(!whole.next.some(step => step.includes('接着读')))
+})
+
+test('有一行自己就超过字数上限时不给继续读取的位置，写明还有多少字未返回', async () => {
+  // 第五个分段是一整段没有时间戳的文字，一行 362 个字；上限 100 字，从它的开始读也读不完。
+  const transcript = { chunks: CHUNK, gaps: [], segments: [...TEN.slice(0, 4), { start: 40, end: 100, text: '这一段是一整段文字没有时间戳'.repeat(25) }] }
+  const media = fakeMedia({ overview: { manifest: { transcript, warnings: [] } } })
+  media.transcribe = async () => ({ manifest: { transcript }, estimatedCostYuan: 0, destinations: ['本机'], processingComplete: true })
+  const av = createAv({ media, config: small, environment: environment() })
+  // 第一页照常从放不下的那一行的开始继续读取。
+  assert.equal((await av.look(file, { target: 't.mp4' }, {})).next[0], `look_zoom(target="t.mp4", at='0:40-1:40') 继续读取 0:40 之后的转写`)
+  const zoom = await av.zoom(file, parseAnchor('0:40-1:40'), { target: 't.mp4' }, {})
+  assert.deepEqual(zoom.lines.filter(line => /^(转写文字超过|文字过长)/.test(line)), ['文字过长，只返回了前面部分，还有 262 字未返回'])
+  // 再给同一个位置就是原地打转：这一行之后的内容改读时间轴文件。
+  assert.ok(!zoom.next.some(step => step.includes('继续读取')), zoom.next.join('\n'))
+})
+
+test('跨进窗口的上一句挤掉了新的一行时不再重复上一句，新的一行完整返回', async () => {
+  // 两句首尾相接（45.2 秒），各 80 个字；上一句跨进 0:45 开始的窗口时，两行放不进 100 字。
+  const segments = [{ start: 39.5, end: 45.2, text: '甲'.repeat(80) }, { start: 45.2, end: 50, text: '乙'.repeat(80) }, { start: 50, end: 60, text: '丙' }]
+  const transcript = { chunks: CHUNK, gaps: [], segments }
+  const media = fakeMedia({ overview: { manifest: { transcript, warnings: [] } } })
+  media.transcribe = async () => ({ manifest: { transcript }, estimatedCostYuan: 0, destinations: ['本机'], processingComplete: true })
+  const av = createAv({ media, config: small, environment: environment() })
+  const look = await av.look(file, { target: 't.mp4' }, {})
+  assert.equal(look.next[0], `look_zoom(target="t.mp4", at='0:45-1:45') 继续读取 0:45 之后的转写`)
+  assert.equal(look.material[1], `[0:39-0:46] ${'甲'.repeat(80)}\n[0:45-0`)
+  const zoom = await av.zoom(file, parseAnchor('0:45-1:45'), { target: 't.mp4' }, {})
+  // 上一句已经返回过，这一页从新的一行开始；再下一行放不下（末尾照旧按字截断），从 0:50 继续读到这一段的末尾 1:45。
+  assert.equal(zoom.material[1], `[0:45-0:50] ${'乙'.repeat(80)}\n[0:50-1`)
+  assert.equal(zoom.next[0], `look_zoom(target="t.mp4", at='0:50-1:45') 继续读取 0:50 之后的转写`)
+})
+
+test('说话人跨了几个转写分段时写明编号只在各自分段内有效', async () => {
+  const long = { ...VIDEO, durationSec: 1200 }
+  const chunks = [{ start: 0, end: 600, status: 'ok', engine: 'moss', destination: '本机' }, { start: 600, end: 1200, status: 'ok', engine: 'moss', destination: '本机' }]
+  const segments = [{ start: 10, end: 14, text: '你好', speaker: 'S1' }, { start: 20, end: 24, text: '你好', speaker: 'S2' }, { start: 610, end: 614, text: '接着说', speaker: 'S1' }]
+  const look = list => createAv({ media: fakeMedia({ metadata: long, overview: { manifest: { transcript: { chunks, gaps: [], segments: list }, warnings: [] } } }), config, environment: environment() }).look(file, { target: 't.mp4' }, {})
+  assert.ok((await look(segments)).lines.includes('说话人编号只在各自的转写分段内有效（每段约 10 分钟），跨分段的相同编号不表示同一说话人'))
+  assert.ok(!(await look(segments.slice(0, 2))).lines.some(line => line.startsWith('说话人编号')))
+})
+
+test('feat#293 按重叠部分统一过编号时写明统一方式，并列出没有可对齐句子的分段边界', async () => {
+  const long = { ...VIDEO, durationSec: 1800 }
+  const chunks = [0, 540, 1080, 1620].map((start, index) => ({ index, start, end: Math.min(1800, start + 540), status: 'ok', engine: 'moss', destination: '本机', ...(index ? { lead: 60 } : {}) }))
+  const segments = [{ start: 10, end: 14, text: '你好', speaker: 'S1' }, { start: 20, end: 24, text: '你好', speaker: 'S2' }, { start: 610, end: 614, text: '接着说', speaker: 'S1' }, { start: 1200, end: 1204, text: '再说', speaker: 'S3' }]
+  const look = boundaries => createAv({ media: fakeMedia({ metadata: long, overview: { manifest: { transcript: { chunks, gaps: [], segments, speakerAlignment: { boundaries } }, warnings: [] } } }), config, environment: environment() }).look(file, { target: 't.mp4' }, {})
+  const all = [{ at: 540, lead: true, linked: 2 }, { at: 1080, lead: true, linked: 1 }, { at: 1620, lead: true, linked: 2 }]
+  assert.ok((await look(all)).lines.includes('说话人编号已按相邻转写分段重叠部分的句子统一，在重叠部分未发言的说话人在下一分段可能使用新编号'))
+  const loose = [{ at: 540, lead: true, linked: 2 }, { at: 1080, lead: true, linked: 0 }, { at: 1620, lead: false, linked: 0 }]
+  assert.ok((await look(loose)).lines.includes('说话人编号已按相邻转写分段重叠部分的句子统一，在重叠部分未发言的说话人在下一分段可能使用新编号；2 处分段边界（18:00、27:00）没有可对齐的句子，边界之后的新编号可能是已出现过的说话人'))
+  // feat#300：两人对话里按排除法补齐的边界写明是推断的。
+  const guessed = [{ at: 540, lead: true, linked: 1, inferred: 1 }, { at: 1080, lead: true, linked: 2 }, { at: 1620, lead: true, linked: 1, inferred: 1 }]
+  assert.ok((await look(guessed)).lines.includes('说话人编号已按相邻转写分段重叠部分的句子统一；全程每段最多两人，2 处分段边界（9:00、27:00）只有一人在重叠部分有可对齐的句子，另一人按排除法视为同一说话人'))
+})
+
+test('仅探测写明不指定 engine 时默认用哪个引擎，实际引擎还看运行位置，并说明 parakeet 不支持中文', async () => {
+  const av = createAv({ media: fakeMedia(), config, environment: environment() })
+  const tail = '，按运行位置、电源和网络可能改用其他引擎，look 的结果会写明实际使用的引擎；parakeet 仅支持英语和其他欧洲语言，不支持中文'
+  assert.ok((await av.look(file, { target: 't.mp4', dryRun: true }, {})).lines.includes(`未指定 engine 时默认使用 moss${tail}`))
+  assert.ok((await av.look(file, { target: 't.mp4', dryRun: true, language: 'de' }, {})).lines.includes(`未指定 engine 时默认使用 parakeet（language=de）${tail}`))
+})
+
+test('只下载音频的结果：写明只有音频，文件按音频记，下一步对原链接调用 look 转写', async () => {
+  const media = fakeMedia({ downloadPath: '/cache/dl/media.m4a' })
+  const download = media.download
+  media.download = async args => ({ ...(await download(args)), audio: true, height: null, retention: '下载的音频保留 24 小时。' })
+  const url = 'https://www.bilibili.com/video/BV1audio'
+  const result = await createAv({ media, config, environment: environment(), sources: { record: async () => {} } }).fetch(url, { target: url, focus: 'audio' }, {})
+  assert.equal(result.lines[0], '时长 1:00，仅音频，1 KB')
+  assert.deepEqual(result.ui.files.map(file => file.role), ['audio'])
+  assert.deepEqual(result.next, [`look(target=${JSON.stringify(url)}) 转写已下载的音频（复用缓存）`])
+  assert.deepEqual(media.find('download')[1], { url, focus: 'audio', reuse: false })
+})

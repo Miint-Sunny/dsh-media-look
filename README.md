@@ -13,7 +13,7 @@ media look 让模型直接查看本机文件和网页：给它一个图片、视
 
 ## 安装、更新和卸载
 
-目前尚未发布到 npm。从 [GitHub Releases](https://github.com/Miint-Sunny/dsh-media-look/releases) 下载 `miint-sunny-dsh-media-look-0.2.2.tgz`，在 DSH「插件」页添加该文件的绝对路径，例如 `/absolute/path/miint-sunny-dsh-media-look-0.2.2.tgz`。示例路径是占位值，请换成实际路径。运行所需的依赖已经打在 tgz 里，安装时不联网。
+目前尚未发布到 npm。从 [GitHub Releases](https://github.com/Miint-Sunny/dsh-media-look/releases) 下载 `miint-sunny-dsh-media-look-0.2.3.tgz`，在 DSH「插件」页添加该文件的绝对路径，例如 `/absolute/path/miint-sunny-dsh-media-look-0.2.3.tgz`。示例路径是占位值，请换成实际路径。运行所需的依赖已经打在 tgz 里，安装时不联网。
 
 发布到 npm 后，在「插件」页添加完整包名 `@miint-sunny/dsh-media-look`。仅按 npm 包名安装的插件提供更新按钮；使用本地 `.tgz` 安装时，先卸载旧包，再添加新 `.tgz` 的绝对路径。卸载可在「插件」页完成。卸载不会自动删除数据目录 `~/.media-look/`；需要保留设置或缓存时请保留该目录。
 
@@ -33,8 +33,8 @@ media look 让模型直接查看本机文件和网页：给它一个图片、视
 | 类型 | 返回内容 | 位置写法 |
 | --- | --- | --- |
 | 图片：png、jpg、webp、gif、heic、avif、svg、tiff、bmp | 缩到合适大小、填充白色背景的图；长截图分段；动图只给第一帧 | `@x,y,w,h` |
-| 视频：本机文件，或允许网站的链接（先下载） | 关键帧宫格（每格标注时间）和对白节选 | `1:20`、`1:20-1:45`，可再加 `@x,y,w,h` |
-| 音频 | 带时间的转写 | 同上 |
+| 视频：本机文件（mp4、mov、mkv、webm、m4s 等），或允许网站的链接（先下载） | 关键帧宫格（每格标注时间）和对白节选 | `1:20`、`1:20-1:45`，可再加 `@x,y,w,h` |
+| 音频（mp3、m4a、wav、flac、opus 等） | 带时间的转写 | 同上 |
 | 网页和文章 | 按标题分节的正文、目录和图片列表；需要时截图 | `sec2.1`、`img3`、`@x,y,w,h` |
 | 网络图片 | 下载后按图片处理 | `@x,y,w,h` |
 | 屏幕和窗口 | 主屏、指定显示器或某个窗口的截图 | `@x,y,w,h` |
@@ -48,9 +48,9 @@ media look 让模型直接查看本机文件和网页：给它一个图片、视
 | 字幕（SRT、VTT、ASS） | 字幕正文和时间段 | `1:20-1:45` |
 | 文本（TXT、Markdown、LOG、JSON） | 按标题或分段读正文，能识别 GBK 等旧编码 | `sec1`、`sec2.1` |
 
-`@x,y,w,h` 的四个数是 0 到 1 的相对坐标，以图片或页面左上角为原点。一节超过 3,000 个字（`doc.textChunkChars`）会切成续段 `secN#2`、`secN#3`。加密的 PDF 和 zip 会提示需要密码。`.tar`、`.7z`、`.rar` 暂不支持。
+`@x,y,w,h` 的四个数是 0 到 1 的相对坐标，以图片或页面左上角为原点。一节超过 3,000 个字（`doc.textChunkChars`）会切成续段 `secN#2`、`secN#3`。加密的 PDF 和 zip 会提示需要密码。`.tar`、`.7z`、`.rar` 暂不支持。扩展名不属于以上几类的文件，先用 ffprobe 判断是不是音视频，不是再按图片处理。
 
-视频下载只允许 `download.allowedHosts` 里的网站，默认是 B 站（bilibili.com、b23.tv）。下载的视频、屏幕截图和解压出的 ZIP 条目保留 24 小时，帧图、转写、网页正文和截图等缓存保留 14 天，缓存总量上限 2 GB。
+视频下载只允许 `download.allowedHosts` 里的网站，默认是 B 站（bilibili.com、b23.tv）。仅需语音内容时，调用 `look_fetch` 并设置 `focus: 'audio'`，只下载音频；音频的时长上限单独设置（`download.maxAudioMinutes`，默认 600 分钟；视频为 `download.maxDurationMinutes`，默认 120 分钟），下载后对同一链接调用 `look` 即转写这份音频。下载的视频、屏幕截图和解压出的 ZIP 条目保留 24 小时，帧图、转写、网页正文和截图等缓存保留 14 天，缓存总量上限 2 GB。
 
 ## 四个工具
 
@@ -62,6 +62,10 @@ media look 让模型直接查看本机文件和网页：给它一个图片、视
 | `look_fetch` | 把本机文档导出为 Markdown，网页导出正文和截图，下载视频或文件直链。直链必须给 `saveTo`；指定的保存位置不覆盖已有文件 |
 
 每个结果包含类型和基本信息、素材文字、图片、可以直接复制的下一步调用和耗时。长视频转写、下载这类耗时任务，MCP 入口等 40 秒后先返回「后台运行中」，用相同参数再调用即可取结果；DSH 入口等任务完成。
+
+转写文字超过 `look.budget.textChars`（默认 6,000 字）时，结果写明返回到哪个时间，「下一步」的第一条是继续读取剩余部分的 `look_zoom`。MOSS、MOSS Pro、Gemini 这类标注说话人的引擎分段转写时，每段开头多转写上一段末尾 60 秒（`audio.speakerOverlapSeconds`，0 表示不重叠），按两段都转写到的句子把说话人编号统一为 S1、S2…；在重叠部分未发言的说话人在下一分段可能使用新编号，结果中会写明。全程每个分段最多两人时（两人对话），一个分段边界上只对上一人的，另一人按排除法也视为同一说话人，结果中写明是推断的；有一段出现第三个人就不推断。下载超过时长或大小上限时，报错写明视频的时长或预计大小、上限和对应的配置项（`download.maxDurationMinutes`、`download.maxFileMB`）。
+
+两个入口都带一份给模型的使用说明（`lib/look/guide.js`）：DSH 入口登记成 skill「media-look」，模型按需读取；MCP 入口在连接时作为服务器说明交给客户端。说明写了先用 look 再按「下一步」查看、视频网站的链接交给 media look 下载、遇到上限按报错处理、长转写按时间段读完、怎么选转写引擎，以及说话人编号的统一方式和限制。
 
 ## 屏幕和窗口
 
@@ -225,7 +229,7 @@ DSH 入口：插件页 → media look，分「本地和云端」「额度」「�
 ## 已知限制
 
 - Windows 还不支持；Intel Mac 不支持本机版面解析（需要 Apple 芯片），其余功能尚未验证。屏幕和窗口需要 macOS 系统权限，本机模型需要另外安装。
-- 视频下载默认只允许 B 站；其他网站要在 `download.allowedHosts` 里加。单个视频上限 512 MB、时长上限 120 分钟。
+- 视频下载默认只允许 B 站；其他网站要在 `download.allowedHosts` 里加。单个视频上限 512 MB、时长上限 120 分钟；只下载音频时时长上限 600 分钟。
 - 文件夹和压缩包的 `look_find` 只按文件名搜索，不读内容。
 - 远端 PDF 和 Office 文件要先用 `look_fetch(target, saveTo)` 保存到本机再查看。
 - 在 DeepSeek Harness 里，为子智能体指定识图模型，需要先在「插件 → 子智能体」开启「允许 Agent 为子智能体选择模型」；media look 自己不启动子智能体。

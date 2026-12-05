@@ -10,16 +10,17 @@ import Schema from '@deepseek-ai/schemastery'
 import { z } from 'zod'
 import { loadLookConfig } from '../lib/look/config.js'
 import { toMcpContent } from '../lib/look/render.js'
+import { GUIDE } from '../lib/look/guide.js'
 import { ASSISTS, ENGINES, FOCUS, TOOL_TEXT } from '../lib/look/tool-text.js'
 // 版本号取包根目录的 package.json：源码仓库里是插件包的，独立安装包里是 @miint-sunny/media-look-mcp 的，两边一致。
 import pkg from '../package.json' with { type: 'json' }
 
-/** 建一个注册了 look、look_zoom、look_find、look_fetch 的 MCP 服务器；结果不声明输出 schema。
+/** 建一个注册了 look、look_zoom、look_find、look_fetch 的 MCP 服务器；结果不声明输出 schema，使用说明（lib/look/guide.js）作为服务器说明交给客户端。
  * @param {{service:{look:Function,zoom:Function,find:Function,fetch:Function}}} options look 服务。
  * @returns {McpServer} 服务器实例。
  */
 export function createServer({ service }) {
-  const server = new McpServer({ name: 'media-look', version: pkg.version })
+  const server = new McpServer({ name: 'media-look', version: pkg.version }, { instructions: GUIDE })
   const reading = { readOnlyHint: true, idempotentHint: true, openWorldHint: true }
   const field = (tool, name, schema) => schema.describe(TOOL_TEXT[tool].params[name])
   const common = tool => ({

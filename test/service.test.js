@@ -47,7 +47,8 @@ test('概览预览不抽音、不调用引擎；纯音频明确报告无画面',
 
 test('无效引擎时间不会写入分段缓存，修复引擎后可直接重跑', async () => {
   const { lens, calls } = fixture(); let invalid = true
-  lens.registerAsr({ id: 'moss', location: 'local', transcribe: async () => ({ timing: 'model', segments: [{ start: 0, end: invalid ? 999 : 1, text: '测试' }] }) })
+  // 结束早于开始是无效时间（超出分段末尾的只截断，见 fix#297）。
+  lens.registerAsr({ id: 'moss', location: 'local', transcribe: async () => ({ timing: 'model', segments: [{ start: invalid ? 2 : 0, end: 1, text: '测试' }] }) })
   await lens.transcribe({ path: '/work/a.wav' }, { cwd: '/work' })
   invalid = false
   const result = await lens.transcribe({ path: '/work/a.wav' }, { cwd: '/work' })

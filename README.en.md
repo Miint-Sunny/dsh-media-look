@@ -13,7 +13,7 @@ Inside DeepSeek Harness, use only the plugin entry. Do not also connect the MCP 
 
 ## Install, update and uninstall
 
-The package has not been published to npm yet. Download `miint-sunny-dsh-media-look-0.2.2.tgz` from [GitHub Releases](https://github.com/Miint-Sunny/dsh-media-look/releases), then add its absolute path on the DSH Plugins page, for example `/absolute/path/miint-sunny-dsh-media-look-0.2.2.tgz`. The example path is a placeholder; replace it with your file's path. The tgz already carries the dependencies the plugin needs, so installing it does not go online.
+The package has not been published to npm yet. Download `miint-sunny-dsh-media-look-0.2.3.tgz` from [GitHub Releases](https://github.com/Miint-Sunny/dsh-media-look/releases), then add its absolute path on the DSH Plugins page, for example `/absolute/path/miint-sunny-dsh-media-look-0.2.3.tgz`. The example path is a placeholder; replace it with your file's path. The tgz already carries the dependencies the plugin needs, so installing it does not go online.
 
 After publication on npm, add the full package name `@miint-sunny/dsh-media-look` on the Plugins page. Only installations made by npm package name have an update button. For a local `.tgz` installation, uninstall the old package and add the new archive's absolute path. You can also uninstall from the Plugins page. Uninstalling does not automatically delete `~/.media-look/`; keep that directory if you want to retain settings or cached files.
 
@@ -33,8 +33,8 @@ After installation, the `media-look` plugin row should show Running. Detailed st
 | Type | What the model gets | Position format |
 | --- | --- | --- |
 | Images: png, jpg, webp, gif, heic, avif, svg, tiff, bmp | A resized image on a white background; long screenshots split into segments; animated images give the first frame only | `@x,y,w,h` |
-| Video: a local file, or a link from an allowed site (downloaded first) | A keyframe grid (each frame stamped with its time) and dialogue excerpts | `1:20`, `1:20-1:45`, optionally plus `@x,y,w,h` |
-| Audio | A timed transcript | Same |
+| Video: a local file (mp4, mov, mkv, webm, m4s and more), or a link from an allowed site (downloaded first) | A keyframe grid (each frame stamped with its time) and dialogue excerpts | `1:20`, `1:20-1:45`, optionally plus `@x,y,w,h` |
+| Audio (mp3, m4a, wav, flac, opus and more) | A timed transcript | Same |
 | Web pages and articles | Body text split by heading, a table of contents and an image list; a screenshot when needed | `sec2.1`, `img3`, `@x,y,w,h` |
 | Web images | Downloaded and viewed as images | `@x,y,w,h` |
 | Screen and windows | A screenshot of the main display, a chosen display or one window | `@x,y,w,h` |
@@ -48,9 +48,9 @@ After installation, the `media-look` plugin row should show Running. Detailed st
 | Subtitles (SRT, VTT, ASS) | Subtitle text and time ranges | `1:20-1:45` |
 | Text (TXT, Markdown, LOG, JSON) | Body by heading or segment; older encodings such as GBK are detected | `sec1`, `sec2.1` |
 
-The four numbers in `@x,y,w,h` are relative coordinates from 0 to 1, with the origin at the top-left of the image or page. A section longer than 3,000 characters (`doc.textChunkChars`) is split into continuations `secN#2`, `secN#3`. Encrypted PDFs and zip files report that a password is required. `.tar`, `.7z` and `.rar` are not supported.
+The four numbers in `@x,y,w,h` are relative coordinates from 0 to 1, with the origin at the top-left of the image or page. A section longer than 3,000 characters (`doc.textChunkChars`) is split into continuations `secN#2`, `secN#3`. Encrypted PDFs and zip files report that a password is required. `.tar`, `.7z` and `.rar` are not supported. A file whose extension fits none of these kinds is first checked with ffprobe for audio or video, and is treated as an image otherwise.
 
-Video download is limited to the sites in `download.allowedHosts`; the default is Bilibili (bilibili.com, b23.tv). Downloaded videos, screenshots and extracted ZIP entries are kept for 24 hours. Frames, transcripts, web text and web screenshots are cached for 14 days, with a 2 GB total limit.
+Video download is limited to the sites in `download.allowedHosts`; the default is Bilibili (bilibili.com, b23.tv). When only the dialogue matters, `look_fetch` with `focus: 'audio'` downloads the audio alone under its own duration limit (`download.maxAudioMinutes`, 600 minutes by default; video uses `download.maxDurationMinutes`, 120 minutes), and a later `look` on the same link transcribes that audio. Downloaded videos, screenshots and extracted ZIP entries are kept for 24 hours. Frames, transcripts, web text and web screenshots are cached for 14 days, with a 2 GB total limit.
 
 ## The four tools
 
@@ -62,6 +62,10 @@ Video download is limited to the sites in `download.allowedHosts`; the default i
 | `look_fetch` | Exports a local document to Markdown, exports a web page as text plus screenshot, or downloads a video or a direct file link. A direct link needs `saveTo`; a given save path never overwrites an existing file |
 
 Each result contains the type and basic information, the extracted text, images, next calls you can copy, and the elapsed time. For long tasks such as long-video transcription or downloads, the MCP entry returns "running in the background" after 40 seconds; call again with the same arguments to get the result. The DSH entry waits for the task to finish.
+
+When a transcript exceeds `look.budget.textChars` (6,000 characters by default), the result says up to which time it was returned, and the first next step is the `look_zoom` call that continues from there. With engines that label speakers (MOSS, MOSS Pro, Gemini), each transcription chunk also transcribes the last 60 seconds of the previous chunk (`audio.speakerOverlapSeconds`; 0 turns this off), and speaker numbers are unified as S1, S2… from the sentences both chunks transcribed. A speaker who says nothing in an overlap may get a new number in the next chunk; the result says so. When every chunk has at most two speakers (a two-person conversation) and only one of them matches across a boundary, the other is taken to be the same speaker by elimination, and the result says this was inferred; a third speaker in any chunk turns this off. When a download exceeds the duration or size limit, the error gives the video's duration or estimated size, the limit and its setting (`download.maxDurationMinutes`, `download.maxFileMB`).
+
+Both entries carry a usage guide for the model (`lib/look/guide.js`): the DSH entry registers it as the skill `media-look`, which the model reads when needed; the MCP entry sends it to the client as server instructions on connect. It covers looking first and then following the next steps, handing video-site links to media look for download, handling limits as the error says, reading long transcripts range by range, choosing a transcription engine, and how speaker numbers are unified and where they may not be.
 
 ## Screen and windows
 
@@ -225,7 +229,7 @@ Supported links: Weibo `weibo.com/<uid>/<id>`, `weibo.com/detail/<mid>`, `m.weib
 ## Known limitations
 
 - Windows is not supported yet. Intel Macs do not support local layout parsing, which needs Apple silicon; other features have not been verified on them. Screen and window capture require macOS permissions, and local models must be installed separately.
-- Video download is limited to Bilibili by default; add other sites to `download.allowedHosts`. A single video is limited to 512 MB and 120 minutes.
+- Video download is limited to Bilibili by default; add other sites to `download.allowedHosts`. A single video is limited to 512 MB and 120 minutes; audio-only downloads are limited to 600 minutes.
 - `look_find` on folders and archives searches file names only, not contents.
 - Remote PDF and Office files must first be saved locally with `look_fetch(target, saveTo)`.
 - In DeepSeek Harness, choosing an image-capable model for a subagent requires turning on "Allow Agent to choose models for subagents" under Plugins → Subagents first; media look does not start subagents itself.

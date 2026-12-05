@@ -1,6 +1,6 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { asrCacheSpec } from '../lib/config.js'
+import { asrCacheSpec, asrYuanPerMinute } from '../lib/config.js'
 import { resolveConfig } from '../lib/dsh-config.js'
 import { planMedia } from '../lib/plan.js'
 import { resolveMediaPath, checkMediaHeader } from '../lib/paths.js'
@@ -26,6 +26,19 @@ test('planMedia 按选中的云端 ASR 模型单价估算费用', () => {
   mutated.asr.openai.model = 'gpt-4o-transcribe-diarize'
   const p2 = planMedia({ hasVideo: false, durationSec: 120 }, mutated, { engine: 'openai' })
   assert.equal(p2.transcript.yuan, 2 * 0.048)
+})
+
+test('planMedia 把分段之间为统一说话人编号多转写的部分算进段数和费用', () => {
+  const c = resolveConfig({ fallback: [], audio: { speakerOverlapSeconds: 60 } })
+  const rate = asrYuanPerMinute(c.asr['moss-pro'])
+  // 5400 秒按 540 秒（600 减去重叠 60 秒）切成 10 段，第二段起每段多转写 60 秒，共 5940 秒（99 分钟）。
+  const overlapping = planMedia({ hasVideo: false, durationSec: 5400 }, c, { engine: 'moss-pro', speakersOf: () => true }).transcript
+  assert.equal(overlapping.chunks, 10)
+  assert.equal(overlapping.yuan, 99 * rate)
+  // 不标注说话人的引擎不多转写。
+  const plain = planMedia({ hasVideo: false, durationSec: 5400 }, c, { engine: 'moss-pro', speakersOf: () => false }).transcript
+  assert.equal(plain.chunks, 9)
+  assert.equal(plain.yuan, 90 * rate)
 })
 
 test('解析符号链接后拒绝工作区外、目录、设备和播放列表', async () => {
@@ -57,7 +70,7 @@ test('静音切点、无声块和分段绝对偏移', () => {
   assert.equal(chunks.at(-1).status, 'silent')
   const shifted = offsetTranscript({ timing: 'model', segments: [{ start: 1, end: 2, text: '你好', speaker: 'S01' }] }, { index: 3, start: 60, end: 90 })
   assert.deepEqual(shifted.segments[0], { start: 61, end: 62, text: '你好', speaker: 'c3:S01', chunk: 3 })
-  assert.throws(() => offsetTranscript({ timing: 'model', segments: [{ start: 1, end: 99, text: '错' }] }, { index: 0, start: 0, end: 10 }), /时间/)
+  assert.throws(() => offsetTranscript({ timing: 'model', segments: [{ start: 5, end: 1, text: '错' }] }, { index: 0, start: 0, end: 10 }), /时间/)
 })
 
 test('第 N 分钟、时分秒和无时长窗口回归', () => {

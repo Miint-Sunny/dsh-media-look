@@ -501,3 +501,19 @@ test('「视频下载的 Cookie」组：浏览器按检测顺序一行一个，�
   const enTree = await en.render()
   assert.deepEqual(factsOf(enTree, en.dictionary['web.download']), [['ego lite「日常」', 'No sign-in cookie'], ['Chrome「默认」', 'Has a sign-in cookie · Used for downloads'], ['Safari', 'Has a sign-in cookie'], ['Edge', 'Not installed']])
 })
+
+test('只下载音频的卡片：收起那一行写「已保存 音频」，不露出词条名', async () => {
+  const client = await loadClient()
+  const look = lookMeta({ kind: 'media', title: '【音频】talk.m4a', lines: [], ui: { files: [{ path: '/fixture/talk.m4a', role: 'audio', cached: true, bytes: 1000 }] } }).look
+  for (const [locale, expected] of [['zh', '已保存 音频'], ['en', 'Saved audio']]) {
+    const { t } = client.translate(locale)
+    const tree = await client.render(client.element(client.slots.get('tool.call.toolview:look_fetch'), {
+      toolName: 'look_fetch', callId: 'call-1', phase: 'result', block: { meta: { look }, content: [], args: { text: () => '' } },
+      useDisclosure: () => ({ expanded: false, toggle: () => {} }), t, home: '/fixture',
+    }))
+    // 收起那一行在 DisclosureRow 的 collapsedContent 里，单独渲染。
+    const row = nodes(tree).find(node => node.type === 'ui:DisclosureRow')
+    const collapsed = await client.render(row.props.collapsedContent)
+    assert.equal(textOf(byClass(collapsed, 'span', 'dml-summary')[0]), expected, locale)
+  }
+})

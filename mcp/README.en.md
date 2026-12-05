@@ -58,11 +58,13 @@ To uninstall, run `claude mcp remove media-look -s user` and `codex mcp remove m
 - `look(target, about?, dryRun?, language?, engine?, assist?)`: view one item. `target` is a local path, a public web page or a link from an allowed video site; it can also be `screen`, `screen:2`, `window` or `window:3` (screen capture needs macOS Screen Recording permission, granted to the client that runs this server, such as Terminal). `about` says what to look for; `dryRun` only probes size, duration, estimated time and cost.
 - `look_zoom(target, at, language?, engine?, assist?)`: view detail by position. `at` formats: page `p3`, section `sec2.1`, image `img3`, region `@x,y,w,h` (four relative coordinates from 0 to 1, origin at top-left), time `1:20-1:45`, spreadsheet `Sheet1!A1:F20`, folder or archive entry `item3`.
 - `look_find(target, query, language?, engine?)`: search a document, image, web page or audio/video and return pages, boxes, sections, cells or time ranges. Folders and ZIP archives are searched by file name only.
-- `look_fetch(target, saveTo?, focus?)`: export a local document to Markdown; export a web page as Markdown plus screenshot; or download a video or save a direct file link (a direct link needs `saveTo`, and existing files are not overwritten). `focus` is `auto`, `speech` (low resolution) or `visual` (high resolution).
+- `look_fetch(target, saveTo?, focus?)`: export a local document to Markdown; export a web page as Markdown plus screenshot; or download a video or save a direct file link (a direct link needs `saveTo`, and existing files are not overwritten). `focus` is `auto`, `speech` (low resolution), `visual` (high resolution) or `audio` (audio only, with its own duration limit `download.maxAudioMinutes`; call `look` on the same link afterwards to transcribe it).
 
 `engine` selects the audio/video transcription engine; when omitted it depends on power and network. Cloud engines upload audio and cost money. `assist` takes `ocr`, `layout` or `cloud`; see [Documents and assisted recognition](../README.en.md#documents-and-assisted-recognition).
 
 A result is text plus image blocks, ending with "next steps" you can use directly. Long tasks (long-video transcription, downloads) return "running in the background" within `mcp.waitSeconds` (default 40) seconds and keep running; call again with the same arguments to get the result. Images from `look_zoom` carry `_meta` `codex/imageDetail: original` so Codex views them at original detail.
+
+On connect the server sends a usage guide to the client as its server instructions (`instructions`); the text is the same as the DSH entry's skill `media-look` (`lib/look/guide.js`).
 
 ## Settings
 

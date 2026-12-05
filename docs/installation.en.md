@@ -14,7 +14,7 @@ This guide covers the DeepSeek Harness plugin `@miint-sunny/dsh-media-look`. For
 ## Install from the Plugins page
 
 1. Open the DSH Plugins page.
-2. Add the archive's absolute path, for example `/Users/alice/Downloads/miint-sunny-dsh-media-look-0.2.2.tgz`. This path is fictional; replace it with the actual path of your downloaded file.
+2. Add the archive's absolute path, for example `/Users/alice/Downloads/miint-sunny-dsh-media-look-0.2.3.tgz`. This path is fictional; replace it with the actual path of your downloaded file.
 3. Wait for installation to finish and reload if the App requests it.
 4. Open the plugin details and confirm that the `media-look` row shows Running.
 
@@ -27,7 +27,7 @@ You can also use the `dsh` bundled with the App. In this example, `desktop` is t
 ```sh
 "/Applications/DeepSeek Harness.app/Contents/Resources/runtime/cli/bin/dsh" \
   plugin --profile desktop add \
-  "/Users/alice/Downloads/miint-sunny-dsh-media-look-0.2.2.tgz"
+  "/Users/alice/Downloads/miint-sunny-dsh-media-look-0.2.3.tgz"
 ```
 
 After publication on npm, replace the file path with `@miint-sunny/dsh-media-look`. Return to the Plugins page after installation to check the running state.

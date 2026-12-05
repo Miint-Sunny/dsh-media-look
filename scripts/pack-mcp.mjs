@@ -10,9 +10,11 @@ import { spawnSync } from 'node:child_process'
 import { createHash } from 'node:crypto'
 import { createReadStream, existsSync } from 'node:fs'
 import { cp, mkdir, readFile, rm, writeFile } from 'node:fs/promises'
+import { homedir, userInfo } from 'node:os'
 import { dirname, join, resolve } from 'node:path'
 import { pipeline } from 'node:stream/promises'
 import { fileURLToPath } from 'node:url'
+import { gunzipSync } from 'node:zlib'
 
 export const PACKAGE_NAME = '@miint-sunny/media-look-mcp'
 const REPOSITORY_BLOB = 'https://github.com/Miint-Sunny/dsh-media-look/blob/main/'
@@ -148,10 +150,23 @@ export async function packMcp({ root, out, bundle }) {
   for (const [name, { dir: from }] of packages) await cp(from, join(dir, 'node_modules', name), { recursive: true, verbatimSymlinks: true })
   const file = join(out, `media-look-mcp-${pkg.version}-${process.platform}-${process.arch}.tgz`)
   await rm(file, { force: true })
-  run('tar', ['-czf', file, '-C', out, 'media-look-mcp'], { env: { ...process.env, COPYFILE_DISABLE: '1' } })
+  // 系统的 tar 默认把文件属主的账号名写进每个文件头；属主一律写成 0、名字留空，安装包里才没有打包这台机器的账号名。
+  run('tar', ['--uid', '0', '--gid', '0', '--uname', '', '--gname', '', '-czf', file, '-C', out, 'media-look-mcp'], { env: { ...process.env, COPYFILE_DISABLE: '1' } })
+  assertNoLocalAccount(gunzipSync(await readFile(file)))
   const digest = await sha256(file)
   await writeFile(file + '.sha256', `${digest}  ${file.split('/').pop()}\n`)
   return { dir, npmTarball, bundle: { file, sha256: digest } }
+}
+
+/**
+ * 解压后的安装包里不能有打包这台机器的账号名和主目录路径（文件头、路径和文件内容都算）。有就报错，不让这个包发出去；报错里不写账号名本身。
+ * @param {Buffer} tarBytes 解压后的 tar。
+ */
+export function assertNoLocalAccount(tarBytes) {
+  const account = userInfo().username
+  for (const [what, value] of [['本机账号名', account], ['本机主目录路径', homedir()]]) {
+    if (value && tarBytes.includes(Buffer.from(value))) throw new Error(`安装包里有${what}，没有发出`)
+  }
 }
 
 if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {

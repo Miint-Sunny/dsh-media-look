@@ -6,10 +6,10 @@ import { MemoryStore } from './support/memory-store.js'
 function setup() {
   let now = 0, serial = 0
   const removed = [], store = new MemoryStore()
-  const config = { offlineOnly: false, download: { allowedHosts: ['www.bilibili.com','bilibili.com','b23.tv'], speechHeight: 480, visualHeight: 720, retentionHours: 24, maxFileMB: 100, maxTotalGB: 1, maxDurationMinutes: 120, timeoutSeconds: 600 } }
+  const config = { offlineOnly: false, download: { allowedHosts: ['www.bilibili.com','bilibili.com','b23.tv'], speechHeight: 480, visualHeight: 720, retentionHours: 24, maxFileMB: 100, maxTotalGB: 1, maxDurationMinutes: 120, maxAudioMinutes: 600, timeoutSeconds: 600 } }
   const io = {
     metadata: async url => ({ url, title: '人物访谈', durationSec: 600, estimatedBytes: 10_000_000 }),
-    download: async (record, height) => ({ path: `/owned/${record.id}/media.mp4`, sizeBytes: 10_000_000, identity: { ino: serial, dev: 1, size: 10_000_000, mtimeMs: 0 }, height }),
+    download: async (record, height, _signal, { audio = false } = {}) => ({ path: `/owned/${record.id}/media.${audio ? 'm4a' : 'mp4'}`, sizeBytes: 10_000_000, identity: { ino: serial, dev: 1, size: 10_000_000, mtimeMs: 0 }, height }),
     withLock: async (_key,_signal,fn) => fn(),
     remove: async record => { removed.push(record.path) },
     removeIncomplete: async () => {},
@@ -112,4 +112,38 @@ test('正在使用的视频跳过清理，释放后才删除', async () => {
   await manager.use(record,undefined,async()=>{await manager.cleanup();assert.deepEqual(removed,[])})
   await manager.cleanup()
   assert.deepEqual(removed,[result.path])
+})
+
+test('超过下载时长和大小上限时写明数值、配置项和下一步，仅探测也一样', async () => {
+  const { manager, io } = setup()
+  const url = 'https://www.bilibili.com/video/BV123/'
+  io.metadata = async link => ({ url: link, title: '三小时访谈', durationSec: 3 * 3600 + 17 * 60 + 30, estimatedBytes: 10_000_000 })
+  await assert.rejects(manager.download({ url, dryRun: true }), { message: "视频时长 3:17:30，超过下载时长上限 120 分钟（配置项 download.maxDurationMinutes）；调高上限后重试；仅需语音内容时，调用 look_fetch 并设置 focus='audio'，只下载音频（上限 600 分钟）" })
+  io.metadata = async link => ({ url: link, title: '画面演示', durationSec: 600, estimatedBytes: 200_000_000 })
+  await assert.rejects(manager.download({ url, focus: 'visual' }), { message: "视频预计 200 MB，超过下载大小上限 100 MB（配置项 download.maxFileMB）；调高上限后重试；或调用 look_fetch 并设置 focus='speech'，下载 480p 版本" })
+  await assert.rejects(manager.download({ url, focus: 'speech' }), { message: '视频预计 200 MB，超过下载大小上限 100 MB（配置项 download.maxFileMB）；调高上限后重试' })
+})
+
+test('只下载音频：时长上限另算，没有估算时按 128 kbps 估大小；登记和结果都标明是音频', async () => {
+  assert.deepEqual(chooseDownloadHeight('audio', { title: '人物访谈' }, { speechHeight: 480, visualHeight: 720 }), { height: null, audio: true, reason: '调用者明确选择只下载音频' })
+  const { manager, io } = setup()
+  manager.config.download.maxFileMB = 512
+  const url = 'https://www.bilibili.com/video/BV123/'
+  const long = 3 * 3600 + 17 * 60 + 30
+  io.metadata = async link => ({ url: link, title: '三小时访谈', durationSec: long, estimatedBytes: 900_000_000 })
+  const preview = await manager.download({ url, focus: 'audio', dryRun: true })
+  assert.deepEqual([preview.plan.audio, preview.plan.height, preview.plan.estimatedBytes], [true, null, long * 16000])
+  const calls = []
+  const download = io.download
+  io.download = async (...args) => { calls.push(args); return download(...args) }
+  const saved = await manager.download({ url, focus: 'audio' })
+  assert.deepEqual(calls[0][3], { audio: true })
+  assert.equal(saved.audio, true)
+  assert.match(saved.path, /media\.m4a$/)
+  assert.match(saved.retention, /^下载的音频保留 24 小时/)
+  assert.equal((await manager.lookupUrl(url)).audio, true)
+  io.metadata = async link => ({ url: link, title: '十一小时', durationSec: 11 * 3600, estimates: { audio: 50_000_000 } })
+  await assert.rejects(manager.download({ url: 'https://www.bilibili.com/video/BV456/', focus: 'audio', dryRun: true }), { message: '视频时长 11:00:00，超过音频下载时长上限 600 分钟（配置项 download.maxAudioMinutes）；调高上限后重试' })
+  // 超过视频上限、也超过音频上限时，报错不再提只下载音频。
+  await assert.rejects(manager.download({ url: 'https://www.bilibili.com/video/BV456/', dryRun: true }), { message: '视频时长 11:00:00，超过下载时长上限 120 分钟（配置项 download.maxDurationMinutes）；调高上限后重试' })
 })
