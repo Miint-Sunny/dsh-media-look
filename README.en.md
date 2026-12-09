@@ -13,7 +13,7 @@ Inside DeepSeek Harness, use only the plugin entry. Do not also connect the MCP 
 
 ## Install, update and uninstall
 
-The package has not been published to npm yet. Download `miint-sunny-dsh-media-look-0.2.3.tgz` from [GitHub Releases](https://github.com/Miint-Sunny/dsh-media-look/releases), then add its absolute path on the DSH Plugins page, for example `/absolute/path/miint-sunny-dsh-media-look-0.2.3.tgz`. The example path is a placeholder; replace it with your file's path. The tgz already carries the dependencies the plugin needs, so installing it does not go online.
+The package has not been published to npm yet. Download `miint-sunny-dsh-media-look-0.3.0.tgz` from [GitHub Releases](https://github.com/Miint-Sunny/dsh-media-look/releases), then add its absolute path on the DSH Plugins page, for example `/absolute/path/miint-sunny-dsh-media-look-0.3.0.tgz`. The example path is a placeholder; replace it with your file's path. The tgz already carries the dependencies the plugin needs, so installing it does not go online.
 
 After publication on npm, add the full package name `@miint-sunny/dsh-media-look` on the Plugins page. Only installations made by npm package name have an update button. For a local `.tgz` installation, uninstall the old package and add the new archive's absolute path. You can also uninstall from the Plugins page. Uninstalling does not automatically delete `~/.media-look/`; keep that directory if you want to retain settings or cached files.
 
@@ -21,12 +21,12 @@ After installation, the `media-look` plugin row should show Running. Detailed st
 
 ## Requirements
 
-- macOS only, verified on Apple silicon. Windows is not supported yet. Intel Macs do not support local layout parsing, which needs Apple silicon; other features have not been verified on them.
+- Supports macOS (verified on Apple silicon; Intel Macs do not support local layout parsing and other features are unverified) and Windows (verified on Windows 11 for PDF, PNG images, audio duration, fetching web body text with the fixed address guard, and the Cloud-only mode interface and system time zone; transcription, text recognition and layout parsing use cloud engines, with macOS-only features and items not yet verified on Windows listed under Known limitations). The standalone MCP package in this release is built for macOS on Apple silicon only; on Intel Macs, local layout parsing is unavailable and other features are unverified; on Windows, use the DeepSeek Harness plugin entry.
 - DeepSeek Harness desktop app: `>=0.2.2-rc.2 <0.3.0-0` (see `engines.dsh` in `package.json`; versions outside this range will not load the plugin); verified on App 0.2.2-rc.5. The plugin uses the App's runtime; the MCP entry requires Node.js 22.19 or later.
-- Web pages can be fetched directly. Browser rendering uses a local Chrome installation.
-- Audio/video processing requires ffmpeg and ffprobe. Local transcription optionally uses speech, and video-site downloads require yt-dlp. The default location is `/opt/homebrew/bin/`; executable paths can be configured explicitly.
+- Web pages can be fetched directly. Browser rendering uses a local Chrome or Edge installation.
+- Audio/video processing requires ffmpeg and ffprobe. Local transcription optionally uses speech (macOS only), and video-site downloads require yt-dlp. The default location is `/opt/homebrew/bin/` on macOS or PATH on Windows; executable paths can be configured explicitly.
 - Cloud features are optional and require the provider's API key. See [Cloud and keys](#cloud-and-keys).
-- Legacy Office formats require LibreOffice Kit (`doc.office.kit`); iWork documents require Pages, Keynote or Numbers respectively.
+- Legacy Office formats and PDF page images on Windows require LibreOffice Kit (`doc.office.kit`; on Windows, DeepSeek Harness bundles it); iWork documents are macOS only and require Pages, Keynote or Numbers respectively.
 
 ## Supported inputs
 
@@ -37,7 +37,7 @@ After installation, the `media-look` plugin row should show Running. Detailed st
 | Audio (mp3, m4a, wav, flac, opus and more) | A timed transcript | Same |
 | Web pages and articles | Body text split by heading, a table of contents and an image list; a screenshot when needed | `sec2.1`, `img3`, `@x,y,w,h` |
 | Web images | Downloaded and viewed as images | `@x,y,w,h` |
-| Screen and windows | A screenshot of the main display, a chosen display or one window | `@x,y,w,h` |
+| Screen and windows (macOS only) | A screenshot of the main display, a chosen display or one window | `@x,y,w,h` |
 | Folders | A listing with the type and overview of each item; subfolders show only name and item count | `item3` |
 | ZIP archives | An entry listing; zooming into one entry extracts it to a private temporary folder | `item3` |
 | Text-layer and scanned PDF | Text layer, page count and outline; body text or page images by page | `p3`, `p3-5`, `p3@0,0,1,0.3` |
@@ -69,7 +69,7 @@ Both entries carry a usage guide for the model (`lib/look/guide.js`): the DSH en
 
 ## Screen and windows
 
-`look(target="screen")` captures the main display and `screen:2` the second one. `look(target="window")` lists visible windows and `window:3` captures the third. It uses the system `screencapture`. The screenshot is returned to the current session's model and kept in the cache for 24 hours; it is not sent to any other service.
+`look(target="screen")` captures the main display and `screen:2` the second one. `look(target="window")` lists visible windows and `window:3` captures the third. It uses the system `screencapture` (macOS only). The screenshot is returned to the current session's model and kept in the cache for 24 hours; it is not sent to any other service.
 
 macOS Screen Recording permission is required. In System Settings → Privacy & Security → Screen & System Audio Recording, enable it for the app that runs media look (DeepSeek Harness for the DSH entry; for the MCP entry, the app that starts the MCP client, such as Terminal), then reopen that app. The setting "Allow viewing the screen and windows" (`look.screen.enabled`) is on by default.
 
@@ -88,11 +88,11 @@ look_zoom(target="/docs/paper.pdf", at="p3@0,0.4,1,0.35", assist="layout")
 look_find(target="/docs/paper.pdf", query="deadline")
 ```
 
-When the session model does not accept image input, viewing a single page runs layout parsing automatically. One active search recognises at most 50 more pages (`ocr.maxPagesPerCall`); if pages remain, the result gives a call to continue. Pages, Keynote and Numbers are exported through the matching app, and the first use may ask for permission in System Settings → Privacy & Security → Automation.
+When the session model does not accept image input, viewing a single page runs layout parsing automatically. One active search recognises at most 50 more pages (`ocr.maxPagesPerCall`); if pages remain, the result gives a call to continue. Local text recognition and local layout parsing are macOS only (layout parsing requires Apple silicon); Windows uses cloud engines. Pages, Keynote and Numbers are macOS only and are exported through the matching app; the first use may ask for permission in System Settings → Privacy & Security → Automation.
 
 ## Installing the local models
 
-PDF text layers, web pages, images and folders need no extra models. The two groups below are installed separately and are optional.
+PDF text layers, web pages, images and folders need no extra models. Both groups of local models below are macOS only (layout parsing requires Apple silicon), installed separately and optional; on Windows, transcription, text recognition and layout parsing use the cloud only and need no local model installation.
 
 ### Local speech transcription (speech)
 
@@ -144,15 +144,15 @@ The data directory is `~/.media-look` by default; the environment variable `MEDI
 
 | Setting | Default | Notes |
 | --- | --- | --- |
-| Run location (`router.runLocation`, `ocr.runLocation`, `ocr.layout.runLocation`) for transcription, text recognition and layout parsing | Auto | "Local only" never sends cloud requests; "Cloud first" uses the cloud when online, and falls back to local when offline, without a key, or over the daily limit |
-| Local processing only (`offlineOnly`) | Off | Refuses all cloud requests (transcription, text recognition, web archive); overrides the item above |
+| Run location (`router.runLocation`, `ocr.runLocation`, `ocr.layout.runLocation`) for transcription, text recognition and layout parsing | Auto | "Local only" never sends cloud requests; "Cloud first" uses the cloud when online, and falls back to local on platforms with local engines when offline, without a key, or over the daily limit; on Windows, transcription, text recognition and layout parsing use cloud engines |
+| Local processing only (`offlineOnly`) | Off | Refuses all cloud requests (transcription, text recognition, web archive); overrides the item above. On Windows, turning this on disables cloud transcription and text recognition, LibreOffice conversion and PDF page images; PDF text reading is verified, and modern Office formats (DOCX, XLSX, PPTX) have a direct text-reading path (untested on Windows) |
 | Key source (`dsh.keySource`) | DSH Models page | DSH entry only: `models` uses the API keys and base URLs on the DSH Models page; `file` uses the key file shared with media look in Claude Code and Codex; see Cloud engines below |
 | Preferred layout engine (`ocr.layout.engines`) | PaddleOCR-VL-1.8 | Shown only when both local layout engines are installed; the chosen engine is tried first, and the other one is used when it is not installed or fails. With one engine listed in the config file, only that one is used |
 | Layout engine idle release (`ocr.layout.idleSeconds`) | 300 seconds | A local layout engine exits after being idle this long and frees its memory (PaddleOCR-VL uses about 5 GB while running); the note on the settings page shows this value |
-| Allow viewing the screen and windows (`look.screen.enabled`) | On | When off, `screen` and `window` return an error |
+| Allow viewing the screen and windows (`look.screen.enabled`) | On | macOS only; when off, `screen` and `window` return an error |
 | Daily cloud cost limit (`cloud.maxCostPerDay`) | 10 CNY / day | An estimate; the provider's bill is authoritative |
 | Daily upload minutes (`cloud.maxMinutesPerDay`) | 30 minutes | Audio/video length uploaded for cloud transcription |
-| Time zone (`cloud.timeZone`) | Asia/Shanghai | Resets at 00:00 |
+| Time zone (`cloud.timeZone`) | System time zone | Resets at 00:00 |
 | Cloud transcription engine (`router.cloudAsr`) | MiMo | Preferred in Auto mode on battery while online |
 | Local slow-task threshold (`router.slowSeconds`) | 40 seconds | On power, tasks estimated to take longer may use the cloud |
 | Readable folders (`allowedRoots`, `mcp.allowedRoots`) | DSH workspace; home folder for MCP | Other places are unreadable; folders the plugin writes (screenshots, downloads, extracted entries) are always readable |
@@ -165,7 +165,7 @@ The data directory is `~/.media-look` by default; the environment variable `MEDI
 | Web text cache / reading-level memory (`web.cacheMinutes`, `web.siteMemoryDays`) | 60 minutes / 7 days | Stop records of Weibo and Xiaohongshu reading are also kept for `web.siteMemoryDays`, but at least 1 day; with 0 they are still kept for 1 day |
 | Cookie copies (`web.cookies`, `download.cookiesFile`) | Empty | For sites that need sign-in, register a Netscape-format cookie copy; browser cookie stores are never read |
 | Browser cookies for downloads (`download.cookiesFromBrowser`) | Empty | Uses a browser's cookies when downloading videos; use either this or `download.cookiesFile`. Give one browser, or several in the order to check, for example `["ego lite", "chrome", "safari", "edge"]`: `ego lite`, `chrome`, `edge` and `safari` are read by media look (macOS only), which checks them in order before each download for a sign-in cookie of the allowed download sites (only the names and expiry times of local cookies; SESSDATA for Bilibili) and uses the first browser that has one, or no cookies when none has. Only the cookies of the allowed download sites are exported, into a private temporary file handed to yt-dlp and deleted when the download ends. `ego lite`, `chrome` and `edge` take a profile name as in `chrome:<profile name>`, otherwise the most recently used profile; the first read asks for keychain access to that browser's item (such as "Chrome Safe Storage"), and choosing "Always Allow" stops further prompts; `safari` needs Full Disk Access for the app that runs media look. Other browser names (such as `firefox`) work only on their own and are read by yt-dlp. "Cookies for video downloads" under Web on the settings page shows each browser's result and the one downloads use |
-| Allow Clash Fake IP (`web.allowFakeIpRange`) | On | Allows DNS answers in 198.18.0.0/15. Private, loopback and other reserved addresses and Fake IP literals are refused. |
+| Allow Fake IP (`web.allowFakeIpRange`) | On | Allows DNS answers in 198.18.0.0/15. Such an answer is the only address connected to: IPv6 fake addresses returned with it are neither checked nor connected to, so the IPv6 ranges of Clash, sing-box, Xray and other proxies (such as `2001:2::/48`, `fc00::/18` and `fdfe:dcba:9876::/64`) do not affect reading. An answer with IPv6 addresses only is allowed in 2001:2::/48. Private, loopback and other reserved addresses and Fake IP literals are refused. |
 | Web archive (`web.archive.enabled`) | Off | When on and a page fails to load, only queries the Internet Archive for an existing snapshot, up to 20 times a day; nothing is submitted for archiving |
 | Weibo and Xiaohongshu reading (`web.social.enabled`, `web.social.sites`, `web.social.maxPerMinute`) | Off / none / 6 per minute | When on, with the site chosen and a cookie copy registered for it, reads single Weibo posts and Xiaohongshu notes with your own account's cookies; `web.social.maxPerMinute` caps the reads per site per minute (1–30), and media look waits beyond it. If you use the MCP entry in Claude Code or Codex, update the MCP install package before turning it on: older versions fail to start when they read these fields. See Web reading below. Risk statement: Reading Weibo and Xiaohongshu uses your own account's cookies, which is programmatic access prohibited by both platforms' terms. Any account restriction, ban or other consequence is the user's own responsibility. media look does not bypass the platforms' verification or risk controls. |
 
@@ -196,13 +196,13 @@ In Auto mode the engine depends on power and network:
 - On power and offline: local only.
 - On battery and offline: no transcription; only frames are returned.
 
-On battery, frame extraction and silence detection run ffmpeg at a lower priority, which saves energy and is slower. The MCP client still receives tool results, so page images and text enter the client's session; "Local processing only" restricts only the cloud requests media look makes itself.
+On macOS on battery, frame extraction and silence detection run ffmpeg at utility QoS by default, which saves energy and is slower. The MCP client still receives tool results, so page images and text enter the client's session; "Local processing only" restricts only the cloud requests media look makes itself. Windows has no local speech transcription, text-recognition or layout-parsing engines, so those use cloud engines; Cloud-only mode and system time zone were verified through the config interface, while the Windows desktop settings page is not yet verified.
 
 ## Web reading
 
-Tried in order: direct request → registered cookie copy → local headless Chrome → Chrome with the cookie copy. Each step checks whether body text was obtained, and the result lists each failure reason, the level finally used and the fetch time. Verification pages are not bypassed and CAPTCHAs are not solved; once a paywall is detected, no further attempts are made. When everything fails, the result suggests saving the page as PDF, taking a screenshot, or registering a cookie copy. Single Weibo posts and Xiaohongshu notes have their own reading method, off by default; see Weibo and Xiaohongshu below.
+Tried in order: direct request → registered cookie copy → local headless Chrome (or Edge) → Chrome (or Edge) with the cookie copy. Each step checks whether body text was obtained, and the result lists each failure reason, the level finally used and the fetch time. Verification pages are not bypassed and CAPTCHAs are not solved; once a paywall is detected, no further attempts are made. When everything fails, the result suggests saving the page as PDF, taking a screenshot, or registering a cookie copy. Single Weibo posts and Xiaohongshu notes have their own reading method, off by default; see Weibo and Xiaohongshu below. On Windows, fetching the IANA example page body text with the fixed address guard was verified, along with finding and launching Chrome automatically and launching Edge with an explicit path; calling media look from the desktop app to read web pages and full-page web screenshots are not yet verified on Windows.
 
-Web requests use HTTP(S) on ports 80 and 443 by default. The address guard refuses local, private and reserved addresses, with the Clash Fake IP exception controlled by `web.allowFakeIpRange`. The headless browser uses a blank temporary profile, removes it afterwards and refuses page-triggered downloads.
+Web requests use HTTP(S) on ports 80 and 443 by default. The address guard refuses local, private and reserved addresses, with the Fake IP exception controlled by `web.allowFakeIpRange`. The headless browser uses a blank temporary profile, removes it afterwards and refuses page-triggered downloads.
 
 `look` does not return web images by default. When the text exceeds the budget it returns an excerpt with section positions; continue with `look_zoom(at='sec2')`, view an in-text image with `img1`, and the top of the full-page screenshot with `@0,0,1,0.3`. With the web archive on, the result is a historical snapshot with its date and source, containing text and sections only, without images or screenshots.
 
@@ -228,7 +228,11 @@ Supported links: Weibo `weibo.com/<uid>/<id>`, `weibo.com/detail/<mid>`, `m.weib
 
 ## Known limitations
 
-- Windows is not supported yet. Intel Macs do not support local layout parsing, which needs Apple silicon; other features have not been verified on them. Screen and window capture require macOS permissions, and local models must be installed separately.
+- Windows support (DSH plugin entry, verified on Windows 11 with App `0.2.2-rc.5`):
+  - **Works on Windows**: PDF text layers (PDF.js; text remains readable when Local processing only is on while PDF page images stop) and page images rendered with the App's bundled LibreOffice Kit (including scanned pages, A0 pages, files over 64 MiB and encrypted/corrupted file errors); PNG images; audio duration detection; Cloud-only mode interface and system time-zone following; `transcript.md` draft-writing logic; fetching the IANA page body text with the fixed address guard; and finding/launching Chrome automatically and launching Edge with an explicit path.
+  - **macOS only**: screen and window capture; local speech transcription (MOSS, Parakeet); local text recognition (PaddleOCR) and local layout parsing (PaddleOCR-VL-1.8, LightOnOCR-3); iWork documents (Pages, Keynote, Numbers); RTF (relies on macOS `textutil`); image formats requiring system `sips` conversion (such as HEIC); plugin-side browser cookie reading (`download.cookiesFromBrowser` for `ego lite`, `chrome`, `safari`, `edge` and multi-browser checks); and the standalone MCP package in this release (Apple silicon only).
+  - **Not yet verified on Windows**: the desktop settings page UI; calling media look from the app to read web pages and headless-browser full-page web screenshots; live cloud calls (transcription, text recognition, layout parsing and vision); actual transcription and `transcript.md` generated in the cache; Office documents (direct reading for modern Office and conversion for legacy DOC/XLS/PPT; LibreOffice conversion stops when Local processing only is on); video keyframe/grid extraction and video-site downloads; and re-checking archive unpacking with built-in Windows `tar.exe`.
+- Intel Macs do not support local layout parsing, which needs Apple silicon; other features have not been verified on them. Screen and window capture require macOS permissions, and local models must be installed separately.
 - Video download is limited to Bilibili by default; add other sites to `download.allowedHosts`. A single video is limited to 512 MB and 120 minutes; audio-only downloads are limited to 600 minutes.
 - `look_find` on folders and archives searches file names only, not contents.
 - Remote PDF and Office files must first be saved locally with `look_fetch(target, saveTo)`.
@@ -236,7 +240,7 @@ Supported links: Weibo `weibo.com/<uid>/<id>`, `weibo.com/detail/<mid>`, `m.weib
 
 ## Get help
 
-Contact the person who provided the plugin. Once the public repository is available, you can also open a [GitHub Issue](https://github.com/Miint-Sunny/dsh-media-look/issues). Include the DSH App version, plugin name and version, macOS version and chip, steps, actual and expected results, and any plugin rows that are not running with their exact errors. Screenshots are welcome. Do not include API keys, tokens, cookies or private conversations.
+Contact the person who provided the plugin. Once the public repository is available, you can also open a [GitHub Issue](https://github.com/Miint-Sunny/dsh-media-look/issues). Include the DSH App version, plugin name and version, OS version and architecture (macOS version and chip, or Windows version), steps, actual and expected results, and any plugin rows that are not running with their exact errors. Screenshots are welcome. Do not include API keys, tokens, cookies or private conversations.
 
 ## Development
 

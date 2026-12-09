@@ -6,7 +6,7 @@
 
 ## 安装前
 
-- 仅支持 macOS，已验证 Apple 芯片；Windows 还不支持，Intel Mac 不支持本机版面解析（需要 Apple 芯片），其余功能尚未验证。
+- 支持 macOS（已验证 Apple 芯片；Intel Mac 不支持本机版面解析，其余功能尚未验证）和 Windows（已在 Windows 11 上验证 PDF、PNG 图片、音频时长、用修复后的地址校验取到网页正文及云端模式接口与系统时区；转写、文字识别和版面解析使用云端引擎，仅 macOS 功能与还没在 Windows 上验过的项见 [README 的已知限制](../README.md#已知限制)）。本次发布的 MCP 独立安装包仅提供 macOS Apple 芯片版；Intel Mac 的本机版面解析不可用，其余功能未验证；Windows 使用 DeepSeek Harness 插件入口。
 - DSH App 版本需满足 `>=0.2.2-rc.2 <0.3.0-0`。
 - 插件使用 App 自带的运行时，无需单独安装 Node.js。
 - 先从 [GitHub Releases](https://github.com/Miint-Sunny/dsh-media-look/releases) 下载与本指南对应的 `.tgz` 文件。当前尚未发布到 npm；包发布后才可按包名安装。
@@ -14,7 +14,7 @@
 ## 在插件页安装
 
 1. 打开 DSH「插件」页。
-2. 添加 `.tgz` 的绝对路径，例如 `/Users/alice/Downloads/miint-sunny-dsh-media-look-0.2.3.tgz`。这是虚构路径，请换成下载文件的实际路径。
+2. 添加 `.tgz` 的绝对路径，例如 `/Users/alice/Downloads/miint-sunny-dsh-media-look-0.3.0.tgz`。这是虚构路径，请换成下载文件的实际路径。
 3. 等待安装结束，按 App 提示重新加载。
 4. 打开插件详情，确认 `media-look` 行显示「运行中」。
 
@@ -27,7 +27,7 @@
 ```sh
 "/Applications/DeepSeek Harness.app/Contents/Resources/runtime/cli/bin/dsh" \
   plugin --profile desktop add \
-  "/Users/alice/Downloads/miint-sunny-dsh-media-look-0.2.3.tgz"
+  "/Users/alice/Downloads/miint-sunny-dsh-media-look-0.3.0.tgz"
 ```
 
 发布到 npm 后，可将文件路径替换为 `@miint-sunny/dsh-media-look`。安装后返回「插件」页确认运行状态。
@@ -38,7 +38,7 @@
 
 图片、文本、PDF 文字层和文件夹读取不需要额外模型。音视频处理需要 ffmpeg 和 ffprobe；下载视频网站内容需要 yt-dlp。本机语音转写、文字识别和版面解析的安装量与步骤见 [README 的本机模型安装](../README.md#本机模型安装)。这些下载属于可选功能，不是安装插件本身的前提。
 
-屏幕和窗口需要在 macOS「系统设置 → 隐私与安全性 → 屏幕与系统录音」中允许 DeepSeek Harness。仅在需要该功能时授予权限。iWork 导出可能需要对应应用的自动化权限。
+在 macOS 上，屏幕和窗口需要在「系统设置 → 隐私与安全性 → 屏幕与系统录音」中允许 DeepSeek Harness，仅在需要该功能时授予权限；iWork 导出可能需要对应应用的自动化权限。
 
 ## 更新和卸载
 
@@ -52,7 +52,7 @@
 
 先核对 DSH 版本和 `.tgz` 的绝对路径，再查看插件详情中未运行的行和错误。请直接联系提供插件的人；公开仓库开放后，也可在 [GitHub Issues](https://github.com/Miint-Sunny/dsh-media-look/issues) 报告。
 
-请附 DSH App 版本、插件名和版本、macOS 版本与芯片、操作步骤、实际结果、期望结果、未运行的行和错误原文。截图可以代替抄写错误。请勿附 API 密钥、令牌、Cookie 或私人聊天。
+请附 DSH App 版本、插件名和版本、系统版本与架构（macOS 版本与芯片，或 Windows 版本）、操作步骤、实际结果、期望结果、未运行的行和错误原文。截图可以代替抄写错误。请勿附 API 密钥、令牌、Cookie 或私人聊天。
 
 ## 许可
 

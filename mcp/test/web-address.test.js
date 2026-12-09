@@ -63,7 +63,40 @@ test('Fake IP 只允许 DNS 返回的 198.18.0.0/15，禁用后说明配置项',
   }
   const disabled = createLookup({ lookup: dns('198.18.0.146'), allowFakeIpRange: false })
   await assert.rejects(resolve(disabled, 'example.com'), error => error.code === 'blocked_url' && /web\.allowFakeIpRange/.test(error.message))
-  for (const address of ['127.0.0.1', '192.168.1.2', '169.254.169.254', '198.51.100.4', '::1', '::ffff:10.0.0.1', '64:ff9b::7f00:1']) {
+  for (const address of ['127.0.0.1', '192.168.1.2', '169.254.169.254', '198.51.100.4', 'not-an-ip']) {
     await assert.rejects(resolve(createLookup({ lookup: dns('198.18.0.146', address) }), 'example.com'), { code: 'blocked_url' })
   }
+})
+
+test('Fake IP 的 IPv6 网段 2001:2::/48 和 198.18.0.0/15 一样只认 DNS 答案', async () => {
+  const dns = (...addresses) => (_host, _opts, cb) => cb(null, addresses.map(address => ({ address, family: address.includes(':') ? 6 : 4 })))
+  // Clash TUN 开着 Fake IP 时，同一个域名同时解析出两个网段的假地址。
+  assert.deepEqual(await resolve(createLookup({ lookup: dns('198.18.0.39', '2001:2::27') }), 'example.com'), { address: '198.18.0.39', family: 4 })
+  for (const address of ['2001:2::', '2001:2::27', '2001:2:0:ffff:ffff:ffff:ffff:ffff']) {
+    assert.deepEqual(await resolve(createLookup({ lookup: dns(address) }), 'example.com'), { address, family: 6 })
+  }
+  await assert.rejects(resolve(createLookup({ lookup: dns('2001:2::27') }), '[2001:2::27]'), { code: 'blocked_url' })
+  const disabled = createLookup({ lookup: dns('198.18.0.39', '2001:2::27'), allowFakeIpRange: false })
+  await assert.rejects(resolve(disabled, 'example.com'), error => error.code === 'blocked_url' && /web\.allowFakeIpRange/.test(error.message))
+  for (const address of ['2001:2:1::1', '2001:3::1', '2001::1', '2001:db8::1', 'fd00::1', 'fe80::1']) {
+    await assert.rejects(resolve(createLookup({ lookup: dns('2001:2::27', address) }), 'example.com'), { code: 'blocked_url' })
+  }
+})
+
+test('Fake IP 的答案里有 198.18.0.0/15 时只连这个 IPv4，同时返回的 IPv6 答案不检查也不连', async () => {
+  const dns = (...addresses) => (_host, _opts, cb) => cb(null, addresses.map(address => ({ address, family: address.includes(':') ? 6 : 4 })))
+  // 各家的 IPv6 假地址网段不同：Xray 默认和 sing-box 文档是 2001:2::/48，GUI.for.SingBox 是 fc00::/18，mihomo 文档和 Clash Verge 的 DNS 覆写预填 fdfe:dcba:9876::/64；也可能夹着真实或内网的 IPv6。
+  for (const v6 of ['fc00::27', 'fdfe:dcba:9876::27', '2001:2::27', '2606:4700:4700::1111', '::1', '::ffff:10.0.0.1', '64:ff9b::7f00:1', 'fe80::1']) {
+    for (const order of [[v6, '198.18.0.39'], ['198.18.0.39', v6]]) {
+      assert.deepEqual(await resolve(createLookup({ lookup: dns(...order) }), 'example.com'), { address: '198.18.0.39', family: 4 }, order.join(' '))
+    }
+  }
+  assert.deepEqual(await resolve(createLookup({ lookup: dns('fc00::27', '198.18.0.39') }), 'example.com', { all: true }), { address: [{ address: '198.18.0.39', family: 4 }], family: undefined })
+  // IPv4 答案仍逐个检查；没有 198.18.0.0/15 的答案时，私有或保留的 IPv6 照旧整个拒绝。
+  await assert.rejects(resolve(createLookup({ lookup: dns('198.18.0.39', '10.0.0.5', 'fc00::27') }), 'example.com'), { code: 'blocked_url' })
+  for (const answers of [['8.8.8.8', 'fc00::27'], ['fc00::27'], ['fdfe:dcba:9876::27'], ['2001:2::27', 'fc00::27']]) {
+    await assert.rejects(resolve(createLookup({ lookup: dns(...answers) }), 'example.com'), { code: 'blocked_url' }, answers.join(' '))
+  }
+  const disabled = createLookup({ lookup: dns('fc00::27', '198.18.0.39'), allowFakeIpRange: false })
+  await assert.rejects(resolve(disabled, 'example.com'), error => error.code === 'blocked_url' && /web\.allowFakeIpRange/.test(error.message))
 })

@@ -204,7 +204,7 @@ async function flow({ durationSec = 240, fail = () => false, silence = async () 
     silence,
     withAudio: async (_src, span, fn) => { windows.push([span.start, span.end]); return fn('/private/audio.wav') },
     withLock: async (_key, _signal, fn) => fn(),
-    export: async () => ({ json: '/cache/manifest.json', markdown: '/cache/timeline.md', srt: '/cache/transcript.srt' }),
+    export: async () => ({ json: '/cache/manifest.json', markdown: '/cache/timeline.md', srt: '/cache/transcript.srt', transcript: '/cache/transcript.md' }),
   }
   const config = resolveConfig({ asr: { moss: { chunkSeconds: 100 } }, audio: { speakerOverlapSeconds: 20 } })
   const lens = new MediaLens({ config, cache: new Cache({ store: new MemoryStore(), now: () => 0, ttlMs: 100000, maxBytes: 1000000 }), io })

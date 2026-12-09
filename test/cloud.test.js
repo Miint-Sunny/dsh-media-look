@@ -7,6 +7,8 @@ import { createMossPro } from '../lib/asr/moss-pro.js'
 import { parseGeminiTranscript, createGemini } from '../lib/asr/gemini.js'
 import { MemoryStore } from './support/memory-store.js'
 import { resolveConfig } from '../lib/dsh-config.js'
+import Schema from '@deepseek-ai/schemastery'
+import { createConfig } from '../lib/config.js'
 
 const audio = Buffer.alloc(32000)
 const json = value => new Response(JSON.stringify(value), { status: 200, headers: { 'content-type': 'application/json' } })
@@ -27,6 +29,14 @@ test('云端预算从空状态累计，超过分钟或花费上限时不提交�
   now += 86400000
   await budget.run({ minutes: 1, yuan: 0.6 }, work)
   assert.equal(calls, 2)
+})
+
+test('云端每日额度的时区默认跟随系统时区；配置里写了就用配置的', () => {
+  const zoneOf = (timeZone, raw = {}) => createConfig(Schema, { timeZone }).resolveConfig(raw).cloud.timeZone
+  assert.equal(zoneOf('Asia/Singapore'), 'Asia/Singapore')
+  assert.equal(zoneOf('America/New_York'), 'America/New_York')
+  assert.equal(zoneOf('America/New_York', { cloud: { timeZone: 'Asia/Tokyo' } }), 'Asia/Tokyo')
+  assert.equal(createConfig(Schema).resolveConfig({}).cloud.timeZone, Intl.DateTimeFormat().resolvedOptions().timeZone)
 })
 
 test('请求失败仍保留可能已经产生的预算用量', async () => {

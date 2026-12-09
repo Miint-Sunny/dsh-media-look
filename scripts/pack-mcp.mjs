@@ -18,7 +18,7 @@ import { gunzipSync } from 'node:zlib'
 
 export const PACKAGE_NAME = '@miint-sunny/media-look-mcp'
 const REPOSITORY_BLOB = 'https://github.com/Miint-Sunny/dsh-media-look/blob/main/'
-const SOURCES = ['lib', 'mcp/server.js', 'mcp/runtime.js', 'mcp/cli.js', 'mcp/manage.js', 'scripts/install-ocr.mjs', 'scripts/ocr-install-lock.json', 'scripts/ocr-smoke.mjs', 'LICENSE', 'LICENSES', 'NOTICE']
+const SOURCES = ['lib', 'docs/transcript-format.md', 'docs/transcript-format.en.md', 'mcp/server.js', 'mcp/runtime.js', 'mcp/cli.js', 'mcp/manage.js', 'scripts/install-ocr.mjs', 'scripts/ocr-install-lock.json', 'scripts/ocr-smoke.mjs', 'LICENSE', 'LICENSES', 'NOTICE']
 
 /**
  * 合并几份 package.json 的 dependencies。同名依赖的版本写法不同就抛错，不替哪一边做主。
@@ -124,7 +124,7 @@ export async function packMcp({ root, out, bundle }) {
     description: mcpPkg.description,
     type: 'module',
     bin: { 'media-look-mcp': 'mcp/cli.js' },
-    files: ['lib', 'mcp', 'scripts', 'LICENSE', 'LICENSES', 'NOTICE', 'README.md', 'README.en.md'],
+    files: ['lib', 'docs', 'mcp', 'scripts', 'LICENSE', 'LICENSES', 'NOTICE', 'README.md', 'README.en.md'],
     engines: { node: mcpPkg.engines.node },
     os: ['darwin'],
     dependencies,

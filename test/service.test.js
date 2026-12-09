@@ -5,6 +5,7 @@ import { resolveConfig } from '../lib/dsh-config.js'
 import { Cache } from '../lib/cache.js'
 import { MemoryStore } from './support/memory-store.js'
 import { mapSettled } from '../lib/process.js'
+import { exportTimeline } from '../lib/timeline.js'
 
 function fixture() {
   const calls = []
@@ -16,7 +17,7 @@ function fixture() {
     silence: async () => [{ start: 20, end: 30 }],
     withAudio: async (_src, chunk, fn) => { calls.push(chunk.index); return fn('/private/audio.wav') },
     withLock: async (_key, _signal, fn) => fn(),
-    export: async () => ({ json: '/cache/manifest.json', markdown: '/cache/timeline.md', srt: '/cache/transcript.srt' }),
+    export: async () => ({ json: '/cache/manifest.json', markdown: '/cache/timeline.md', srt: '/cache/transcript.srt', transcript: '/cache/transcript.md' }),
   }
   return { lens: new MediaLens({ config, cache, io }), calls }
 }
@@ -35,6 +36,28 @@ test('从空状态识别、中断后续跑、无声段与已有结果保留', as
   assert.deepEqual(calls, [0, 1, 1])
   assert.deepEqual(second.manifest.transcript.segments.map(s => s.start), [1, 11])
   assert.equal(second.manifest.transcript.gaps.length, 0)
+})
+
+test('下载来源已有的标题和链接进入清单供转写稿使用', async () => {
+  const { lens } = fixture()
+  lens.downloads = {
+    lookup: async () => ({ path: '/work/a.wav', title: '访谈', url: 'https://example.com/talk' }),
+    use: async (_owned, _signal, work) => work(),
+  }
+  const result = await lens.overview({ path: '/work/a.wav', dryRun: true }, { cwd: '/work' })
+  assert.equal(result.source.title, '访谈')
+  assert.equal(result.source.url, 'https://example.com/talk')
+})
+
+test('未给语言提示的英文转写仍按英文底稿导出并保留句间空格', async () => {
+  const { lens } = fixture()
+  lens.registerAsr({ id: 'moss', location: 'local', transcribe: async () => ({ timing: 'model', segments: [{ start: 1, end: 2, text: 'Hello.', speaker: 'S1' }, { start: 3, end: 4, text: 'World.', speaker: 'S1' }] }) })
+  const result = await lens.transcribe({ path: '/work/a.wav', start: 0, end: 10 }, { cwd: '/work' })
+  assert.equal(result.manifest.transcript.language, 'auto')
+  const transcript = exportTimeline(result.manifest).transcript
+  assert.match(transcript, /type: verbatim/)
+  assert.match(transcript, /\*\*Speaker 1:\*\* Hello\. World\./)
+  assert.doesNotMatch(transcript, /Hello\.World\./)
 })
 
 test('概览预览不抽音、不调用引擎；纯音频明确报告无画面', async () => {

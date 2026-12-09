@@ -83,12 +83,12 @@ test('第 N 分钟、时分秒和无时长窗口回归', () => {
   assert.match(result.warnings.join(''), /粗略/)
 })
 
-test('全文预算报告省略数量且导出保留时间来源', () => {
+test('全文预算报告省略数量，时间轴保留时间来源且字幕不暴露内部标记', () => {
   assert.deepEqual(budgetText('abcdef', 4), { text: 'abcd', omittedChars: 2, totalChars: 6 })
   const m = { source: { durationSec: 20 }, transcript: { timing: 'chunk', segments: [{ start: 1.2, end: 2.5, text: '你好', speaker: 'c0:S01' }] }, visual: [], warnings: [] }
   const result = exportTimeline(m)
   assert.match(result.srt, /00:00:01,200 --> 00:00:02,500/)
-  assert.match(result.srt, /chunk/)
+  assert.doesNotMatch(result.srt, /chunk|c0:S01/)
   assert.match(result.markdown, /chunk/)
   assert.deepEqual(JSON.parse(result.json), m)
 })

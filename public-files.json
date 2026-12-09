@@ -29,6 +29,8 @@
   "packageFiles": {
     ".": [
       "lib",
+      "docs/transcript-format.md",
+      "docs/transcript-format.en.md",
       "locale",
       "cordis.patch.yml",
       "README.md",

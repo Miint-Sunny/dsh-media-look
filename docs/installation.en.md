@@ -6,7 +6,7 @@ This guide covers the DeepSeek Harness plugin `@miint-sunny/dsh-media-look`. For
 
 ## Before installation
 
-- macOS only, verified on Apple silicon. Windows is not supported yet. Intel Macs do not support local layout parsing, which needs Apple silicon; other features have not been verified on them.
+- Supports macOS (verified on Apple silicon; Intel Macs do not support local layout parsing and other features are unverified) and Windows (verified on Windows 11 for PDF, PNG images, audio duration, fetching web body text with the fixed address guard, and the Cloud-only mode interface and system time zone; transcription, text recognition and layout parsing use cloud engines, with macOS-only features and items not yet verified on Windows listed under [Known limitations](../README.en.md#known-limitations)). The standalone MCP package in this release is built for macOS on Apple silicon only; on Intel Macs, local layout parsing is unavailable and other features are unverified; on Windows, use the DeepSeek Harness plugin entry.
 - DSH App must satisfy `>=0.2.2-rc.2 <0.3.0-0`.
 - The plugin uses the App's runtime, so you do not need a separate Node.js installation.
 - Download the `.tgz` file for this release from [GitHub Releases](https://github.com/Miint-Sunny/dsh-media-look/releases). The package has not been published to npm yet; installation by package name becomes available after publication.
@@ -14,7 +14,7 @@ This guide covers the DeepSeek Harness plugin `@miint-sunny/dsh-media-look`. For
 ## Install from the Plugins page
 
 1. Open the DSH Plugins page.
-2. Add the archive's absolute path, for example `/Users/alice/Downloads/miint-sunny-dsh-media-look-0.2.3.tgz`. This path is fictional; replace it with the actual path of your downloaded file.
+2. Add the archive's absolute path, for example `/Users/alice/Downloads/miint-sunny-dsh-media-look-0.3.0.tgz`. This path is fictional; replace it with the actual path of your downloaded file.
 3. Wait for installation to finish and reload if the App requests it.
 4. Open the plugin details and confirm that the `media-look` row shows Running.
 
@@ -27,7 +27,7 @@ You can also use the `dsh` bundled with the App. In this example, `desktop` is t
 ```sh
 "/Applications/DeepSeek Harness.app/Contents/Resources/runtime/cli/bin/dsh" \
   plugin --profile desktop add \
-  "/Users/alice/Downloads/miint-sunny-dsh-media-look-0.2.3.tgz"
+  "/Users/alice/Downloads/miint-sunny-dsh-media-look-0.3.0.tgz"
 ```
 
 After publication on npm, replace the file path with `@miint-sunny/dsh-media-look`. Return to the Plugins page after installation to check the running state.
@@ -38,7 +38,7 @@ Open the media look settings from the Plugins page to configure run location, da
 
 Images, text, PDF text layers and folders need no extra models. Audio/video processing requires ffmpeg and ffprobe; video-site downloads require yt-dlp. Download sizes and steps for local speech transcription, text recognition and layout parsing are in [Installing the local models](../README.en.md#installing-the-local-models). These downloads enable optional features and are not required to install the plugin itself.
 
-Screen and window capture require permission for DeepSeek Harness under macOS System Settings → Privacy & Security → Screen & System Audio Recording. Grant it only if you need that feature. iWork exports may require Automation permission for the corresponding app.
+On macOS, screen and window capture require permission for DeepSeek Harness under macOS System Settings → Privacy & Security → Screen & System Audio Recording (grant it only if you need that feature), and iWork exports may require Automation permission for the corresponding app.
 
 ## Update and uninstall
 
@@ -52,7 +52,7 @@ Do not install multiple copies of the same plugin. When both entries use the sam
 
 Check the DSH version and the archive's absolute path, then inspect rows that are not running and their errors in the plugin details. Contact the person who provided the plugin. Once the public repository is available, you can also report a [GitHub Issue](https://github.com/Miint-Sunny/dsh-media-look/issues).
 
-Include the DSH App version, plugin name and version, macOS version and chip, steps, actual and expected results, rows that are not running, and exact errors. Screenshots can replace transcribed errors. Do not include API keys, tokens, cookies or private conversations.
+Include the DSH App version, plugin name and version, OS version and architecture (macOS version and chip, or Windows version), steps, actual and expected results, rows that are not running, and exact errors. Screenshots can replace transcribed errors. Do not include API keys, tokens, cookies or private conversations.
 
 ## License
 

@@ -137,7 +137,15 @@ test('微博：页面数据是别的微博（例如跳到了首页信息流）�
   assert.equal(extractWeibo(pageOnly, { id: '5200000000000002', url: 'https://m.weibo.cn/status/5200000000000003' }), undefined)
 })
 
-test('小红书：从页面数据取请求的那一篇的标题、正文、图片、作者和发布时间；没有页面数据时读页面元素', async () => {
+/** 把系统时区临时改成 zone，测试结束后恢复。 */
+function useTimeZone(t, zone) {
+  const before = process.env.TZ
+  t.after(() => { if (before === undefined) delete process.env.TZ; else process.env.TZ = before })
+  process.env.TZ = zone
+}
+
+test('小红书：从页面数据取请求的那一篇的标题、正文、图片、作者和发布时间；没有页面数据时读页面元素', async t => {
+  useTimeZone(t, 'Asia/Singapore')
   const note = await fixture('xiaohongshu-note')
   assert.deepEqual(extractXiaohongshu(note, { id: NOTE_ID, url: NOTE_URL }), {
     title: '潮汐观察笔记', text: '今天记录了三次潮汐。\n下次改在傍晚再来。\n#海边 #观察',
@@ -152,6 +160,14 @@ test('小红书：从页面数据取请求的那一篇的标题、正文、图�
   assert.equal(socialPage('xiaohongshu', extractXiaohongshu(note, { id: NOTE_ID }), NOTE_URL).title, '潮汐观察笔记')
   assert.equal(xiaohongshuLoggedOut(note), false)
   assert.equal(xiaohongshuLoggedOut(await fixture('xiaohongshu-logged-out')), true)
+})
+
+test('小红书的发布时间按系统时区写，带系统时区的时差', async t => {
+  const note = await fixture('xiaohongshu-note')
+  useTimeZone(t, 'America/New_York')
+  assert.equal(extractXiaohongshu(note, { id: NOTE_ID, url: NOTE_URL }).published, '2026-11-22T07:15:00-05:00')
+  process.env.TZ = 'UTC'
+  assert.equal(extractXiaohongshu(note, { id: NOTE_ID, url: NOTE_URL }).published, '2026-11-22T12:15:00+00:00')
 })
 
 test('小红书：页面数据里没有这一篇时不拿别的笔记充数，只认 noteDetailMap 里这篇或 currentNoteId 是这篇；没有页面数据时只在最终网址是这篇笔记时读页面元素', async () => {

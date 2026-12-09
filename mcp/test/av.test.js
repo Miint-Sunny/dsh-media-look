@@ -9,6 +9,7 @@ import { createConfig } from '../../lib/config.js'
 import { createAv } from '../../lib/look/av.js'
 import { parseAnchor } from '../../lib/look/anchor.js'
 import { LookError } from '../../lib/look/errors.js'
+import { zoomTimes } from '../../lib/frames.js'
 
 const config = createConfig(Schema).resolveConfig({})
 const environment = ({ power = 'ac', online = true } = {}) => ({ power: async () => power, online: async () => online })
@@ -30,7 +31,7 @@ function fakeMedia({ metadata = VIDEO, transcript = false, overview = {}, locate
         grids: metadata.hasVideo ? [{ frames: [{ cell: 1, time: 0 }, { cell: 2, time: 14.5 }, { cell: 3, time: 33 }] }] : [],
         excerpt: { text: chunks.length ? '对白节选：\n[00:00:01,000–00:00:04,000] [听到/model] 大家好' : '' },
         manifest: { transcript: chunks.length ? { chunks, gaps: [], segments: [{ start: 1, end: 4, text: '大家好' }] } : undefined, warnings: [] },
-        files: { markdown: '/cache/timeline.md', srt: '/cache/transcript.srt' }, estimatedCostYuan: 0, destinations: ['本机'], processingComplete: true, ...overview,
+        files: { markdown: '/cache/timeline.md', srt: '/cache/transcript.srt', transcript: '/cache/transcript.md' }, estimatedCostYuan: 0, destinations: ['本机'], processingComplete: true, ...overview,
       }
     },
     locate: async args => { calls.push(['locate', args]); return located },
@@ -62,6 +63,7 @@ test('看视频：先路由再概览，宫格交给调用方，对白节选放�
   assert.match(result.title, /【视频】2:05｜1280×720｜有声音/)
   assert.ok(result.material.some(line => line.includes('[0:01-0:04] 大家好')))
   assert.ok(result.lines.some(line => line.includes('/cache/timeline.md')))
+  assert.ok(result.lines.some(line => line.includes('/cache/transcript.md') && line.includes('/cache/transcript.srt')))
   assert.ok(result.next.some(step => nextCall(step)?.name==='look_zoom' && nextCall(step).target==='t.mp4'))
   assert.ok(result.next.some(step => step.includes('look_find')))
 })
@@ -233,6 +235,42 @@ test('转写超过字数上限时写明读到哪里，下一步先给接着读�
   assert.ok(result.lines.includes('转写文字超过 100 字，已返回 0:00 到 0:40 的部分，还有 129 字未返回'), result.lines.join('\n'))
   assert.ok(!result.lines.some(line => line.startsWith('文字过长')))
   assert.equal(result.next[0], `look_zoom(target="t.mp4", at='0:40-1:40') 继续读取 0:40 之后的转写`)
+})
+
+test('媒体时长带小数时续读范围不超过时长并能用于取帧', async () => {
+  const durationSec = 821.5
+  const segments = [
+    { start: 0, end: 60, text: '甲乙丙丁戊己庚辛壬癸' },
+    { start: 100, end: 160, text: '甲乙丙丁戊己庚辛壬癸' },
+    { start: 200, end: 260, text: '甲乙丙丁戊己庚辛壬癸' },
+    { start: 300, end: 360, text: '甲乙丙丁戊己庚辛壬癸' },
+    { start: 637, end: 700, text: '最后一个放不下的分段' },
+  ]
+  const chunks = [{ start: 0, end: durationSec, status: 'ok', engine: 'moss', destination: '本机' }]
+  const media = fakeMedia({ metadata: { ...VIDEO, durationSec }, overview: { manifest: { transcript: { chunks, gaps: [], segments }, warnings: [] } } })
+  const result = await createAv({ media, config: small, environment: environment() }).look(file, { target: 't.mp4' }, {})
+  const call = nextCall(result.next[0])
+  assert.equal(call.name, 'look_zoom')
+  assert.doesNotThrow(() => zoomTimes(parseAnchor(call.at), durationSec, 10))
+  assert.equal(call.at, '10:37-13:41')
+})
+
+test('续读位置在最后不足一秒时给出有效的时间点', async () => {
+  const durationSec = 821.5
+  const segments = [
+    { start: 0, end: 60, text: '甲乙丙丁戊己庚辛壬癸' },
+    { start: 100, end: 160, text: '甲乙丙丁戊己庚辛壬癸' },
+    { start: 200, end: 260, text: '甲乙丙丁戊己庚辛壬癸' },
+    { start: 300, end: 360, text: '甲乙丙丁戊己庚辛壬癸' },
+    { start: 821.2, end: 821.4, text: '最后不足一秒' },
+  ]
+  const chunks = [{ start: 0, end: durationSec, status: 'ok', engine: 'moss', destination: '本机' }]
+  const media = fakeMedia({ metadata: { ...VIDEO, durationSec }, overview: { manifest: { transcript: { chunks, gaps: [], segments }, warnings: [] } } })
+  const result = await createAv({ media, config: small, environment: environment() }).look(file, { target: 't.mp4' }, {})
+  const call = nextCall(result.next[0])
+  assert.equal(call.name, 'look_zoom')
+  assert.doesNotThrow(() => zoomTimes(parseAnchor(call.at), durationSec, 10))
+  assert.equal(call.at, '13:41')
 })
 
 test('放大的时间段转写超过字数上限时，下一步接着读这一段里剩下的部分', async () => {

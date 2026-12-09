@@ -8,7 +8,7 @@
 
 ## 安装
 
-仅支持 macOS，Windows 还不支持；Intel Mac 不支持本机版面解析（需要 Apple 芯片），其余功能尚未验证。需要支持 stdio 的 MCP 客户端和 Node.js 22.19 以上；装了 DeepSeek Harness 的话，可以用 App 自带的运行时，不用另装 Node。查看 Word、幻灯片和表格要用 DeepSeek Harness App 自带的 LibreOffice Kit。
+本次发布的 MCP 独立安装包仅提供 macOS Apple 芯片版；Intel Mac 的本机版面解析不可用，其余功能未验证；Windows 使用 DeepSeek Harness 插件入口（`@miint-sunny/dsh-media-look`）。需要支持 stdio 的 MCP 客户端和 Node.js 22.19 以上；装了 DeepSeek Harness 的话，可以用 App 自带的运行时，不用另装 Node。查看 Word、幻灯片和表格要用 DeepSeek Harness App 自带的 LibreOffice Kit。
 
 从 [GitHub Releases](https://github.com/Miint-Sunny/dsh-media-look/releases) 下载 `media-look-mcp-<版本>-darwin-arm64.tgz` 和同名的 `.sha256` 文件。安装包里带好了依赖，安装时不联网。核对后解开并安装：
 
@@ -100,7 +100,7 @@ MCP 入口从 `keysFile` 指定的文件取密钥，默认 `~/.media-look/privat
 
 ## 已知限制
 
-Windows 还不支持。屏幕和窗口需要为启动 MCP 客户端的应用授予 macOS 屏幕录制权限。本机识别需要另外安装模型；云端识别需要配置密钥并允许上传。「仅本地处理」只限制 media look 自己的云端请求，返回的文字和图片仍进入 MCP 客户端的会话。其他格式和下载限制见[仓库 README](../README.md#已知限制)。
+本次发布的 MCP 独立安装包仅提供 macOS Apple 芯片版；Intel Mac 的本机版面解析不可用，其余功能未验证；Windows 使用 DeepSeek Harness 插件入口。屏幕和窗口需要为启动 MCP 客户端的应用授予 macOS 屏幕录制权限。本机识别需要另外安装模型；云端识别需要配置密钥并允许上传。「仅本地处理」只限制 media look 自己的云端请求，返回的文字和图片仍进入 MCP 客户端的会话。其他格式和下载限制见[仓库 README](../README.md#已知限制)。
 
 ## 遇到问题
 

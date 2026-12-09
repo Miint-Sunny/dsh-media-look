@@ -13,7 +13,7 @@ media look 让模型直接查看本机文件和网页：给它一个图片、视
 
 ## 安装、更新和卸载
 
-目前尚未发布到 npm。从 [GitHub Releases](https://github.com/Miint-Sunny/dsh-media-look/releases) 下载 `miint-sunny-dsh-media-look-0.2.3.tgz`，在 DSH「插件」页添加该文件的绝对路径，例如 `/absolute/path/miint-sunny-dsh-media-look-0.2.3.tgz`。示例路径是占位值，请换成实际路径。运行所需的依赖已经打在 tgz 里，安装时不联网。
+目前尚未发布到 npm。从 [GitHub Releases](https://github.com/Miint-Sunny/dsh-media-look/releases) 下载 `miint-sunny-dsh-media-look-0.3.0.tgz`，在 DSH「插件」页添加该文件的绝对路径，例如 `/absolute/path/miint-sunny-dsh-media-look-0.3.0.tgz`。示例路径是占位值，请换成实际路径。运行所需的依赖已经打在 tgz 里，安装时不联网。
 
 发布到 npm 后，在「插件」页添加完整包名 `@miint-sunny/dsh-media-look`。仅按 npm 包名安装的插件提供更新按钮；使用本地 `.tgz` 安装时，先卸载旧包，再添加新 `.tgz` 的绝对路径。卸载可在「插件」页完成。卸载不会自动删除数据目录 `~/.media-look/`；需要保留设置或缓存时请保留该目录。
 
@@ -21,12 +21,12 @@ media look 让模型直接查看本机文件和网页：给它一个图片、视
 
 ## 需要什么
 
-- 仅支持 macOS，已验证 Apple 芯片。Windows 还不支持；Intel Mac 不支持本机版面解析（需要 Apple 芯片），其余功能尚未验证。
+- 支持 macOS（已验证 Apple 芯片；Intel Mac 不支持本机版面解析，其余功能尚未验证）和 Windows（已在 Windows 11 上验证 PDF、PNG 图片、音频时长、用修复后的地址校验取到网页正文，以及云端模式接口与系统时区；转写、文字识别和版面解析使用云端引擎，仅 macOS 功能与还没在 Windows 上验过的项见下方「已知限制」）。本次发布的 MCP 独立安装包仅提供 macOS Apple 芯片版；Intel Mac 的本机版面解析不可用，其余功能未验证；Windows 使用 DeepSeek Harness 插件入口。
 - DeepSeek Harness 桌面端：`>=0.2.2-rc.2 <0.3.0-0`（见 `package.json` 的 `engines.dsh`，范围外版本不加载）；已在 App 0.2.2-rc.5 上验证。插件使用 App 自带的运行时；MCP 入口需要 Node.js 22.19 以上。
-- 网页可以直接请求；需要浏览器渲染时使用本机 Chrome。
-- 音视频处理需要 ffmpeg 和 ffprobe，本机转写可选 speech，视频网站下载需要 yt-dlp。默认从 `/opt/homebrew/bin/` 查找，可在配置中填写可执行文件的绝对路径。
+- 网页可以直接请求；需要浏览器渲染时使用本机 Chrome 或 Edge。
+- 音视频处理需要 ffmpeg 和 ffprobe，本机转写可选 speech（仅 macOS），视频网站下载需要 yt-dlp。macOS 默认从 `/opt/homebrew/bin/` 查找，Windows 从系统 PATH 查找，均可在配置中填写可执行文件的绝对路径。
 - 云端功能可选，需要对应提供方的 API 密钥。见[云端和密钥](#云端和密钥)。
-- 旧版 Office 等格式需要 LibreOffice 套件（`doc.office.kit`）；iWork 文档需要对应的 Pages、Keynote 或 Numbers 应用。
+- 旧版 Office 等格式与 Windows 下的 PDF 页面图需要 LibreOffice 套件（`doc.office.kit`，Windows 可使用 DeepSeek Harness 自带的套件）；iWork 文档仅支持 macOS，需要对应的 Pages、Keynote 或 Numbers 应用。
 
 ## 支持的内容
 
@@ -37,7 +37,7 @@ media look 让模型直接查看本机文件和网页：给它一个图片、视
 | 音频（mp3、m4a、wav、flac、opus 等） | 带时间的转写 | 同上 |
 | 网页和文章 | 按标题分节的正文、目录和图片列表；需要时截图 | `sec2.1`、`img3`、`@x,y,w,h` |
 | 网络图片 | 下载后按图片处理 | `@x,y,w,h` |
-| 屏幕和窗口 | 主屏、指定显示器或某个窗口的截图 | `@x,y,w,h` |
+| 屏幕和窗口（仅 macOS） | 主屏、指定显示器或某个窗口的截图 | `@x,y,w,h` |
 | 文件夹 | 目录清单：每项的类型和概览，子文件夹只列名称和项数 | `item3` |
 | ZIP 压缩包 | 条目清单；放大某一条目时解压到私有临时目录再查看 | `item3` |
 | 文字版和扫描版 PDF | 文字层、页数、大纲，按页查看正文或页面图 | `p3`、`p3-5`、`p3@0,0,1,0.3` |
@@ -69,7 +69,7 @@ media look 让模型直接查看本机文件和网页：给它一个图片、视
 
 ## 屏幕和窗口
 
-`look(target="screen")` 截主屏，`screen:2` 截第二块显示器；`look(target="window")` 列出可见窗口，`window:3` 截第 3 个。用系统自带的 `screencapture`。截图返回给当前会话的模型，保存在缓存里 24 小时，不发送到其他服务。
+`look(target="screen")` 截主屏，`screen:2` 截第二块显示器；`look(target="window")` 列出可见窗口，`window:3` 截第 3 个。用系统自带的 `screencapture`（仅支持 macOS）。截图返回给当前会话的模型，保存在缓存里 24 小时，不发送到其他服务。
 
 需要 macOS 的屏幕录制权限：在「系统设置 → 隐私与安全性 → 屏幕与系统录音」里为运行 media look 的应用开启（DSH 入口是 DeepSeek Harness；MCP 入口是启动 MCP 客户端的应用，如终端），开启后重新打开该应用。配置页的「允许查看屏幕和窗口」（`look.screen.enabled`）默认开启。
 
@@ -88,11 +88,11 @@ look_zoom(target="/资料/论文.pdf", at="p3@0,0.4,1,0.35", assist="layout")
 look_find(target="/资料/论文.pdf", query="延期")
 ```
 
-当前会话模型不支持图片输入时，查看单页会自动做版面解析。一次主动查词最多补识别 50 页（`ocr.maxPagesPerCall`），还有剩余时结果会给出续查调用。Pages、Keynote、Numbers 通过对应 App 导出，首次使用可能需要在「系统设置 → 隐私与安全性 → 自动化」里授权。
+当前会话模型不支持图片输入时，查看单页会自动做版面解析。一次主动查词最多补识别 50 页（`ocr.maxPagesPerCall`），还有剩余时结果会给出续查调用。本机文字识别与本机版面解析仅支持 macOS（版面解析需 Apple 芯片），Windows 使用云端引擎。Pages、Keynote、Numbers 仅支持 macOS，通过对应 App 导出，首次使用可能需要在「系统设置 → 隐私与安全性 → 自动化」里授权。
 
 ## 本机模型安装
 
-PDF 文字层、网页、图片、文件夹这些不需要额外模型。下面两类本机模型要单独安装，都是可选的。
+PDF 文字层、网页、图片、文件夹这些不需要额外模型。下面两类本机模型仅支持 macOS（版面解析需 Apple 芯片），要单独安装，都是可选的；Windows 版的转写、文字识别和版面解析只使用云端，无需安装本机模型。
 
 ### 本机语音转写（speech）
 
@@ -144,15 +144,15 @@ DSH 入口：插件页 → media look，分「本地和云端」「额度」「�
 
 | 设置 | 默认 | 说明 |
 | --- | --- | --- |
-| 运行位置（`router.runLocation`、`ocr.runLocation`、`ocr.layout.runLocation`），分别管语音转写、文字识别、版面解析 | 自动 | 「只用本机」从不发起云端请求；「云端优先」在线就先用云端，离线、没有密钥或超出每日上限时改用本机 |
-| 仅本地处理（`offlineOnly`） | 关 | 开启后拒绝所有云端请求（转写、文字识别、网页存档），优先于运行位置设置 |
+| 运行位置（`router.runLocation`、`ocr.runLocation`、`ocr.layout.runLocation`），分别管语音转写、文字识别、版面解析 | 自动 | 「只用本机」从不发起云端请求；「云端优先」在线就先用云端，离线、没有密钥或超出每日上限时在有本机引擎的平台回退本机；Windows 上转写、文字识别和版面解析使用云端引擎 |
+| 仅本地处理（`offlineOnly`） | 关 | 开启后拒绝所有云端请求（转写、文字识别、网页存档），优先于运行位置设置；Windows 上开启后，云端转写与文字识别、LibreOffice 转换和 PDF 页面图均不可用，PDF 文字读取已验，DOCX、XLSX、PPTX 文字有直接读取路径（Windows 上尚未实测） |
 | 密钥来源（`dsh.keySource`） | DSH「模型」页 | 只管 DSH 入口：`models` 用 DSH「模型」页的 API 密钥和 API 地址，`file` 用密钥文件，和 Claude Code、Codex 中的 media look 共用；见下方「云端引擎」 |
 | 版面解析的首选引擎（`ocr.layout.engines`） | PaddleOCR-VL-1.8 | 两个本机版面引擎都已安装时才显示；先用选中的引擎，它未安装或解析失败时改用另一个。配置文件里只写一个引擎时只用它 |
 | 版面引擎闲置释放（`ocr.layout.idleSeconds`） | 300 秒 | 本机版面引擎闲置这么久后退出，释放内存（PaddleOCR-VL 运行时约占 5 GB）；配置页的说明按这个值显示 |
-| 允许查看屏幕和窗口（`look.screen.enabled`） | 开 | 关闭后 `screen`、`window` 写法报错 |
+| 允许查看屏幕和窗口（`look.screen.enabled`） | 开 | 仅支持 macOS；关闭后 `screen`、`window` 写法报错 |
 | 云端费用上限（`cloud.maxCostPerDay`） | 10 元 / 天 | 估算值，实际费用以提供方账单为准 |
 | 每天上传分钟数（`cloud.maxMinutesPerDay`） | 30 分钟 | 云端转写上传的音视频时长 |
-| 时区（`cloud.timeZone`） | Asia/Shanghai | 每日 0 点重置 |
+| 时区（`cloud.timeZone`） | 跟随系统 | 每日 0 点重置 |
 | 云端转写引擎（`router.cloudAsr`） | MiMo | 自动模式下电池供电且在线时优先用它 |
 | 本机慢任务阈值（`router.slowSeconds`） | 40 秒 | 电源供电时，预计超过这个时间可改用云端 |
 | 允许读取的目录（`allowedRoots`、`mcp.allowedRoots`） | DSH 工作区；MCP 为主目录 | 其他位置无法读取；插件自己写出的目录（截图、下载、解压）始终可读 |
@@ -165,7 +165,7 @@ DSH 入口：插件页 → media look，分「本地和云端」「额度」「�
 | 网页正文缓存 / 读取级别记忆（`web.cacheMinutes`、`web.siteMemoryDays`） | 60 分钟 / 7 天 | 微博、小红书读取的停止记录也保留 `web.siteMemoryDays` 天，但至少 1 天，设为 0 也照样保留 1 天 |
 | Cookie 副本（`web.cookies`、`download.cookiesFile`） | 空 | 需要登录的网站，登记 Netscape 格式的 cookie 副本文件；不读浏览器的 cookie 库 |
 | 下载用的浏览器 Cookie（`download.cookiesFromBrowser`） | 空 | 下载视频时使用浏览器的 Cookie，与 `download.cookiesFile` 只能选一个。写一个浏览器，或按检测顺序写几个，例如 `["ego lite", "chrome", "safari", "edge"]`：`ego lite`、`chrome`、`edge`、`safari` 由 media look 读取（仅 macOS），每次下载前依次检查有没有允许下载的网站的登录 Cookie（只看本机 Cookie 的名称和到期时间，哔哩哔哩看 SESSDATA），使用第一个有的浏览器，都没有时不带 Cookie；只导出允许下载的网站的 Cookie，写入私有临时文件交给 yt-dlp，下载结束后删除。`ego lite`、`chrome`、`edge` 可写成 `chrome:<个人资料名称>`，不写时用最近使用的个人资料；首次读取时钥匙串请求访问该浏览器的项目（如「Chrome Safe Storage」），选择「始终允许」后不再询问；`safari` 需要运行 media look 的应用有完全磁盘访问权限。其他浏览器名（如 `firefox`）只能单独写，交给 yt-dlp 读取。配置页「网页」中的「视频下载的 Cookie」显示每个浏览器的检查结果和下载时使用的那一个 |
-| 允许 Clash Fake IP（`web.allowFakeIpRange`） | 开 | 允许域名解析到 198.18.0.0/15，继续拒绝私网、回环、其他保留地址和 Fake IP 字面量 |
+| 允许 Fake IP（`web.allowFakeIpRange`） | 开 | 允许域名解析到 198.18.0.0/15：这时只连这个 IPv4 地址，同时返回的 IPv6 假地址不检查也不连，所以 Clash、sing-box、Xray 等代理的 IPv6 网段（如 `2001:2::/48`、`fc00::/18`、`fdfe:dcba:9876::/64`）都不影响读取；只有 IPv6 答案时放行 2001:2::/48。继续拒绝私网、回环、其他保留地址和 Fake IP 字面量 |
 | 网页存档（`web.archive.enabled`） | 关 | 开启后，网页读取失败时只向 Internet Archive 查询已有快照，每天最多 20 次，不提交新存档 |
 | 微博、小红书读取（`web.social.enabled`、`web.social.sites`、`web.social.maxPerMinute`） | 关 / 都不选 / 每分钟 6 次 | 开启、选择网站并为该网站登记 Cookie 副本后，用你自己账号的 Cookie 读取单条微博和小红书笔记；`web.social.maxPerMinute` 是同一网站每分钟的读取次数上限（1–30），超过时等待。在 Claude Code、Codex 中用 MCP 入口的，先更新 MCP 安装包再开启，旧版本读到这一组会无法启动。见下方「网页读取」。风险声明：读取微博、小红书使用的是你自己账号的 Cookie，属于这两个平台条款禁止的程序访问。账号被限制、封禁或产生其他后果，由用户自行承担。media look 不绕过平台的验证和风控。 |
 
@@ -196,13 +196,13 @@ DSH 入口：插件页 → media look，分「本地和云端」「额度」「�
 - 电源供电且离线：只用本机。
 - 电池供电且离线：不转写，只返回画面。
 
-电池供电时，抽帧和静音检测会降低 ffmpeg 的优先级，更省电、更慢。MCP 入口的客户端仍会收到工具结果，页面图和文字会进入客户端的会话；「仅本地处理」只限制 media look 自己发起的云端请求。
+macOS 电池供电时，默认用 utility QoS 跑 ffmpeg 的抽帧和静音检测，更省电、更慢。MCP 入口的客户端仍会收到工具结果，页面图和文字会进入客户端的会话；「仅本地处理」只限制 media look 自己发起的云端请求。Windows 上没有本机语音转写、文字识别和版面解析引擎，这几项使用云端引擎；已通过配置接口确认云端模式与系统时区，Windows 桌面配置页还没验过。
 
 ## 网页读取
 
-依次尝试：直接请求 → 登记过的 cookie 副本 → 本机无头 Chrome → Chrome 加 cookie 副本，每种方式都检查是否取得正文，结果写明失败原因、最终使用的读取方式和抓取时间。遇到验证页不会绕过，也不解决验证码；识别出付费墙就不再尝试。全部失败时，结果会说明改用另存 PDF、截图或登记 cookie 副本。单条微博和小红书笔记另有读取方式，默认关闭，见下方「微博、小红书」。
+依次尝试：直接请求 → 登记过的 cookie 副本 → 本机无头 Chrome（或 Edge）→ Chrome（或 Edge）加 cookie 副本，每种方式都检查是否取得正文，结果写明失败原因、最终使用的读取方式和抓取时间。遇到验证页不会绕过，也不解决验证码；识别出付费墙就不再尝试。全部失败时，结果会说明改用另存 PDF、截图或登记 cookie 副本。单条微博和小红书笔记另有读取方式，默认关闭，见下方「微博、小红书」。Windows 上已用修复后的地址校验取到 IANA 示例页正文，也验证了自动找到并启动 Chrome、按指定路径启动 Edge；在桌面应用内读取网页及网页长截图还没在 Windows 上验过。
 
-网页请求使用 HTTP(S)，默认端口为 80 和 443。地址校验拒绝本机、内网和保留地址，Clash Fake IP 例外由 `web.allowFakeIpRange` 控制。无头浏览器每次用临时空白配置，用完删除，网页不能下载文件。
+网页请求使用 HTTP(S)，默认端口为 80 和 443。地址校验拒绝本机、内网和保留地址，Fake IP 例外由 `web.allowFakeIpRange` 控制。无头浏览器每次用临时空白配置，用完删除，网页不能下载文件。
 
 `look` 默认不返回网页图片，正文超出预算时只给节选并列出小节位置；`look_zoom(at='sec2')` 继续读，`img1` 查看文中图片，`@0,0,1,0.3` 查看整页截图顶部。开启网页存档后得到的是历史快照，结果会标明日期和来源，只有正文和小节，没有图片和截图。
 
@@ -228,7 +228,11 @@ DSH 入口：插件页 → media look，分「本地和云端」「额度」「�
 
 ## 已知限制
 
-- Windows 还不支持；Intel Mac 不支持本机版面解析（需要 Apple 芯片），其余功能尚未验证。屏幕和窗口需要 macOS 系统权限，本机模型需要另外安装。
+- Windows 支持情况（DSH 插件入口，已在 Windows 11、App `0.2.2-rc.5` 上验证）：
+  - **Windows 上能用**：PDF 文字层（PDF.js，开启「仅本地处理」时仍可读文字、PDF 页面图停用）与 App 自带 LibreOffice Kit 渲染的页面图（含扫描页、A0 大页、超 64 MiB 文件以及加密和损坏文件的报错）；PNG 图片；音频时长读取；云端模式接口与系统时区跟随；`transcript.md` 写出逻辑；用修复后的地址校验取到 IANA 正文；自动找到并启动 Chrome，以及按指定路径启动 Edge。
+  - **只在 macOS**：截取屏幕和窗口；本机语音转写（MOSS、Parakeet）；本机文字识别（PaddleOCR）与本机版面解析（PaddleOCR-VL-1.8、LightOnOCR-3）；iWork 文档（Pages、Keynote、Numbers）；RTF（依赖 macOS `textutil`）；需系统 `sips` 转换的图片格式（如 HEIC）；由插件直接读取浏览器 Cookie（`download.cookiesFromBrowser` 的 `ego lite`、`chrome`、`safari`、`edge` 与多浏览器顺序检测）；本次发布的 MCP 独立安装包（仅提供 Apple 芯片版）。
+  - **还没在 Windows 上验过**：桌面设置页界面；在应用内读取网页及无头浏览器网页长截图；云端实际调用（转写、文字识别、版面解析、视觉）；真实转写及缓存中生成的 `transcript.md`；Office 文档（现代 Office 直接读取与旧版 DOC/XLS/PPT 转换，开启「仅本地处理」时 LibreOffice 转换停用）；视频抽帧与宫格、视频网站下载；Windows 原生 `tar.exe` 解包复验。
+- Intel Mac 不支持本机版面解析（需要 Apple 芯片），其余功能尚未验证。屏幕和窗口需要 macOS 系统权限，本机模型需要另外安装。
 - 视频下载默认只允许 B 站；其他网站要在 `download.allowedHosts` 里加。单个视频上限 512 MB、时长上限 120 分钟；只下载音频时时长上限 600 分钟。
 - 文件夹和压缩包的 `look_find` 只按文件名搜索，不读内容。
 - 远端 PDF 和 Office 文件要先用 `look_fetch(target, saveTo)` 保存到本机再查看。
@@ -236,7 +240,7 @@ DSH 入口：插件页 → media look，分「本地和云端」「额度」「�
 
 ## 遇到问题
 
-可以直接联系提供插件的人。公开仓库开放后，也可以在 [GitHub Issues](https://github.com/Miint-Sunny/dsh-media-look/issues) 提交问题。请提供 DSH App 版本、插件名和版本、macOS 版本与芯片、操作步骤、实际结果和期望结果，以及「插件」页中未运行的行和报错原文；截图也可以。请勿提交 API 密钥、令牌、Cookie 或私人聊天。
+可以直接联系提供插件的人。公开仓库开放后，也可以在 [GitHub Issues](https://github.com/Miint-Sunny/dsh-media-look/issues) 提交问题。请提供 DSH App 版本、插件名和版本、系统版本与架构（macOS 版本与芯片，或 Windows 版本）、操作步骤、实际结果和期望结果，以及「插件」页中未运行的行和报错原文；截图也可以。请勿提交 API 密钥、令牌、Cookie 或私人聊天。
 
 ## 开发
 

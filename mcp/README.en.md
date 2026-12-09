@@ -8,7 +8,7 @@ Inside DeepSeek Harness use the plugin entry, not this MCP server, so the same t
 
 ## Install
 
-macOS only; Windows is not supported yet. Intel Macs cannot run local layout parsing (it needs Apple silicon), and the rest is untested there. You need an MCP client that supports stdio and Node.js 22.19 or later. With DeepSeek Harness installed you can use the runtime bundled with the App instead of installing Node. Word, slides and spreadsheets need the LibreOffice Kit bundled with the DeepSeek Harness App.
+The standalone MCP package in this release is built for macOS on Apple silicon only; on Intel Macs, local layout parsing is unavailable and other features are unverified; on Windows, use the DeepSeek Harness plugin entry (`@miint-sunny/dsh-media-look`). You need an MCP client that supports stdio and Node.js 22.19 or later. With DeepSeek Harness installed you can use the runtime bundled with the App instead of installing Node. Word, slides and spreadsheets need the LibreOffice Kit bundled with the DeepSeek Harness App.
 
 Download `media-look-mcp-<version>-darwin-arm64.tgz` and the `.sha256` file of the same name from [GitHub Releases](https://github.com/Miint-Sunny/dsh-media-look/releases). The package carries its dependencies, so installing needs no network. Check it, unpack it and install:
 
@@ -100,7 +100,7 @@ Without a key file, or without the needed key, cloud engines are unavailable and
 
 ## Known limitations
 
-Windows is not supported yet. Screen and window capture require macOS Screen Recording permission for the app that starts the MCP client. Local recognition requires separately installed models; cloud recognition requires keys and permission to upload. Local processing only restricts media look's own cloud requests; returned text and images still enter the MCP client's session. See the [repository README](../README.en.md#known-limitations) for other format and download limits.
+The standalone MCP package in this release is built for macOS on Apple silicon only; on Intel Macs, local layout parsing is unavailable and other features are unverified; on Windows, use the DeepSeek Harness plugin entry. Screen and window capture require macOS Screen Recording permission for the app that starts the MCP client. Local recognition requires separately installed models; cloud recognition requires keys and permission to upload. Local processing only restricts media look's own cloud requests; returned text and images still enter the MCP client's session. See the [repository README](../README.en.md#known-limitations) for other format and download limits.
 
 ## Get help
 

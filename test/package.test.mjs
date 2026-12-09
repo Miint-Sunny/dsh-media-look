@@ -48,8 +48,18 @@ test('npm pack produces the scoped, public MIT plugin with only runtime files, b
   assert.equal(manifest.exports['./cordis.patch.yml'], './cordis.patch.yml')
   assert.match(readFileSync(join(unpacked, 'LICENSE'), 'utf8'), /MIT License/)
   assert.match(readFileSync(join(unpacked, 'NOTICE'), 'utf8'), /dsh-video-lens contributors/)
-  for (const { path } of packed.files) assert.match(path, /^(?:lib\/|locale\/|node_modules\/|package\.json$|cordis\.patch\.yml$|README(?:\.en)?\.md$|LICENSE$|LICENSES\/Apache-2\.0\.txt$|NOTICE$|scripts\/(?:install-ocr\.mjs|ocr-install-lock\.json|ocr-smoke\.mjs)$)/, path)
+  for (const { path } of packed.files) assert.match(path, /^(?:lib\/|locale\/|node_modules\/|package\.json$|cordis\.patch\.yml$|README(?:\.en)?\.md$|LICENSE$|LICENSES\/Apache-2\.0\.txt$|NOTICE$|docs\/(?:transcript-format\.md|transcript-format\.en\.md)$|scripts\/(?:install-ocr\.mjs|ocr-install-lock\.json|ocr-smoke\.mjs)$)/, path)
   for (const path of ['lib/vendor/pdfjs/LICENSE', 'lib/vendor/pdfjs/NOTICE', 'lib/vendor/pdfjs/cmaps/LICENSE', 'lib/vendor/pdfjs/standard_fonts/LICENSE_FOXIT']) assert.ok(packed.files.some(file => file.path === path), path)
+})
+
+test('the packed guide points to readable Chinese and English specifications', async () => {
+  const { GUIDE } = await import(pathToFileURL(join(unpacked, 'lib/look/guide.js')).href)
+  for (const name of ['transcript-format.md', 'transcript-format.en.md']) {
+    const path = join(unpacked, 'docs', name)
+    assert.ok(packed.files.some(file => file.path === `docs/${name}`), name)
+    assert.ok(GUIDE.includes(path), path)
+    assert.ok(readFileSync(path, 'utf8').length > 0)
+  }
 })
 
 test('the tarball bundles exactly the locked runtime dependencies, and NOTICE lists each with its license', () => {

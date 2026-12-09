@@ -1,6 +1,6 @@
 {
   "name": "@miint-sunny/dsh-media-look",
-  "version": "0.2.3",
+  "version": "0.3.0",
   "license": "MIT",
   "publishConfig": {
     "access": "public"
@@ -19,6 +19,8 @@
   },
   "files": [
     "lib",
+    "docs/transcript-format.md",
+    "docs/transcript-format.en.md",
     "locale",
     "cordis.patch.yml",
     "README.md",

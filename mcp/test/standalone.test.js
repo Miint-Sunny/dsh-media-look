@@ -73,8 +73,8 @@ test('打包：npm 包不带依赖；安装包带好依赖，放到仓库外解�
   for (const name of ['defuddle', 'linkedom', 'puppeteer-core', '@modelcontextprotocol/server', 'sharp', 'zod', '@deepseek-ai/schemastery']) assert.ok(pkg.dependencies[name], name)
   assert.ok(!Object.keys(pkg.dependencies).some(name => name.startsWith('@deepseek-ai/dsh-') || name === '@deepseek-ai/cordis'), '不应带 DSH 的 peer')
 
-  const npmFiles = run('tar', ['-tzf', packed.npmTarball]).split('\n')
-  for (const file of ['package/mcp/cli.js', 'package/mcp/server.js', 'package/mcp/runtime.js', 'package/mcp/manage.js', 'package/lib/look/service.js', 'package/scripts/install-ocr.mjs', 'package/README.md']) assert.ok(npmFiles.includes(file), file)
+  const npmFiles = run('tar', ['-tzf', packed.npmTarball], { env: { ...process.env, LC_ALL: 'en_US.UTF-8' } }).split('\n')
+  for (const file of ['package/mcp/cli.js', 'package/mcp/server.js', 'package/mcp/runtime.js', 'package/mcp/manage.js', 'package/lib/look/service.js', 'package/scripts/install-ocr.mjs', 'package/README.md', 'package/docs/transcript-format.md', 'package/docs/transcript-format.en.md']) assert.ok(npmFiles.includes(file), file)
   assert.ok(!npmFiles.some(file => file.includes('node_modules/') || file.includes('/test/')), 'npm 包里不应有依赖和测试')
   assert.doesNotMatch(await readFile(join(packed.dir, 'README.md'), 'utf8'), /\]\(\.\.\//, 'README 里不应留指向包外的相对链接')
 
@@ -89,6 +89,11 @@ test('打包：npm 包不带依赖；安装包带好依赖，放到仓库外解�
   await writeFile(join(home, 'a.png'), await sharp({ create: { width: 320, height: 200, channels: 3, background: '#336699' } }).png().toBuffer())
   const served = await lookThrough(join(away, 'media-look-mcp', 'mcp', 'cli.js'), { HOME: home, PATH: '/usr/bin:/bin', TMPDIR: away }, join(home, 'a.png'))
   assert.deepEqual(served.init.result.serverInfo, { name: 'media-look', version })
+  for (const name of ['transcript-format.md', 'transcript-format.en.md']) {
+    const path = join(away, 'media-look-mcp', 'docs', name)
+    assert.ok(served.init.result.instructions.includes(path), path)
+    assert.ok(existsSync(path), path)
+  }
   assert.deepEqual(served.tools, ['look', 'look_fetch', 'look_find', 'look_zoom'])
   assert.notEqual(served.look.result.isError, true)
   assert.deepEqual(served.look.result.content.map(block => block.type), ['text', 'image'])
