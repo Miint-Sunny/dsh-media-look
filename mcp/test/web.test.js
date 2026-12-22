@@ -449,7 +449,7 @@ test('PNG 冲突时只清理本次创建的 Markdown，不删除后来替换的�
 })
 
 test('写入前的权限检查刚返回后目录再变化，也不能沿新符号链接写入', async t => {
-  const { web, args, dir } = await setup(t, { read: async () => ({ kind: 'file', contentType: 'application/pdf', url, body: Buffer.from('下载内容') }) })
+  const { web, args, dir } = await setup(t, { read: async () => ({ kind: 'file', contentType: 'application/pdf', url, status: 200, body: Buffer.from('下载内容') }) })
   const allowed = join(dir, 'allowed'), outside = join(dir, 'outside'), output = join(allowed, 'output')
   await mkdir(output, { recursive: true })
   await mkdir(outside)
@@ -574,4 +574,59 @@ test('历史快照存入缓存时仅保存Markdown，并在文件里保留历史
   assert.ok(markdown.includes(snapshotUrl))
   assert.equal(calls.fetch.length, 0)
   assert.equal(calls.chrome.length, 0)
+})
+
+test('文件探测为 PDF 但实际响应改为 HTML 时拒绝保存', async t => {
+  const { web, args, dir } = await setup(t, {
+    read: async () => ({ kind: 'file', url, contentType: 'application/pdf' }),
+    get: async () => ({ status: 200, url, contentType: 'text/html; charset=utf-8', body: Buffer.from('<html>expired</html>') }),
+  })
+  const saveTo = join(dir, 'expired.pdf')
+  await assert.rejects(web.fetch(url, { ...args, saveTo }), { code: 'fetch_failed' })
+  await assert.rejects(readFile(saveTo), { code: 'ENOENT' })
+})
+
+test('网页 find 和 about 匹配真实小节标题，跳过自动补的正文名', async t => {
+  const article = page()
+  Object.assign(article.sections[0], { heading: 'unique heading', text: 'body only' })
+  Object.assign(article.sections[1], { level: 0, heading: '正文' })
+  const { web, args } = await setup(t, { page: article })
+  const hit = await web.find(url, 'unique', args)
+  assert.equal(hit.ui.hits.items[0]?.anchor, 'sec1')
+  assert.match(hit.material.join(' '), /unique heading/)
+  assert.match((await web.look(url, { ...args, about: 'unique' })).lines.join(' '), /相关的位置.*sec1/)
+  assert.equal((await web.find(url, '正文', args)).ui.hits.items.length, 0)
+})
+
+test('网页拒绝不存在的续段，正常小节仍可查看', async t => {
+  const { web, args } = await setup(t)
+  await assert.rejects(web.zoom(url, parseAnchor('sec1#99'), args), { code: 'bad_anchor' })
+  assert.match((await web.zoom(url, parseAnchor('sec1'), args)).material.join(' '), /第一节/)
+})
+
+for (const direct of [false, true]) test('拒绝空文件和片段后可用原名完整下载，探测直接带正文=' + direct, async t => {
+  const file = { kind: 'file', url, contentType: 'application/pdf' }
+  const full = Buffer.from('%PDF-complete')
+  let response
+  const { web, args, dir } = await setup(t, { read: async () => direct ? response : file, get: async () => response })
+  for (const [label, status, body, contentRange] of [
+    ['empty', 204, Buffer.alloc(0)], ['reset', 205, Buffer.alloc(0)], ['partial', 206, full.subarray(0, 5)],
+    ['zero', 200, Buffer.alloc(0)], ['range', 200, full.subarray(0, 5), 'bytes 0-4/13'],
+  ]) {
+    const saveTo = join(dir, label + '.pdf')
+    response = { ...file, status, body, contentRange }
+    await assert.rejects(web.fetch(url, { ...args, saveTo }), { code: 'fetch_failed' })
+    await assert.rejects(readFile(saveTo), { code: 'ENOENT' })
+    response = { ...file, status: 200, body: full }
+    await web.fetch(url, { ...args, saveTo })
+    assert.deepEqual(await readFile(saveTo), full)
+  }
+})
+
+test('图片查看和放大不使用能解码的 206 片段', async t => {
+  const { web, args } = await setup(t, {
+    read: async () => ({ kind: 'file', url, contentType: 'image/png', status: 206, body: await png() }),
+  })
+  await assert.rejects(web.look(url, args), { code: 'fetch_failed' })
+  await assert.rejects(web.zoom(url, parseAnchor('@0,0,1,1'), args), { code: 'fetch_failed' })
 })

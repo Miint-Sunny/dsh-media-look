@@ -9,16 +9,16 @@ import { fileURLToPath, pathToFileURL } from 'node:url'
 import { runInNewContext } from 'node:vm'
 import { gunzipSync } from 'node:zlib'
 
-import { assertNoPersonalBytes } from './support/pack-privacy.mjs'
+import { assertNoPersonalBytes } from '../scripts/privacy.mjs'
 import { tarEntries } from './support/tar-entries.mjs'
 
 const repo = fileURLToPath(new URL('..', import.meta.url))
-const name = '@miint-sunny/dsh-media-look'
+const name = 'dsh-media-look'
 let scratch, unpacked, packed, manifest, tar, env
 
 before(() => {
   scratch = realpathSync(mkdtempSync(join(tmpdir(), 'dsh-media-look-pack-')))
-  for (const dir of ['home', 'dsh', 'tmp', 'unpacked', 'consumer/node_modules/@miint-sunny']) mkdirSync(join(scratch, dir), { recursive: true })
+  for (const dir of ['home', 'dsh', 'tmp', 'unpacked', 'consumer/node_modules']) mkdirSync(join(scratch, dir), { recursive: true })
   writeFileSync(join(scratch, 'consumer/package.json'), '{"name":"pack-consumer","type":"module","private":true}\n')
   env = { ...process.env, HOME: join(scratch, 'home'), DSH_HOME: join(scratch, 'dsh'), TMPDIR: join(scratch, 'tmp'), NODE_OPTIONS: '', npm_config_cache: join(scratch, 'npm-cache'), npm_config_offline: 'true', npm_config_audit: 'false', npm_config_fund: 'false', npm_config_update_notifier: 'false' }
   const output = execFileSync('npm', ['pack', '--json', '--pack-destination', scratch], { cwd: repo, env, encoding: 'utf8' })
@@ -28,7 +28,7 @@ before(() => {
   execFileSync('tar', ['-xzf', archive, '-C', join(scratch, 'unpacked')], { env })
   unpacked = join(scratch, 'unpacked/package')
   manifest = JSON.parse(readFileSync(join(unpacked, 'package.json'), 'utf8'))
-  symlinkSync(unpacked, join(scratch, 'consumer/node_modules/@miint-sunny/dsh-media-look'), 'dir')
+  symlinkSync(unpacked, join(scratch, 'consumer/node_modules/dsh-media-look'), 'dir')
 })
 
 after(() => { if (scratch) rmSync(scratch, { recursive: true, force: true }) })
@@ -39,7 +39,7 @@ function bundledPackages() {
     .map(path => ({ path, ...JSON.parse(readFileSync(join(unpacked, path, 'package.json'), 'utf8')) }))
 }
 
-test('npm pack produces the scoped, public MIT plugin with only runtime files, bundled dependencies and notices', () => {
+test('npm pack produces the public MIT plugin with only runtime files, bundled dependencies and notices', () => {
   assert.equal(packed.name, name)
   assert.equal(manifest.name, name)
   assert.notEqual(manifest.private, true)

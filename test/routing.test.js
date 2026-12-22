@@ -33,3 +33,12 @@ test('offlineOnly 拒绝降级到云端，取消也不会触发降级', async ()
   await assert.rejects(runAsrChain([local, cloud], { signal: abort.signal, chunk: { start: 0, end: 20 } }, { config: resolveConfig({}), io: {}, silence: [] }))
   assert.equal(cloudCalls, 0)
 })
+
+test('只用本机时直接调用降级链也不提交云端', async () => {
+  let calls = 0
+  const local = { id: 'moss', location: 'local', transcribe: async () => { throw Error('本机未完成') } }
+  const cloud = { id: 'mimo', location: 'cloud', transcribe: async () => { calls++; throw Error('不应调用') } }
+  const config = resolveConfig({ router: { runLocation: 'local' } })
+  await assert.rejects(runAsrChain([local, cloud], { chunk: { start: 0, end: 20 } }, { config, io: {}, silence: [] }), /只用本机/)
+  assert.equal(calls, 0)
+})

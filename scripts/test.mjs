@@ -14,13 +14,21 @@ const PREFIXES = ['media-look-', 'look-']
 const parents = [...new Set(['/tmp', tmpdir()].map(path => { try { return realpathSync(path) } catch { return null } }).filter(Boolean))]
 
 const args = process.argv.slice(2)
-const extensions = args.filter(arg => !arg.startsWith('-'))
-const flags = args.filter(arg => arg.startsWith('-'))
+// 只把首个以 - 开头的选项之前的参数当扩展名，避免像 --test-name-pattern foo 这样分离的选项值被误判为扩展名。
+const firstFlag = args.findIndex(arg => arg.startsWith('-'))
+const extensions = firstFlag < 0 ? args : args.slice(0, firstFlag)
+const separator = firstFlag >= 0 && args[firstFlag] === '--' ? 1 : 0
+const flags = firstFlag < 0 ? [] : args.slice(firstFlag + separator)
 if (!extensions.length) {
   console.error('用法：node scripts/test.mjs js [mjs] [node --test 的参数]')
   process.exit(2)
 }
 const files = readdirSync('test').filter(name => extensions.some(ext => name.endsWith(`.test.${ext}`))).sort().map(name => join('test', name))
+
+if (!files.length) {
+  console.error(`未匹配测试文件，请检查 test/ 目录和扩展名 ${extensions.join('、')}。`)
+  process.exit(2)
+}
 
 const snapshot = () => new Set(parents.flatMap(parent => readdirSync(parent, { withFileTypes: true })
   .filter(entry => entry.isDirectory() && PREFIXES.some(prefix => entry.name.startsWith(prefix)))

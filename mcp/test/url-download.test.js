@@ -4,6 +4,13 @@ import { existsSync } from 'node:fs'
 import { mkdir, rm, writeFile } from 'node:fs/promises'
 import { setTimeout as sleep } from 'node:timers/promises'
 import { downloadCacheFixture } from './fixtures/download-cache.js'
+import { DownloadManager } from '../../lib/download.js'
+import { createLookService } from '../../lib/look/service.js'
+import { createAv } from '../../lib/look/av.js'
+import { createJobs } from '../../lib/look/jobs.js'
+import { createConfig } from '../../lib/config.js'
+import Schema from '@deepseek-ai/schemastery'
+import { MemoryStore } from '../../test/support/memory-store.js'
 import { nextCall } from './fixtures/tool-call.js'
 
 const options = { timeout: 20000, skip: !existsSync('/opt/homebrew/bin/ffmpeg') }
@@ -237,4 +244,67 @@ test('下载文件被普通目录替代后，重新下载并保留替代目录',
   succeeds(await f.service.look({ target: url }))
   assert.equal(f.calls.filter(call => call === 'download').length, 2)
   assert.ok(existsSync(old.path))
+})
+
+test('同一链接切换下载格式或文件失效时不返回旧任务的下载结果', async () => {
+  const config = createConfig(Schema).resolveConfig({})
+  let count = 0, invalid = false
+  const downloads = new DownloadManager({ config, now: () => 1, store: new MemoryStore(), io: {
+    metadata: async () => ({ title: 'test', durationSec: 2, estimatedBytes: 12 }),
+    withLock: async (_key, signal, work) => work(signal),
+    sameFile: async () => !invalid,
+    download: async (_record, height) => ({ path: '/cache/' + ++count + (height ? '.mp4' : '.m4a'),
+      sizeBytes: 12, identity: { dev: 1, ino: count, size: 12, mtimeMs: 1 } }),
+  } })
+  const av = createAv({ config, media: { downloads, download: downloads.download.bind(downloads) }, sources: { record: async () => {} } })
+  const service = createLookService({ config, tmpDir: '/fixture', av, jobs: createJobs({ keepMs: 60000 }), waitMs: 1000 })
+  const fetch = focus => service.fetch({ target: url, focus })
+  await fetch('audio')
+  await fetch('audio')
+  assert.equal(count, 1)
+  await fetch('visual')
+  const audio = await fetch('audio')
+  const path = audio.ui.files[0].path
+  assert.match(path, /\.m4a$/)
+  assert.equal((await av.cachedFile(nextCall(audio.next[0]).target)).realPath, path)
+  invalid = true
+  assert.notEqual((await fetch('audio')).ui.files[0].path, path)
+})
+
+test('同链接反序完成时音频续读仍指向本次文件，失效也不改读视频', async () => {
+  const config = createConfig(Schema).resolveConfig({})
+  const paused = Promise.withResolvers(), resume = Promise.withResolvers()
+  let serial = 0, changed
+  const downloads = new DownloadManager({ config, store: new MemoryStore(), now: () => 1, makeId: () => String(++serial), io: {
+    withLock: async (_key, signal, work) => work(signal),
+    sameFile: async record => record.path !== changed,
+    metadata: async () => ({ title: 'fixture', durationSec: 2, estimatedBytes: 12 }),
+    async download(record, height) {
+      if (record.id === '3') { paused.resolve(); await resume.promise }
+      return { path: '/cache/' + record.id + (height ? '.mp4' : '.m4a'), sizeBytes: 12,
+        identity: { dev: 1, ino: Number(record.id), size: 12, mtimeMs: 1 } }
+    },
+  } })
+  const av = createAv({ config, media: { downloads, download: downloads.download.bind(downloads) }, sources: { record: async () => {} } })
+  const service = createLookService({ config, tmpDir: '/fixture', av, jobs: createJobs({ keepMs: 60000 }), waitMs: 5000 })
+  const fetch = focus => service.fetch({ target: url, focus })
+  const earlier = await fetch('audio')
+  await fetch('visual')
+  const pending = fetch('audio')
+  await paused.promise
+  const waiting = fetch('audio')
+  try { succeeds(await fetch('speech')) } finally { resume.resolve() }
+  const audio = await pending
+  assert.equal(audio.ui.files[0].path, '/cache/3.m4a')
+  for (const result of [audio, await waiting, earlier]) {
+    const target = nextCall(result.next[0]).target
+    assert.equal((await av.cachedFile(target)).realPath, result.ui.files[0].path)
+    assert.equal((await downloads.download({ url: target, reuse: true })).path, result.ui.files[0].path)
+  }
+  const target = nextCall(audio.next[0]).target
+  changed = audio.ui.files[0].path
+  await assert.rejects(av.cachedFile(target))
+  await assert.rejects(downloads.download({ url: target, reuse: true }))
+  assert.equal((await av.cachedFile(url)).realPath, '/cache/4.mp4')
+  assert.equal(serial, 4)
 })

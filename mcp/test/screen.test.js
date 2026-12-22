@@ -243,3 +243,14 @@ test('截图缓存到保留期后清理，别的名字不动', async () => {
   assert.equal(await readFile(other, 'utf8'), 'x')
   await rm(dir, { recursive: true, force: true })
 })
+
+test('仅探测屏幕、窗口和窗口清单时不截取、不保存、不交付画面', async () => {
+  const { service, captures, store } = await setup()
+  for (const target of ['screen', 'screen:2', 'window:3', 'window']) {
+    const result = await service.look({ target, dryRun: true })
+    assert.deepEqual(captures, [])
+    assert.equal(result.kind, 'probe')
+    assert.deepEqual(result.images, [])
+    await assert.rejects(realpath(store.dir), { code: 'ENOENT' })
+  }
+})

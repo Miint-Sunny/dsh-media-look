@@ -115,9 +115,10 @@ test('未传 resolveOcr 时按选中模型查单价表；有 resolveOcr（DSH �
   })
   const budget = new CloudBudget({ config: cfg.cloud, now: Date.now, withLock: (_k, _s, fn) => fn(), store: { read: k => ledger.get(k), write: (k, v) => ledger.set(k, v) } })
   // 未传 resolveOcr（MCP 入口）：按选中模型从 prices 单价表计费（gpt-6.1-sol -> 0.36）
+  let sentEffort
   const solCfg = createConfig(Schema).resolveConfig({
     cloud: { maxCostPerDay: 1 },
-    ocr: { cloud: { provider: 'openai', openai: { baseURL: `http://127.0.0.1:${port}/v1`, model: 'gpt-6.1-sol', reasoningEffort: 'low' } } },
+    ocr: { cloud: { provider: 'openai', openai: { baseURL: `http://127.0.0.1:${port}/v1`, model: 'gpt-6.1-sol' } } },
   })
   const solLedger = new Map()
   const solBudget = new CloudBudget({ config: solCfg.cloud, now: Date.now, withLock: (_k, _s, fn) => fn(), store: { read: k => solLedger.get(k), write: (k, v) => solLedger.set(k, v) } })
@@ -125,10 +126,16 @@ test('未传 resolveOcr 时按选中模型查单价表；有 resolveOcr（DSH �
     config: solCfg,
     budget: solBudget,
     resolveKey: async (_p, name) => ({ name, value: 'oai-mcp-key', missing: 'missing' }),
-    fetch: async () => new Response(JSON.stringify({ status: 'completed', output: [{ type: 'message', role: 'assistant', status: 'completed', content: [{ type: 'output_text', text: '{"blocks":[]}' }] }] }), { status: 200, headers: { 'content-type': 'application/json' } }),
+    fetch: async (_url, options) => {
+      sentEffort = JSON.parse(options.body).reasoning.effort
+      return new Response(JSON.stringify({ status: 'completed', output: [{ type: 'message', role: 'assistant', status: 'completed', content: [{ type: 'output_text', text: '{"blocks":[]}' }] }] }), { status: 200, headers: { 'content-type': 'application/json' } })
+    },
   })
   const solOcr = createCloudOcr({ config: solCfg, client: mcpClient, sharp }, 'openai')
   assert.equal((await solOcr.recognize(image)).cost.estimatedYuan, 0.36)
+  assert.equal(sentEffort, 'low')
+  assert.equal(solCfg.ocr.cloud.openai.reasoningEffort, 'low')
+  assert.throws(() => createConfig(Schema).resolveConfig({ ocr: { cloud: { openai: { model: 'gpt-6.1-sol', reasoningEffort: 'none' } } } }), /reasoningEffort.*low/)
 
   let currentTarget = { model: 'gemini-3.5-flash', yuanPerPage: 0.24, baseURL: `http://127.0.0.1:${port}/page-a/v1beta`, fallback: false }
   const client = createCloudClient({
@@ -165,4 +172,68 @@ test('OCR 目录与凭据地址不一致时，识别在扣费前停止', async (
   const image = await sharp({ create: { width: 2, height: 2, channels: 3, background: 'white' } }).png().toBuffer()
   await assert.rejects(createGeminiOcr({ config, client, sharp }).recognize(image), /地址/)
   assert.equal(charged, false)
+})
+
+for (const change of ['撤销', '地址', '模型', '音频撤销', '音频地址']) {
+  test('额度锁排队期间' + change + '，取得锁后不记账也不提交', async t => {
+    const { createIo } = await import('../../lib/io.js')
+    const dir = await mkdtemp(join(tmpdir(), 'look-budget-queue-'))
+    t.after(() => rm(dir, { recursive: true, force: true }))
+    const config = createConfig(Schema).resolveConfig({ cache: { dir } })
+    const io = createIo(config)
+    await io.initialize()
+    const entered = Promise.withResolvers(), unlock = Promise.withResolvers(), waiting = Promise.withResolvers()
+    const holder = io.withLock('cloud-budget', undefined, async () => { entered.resolve(); await unlock.promise })
+    await entered.promise
+    let writes = 0, sent = 0, revoked = false
+    let target = { model: 'model-a', baseURL: 'https://first.invalid', yuanPerPage: 0.02 }
+    const budget = new CloudBudget({
+      config: config.cloud, now: Date.now, store: { read: async () => undefined, write: async () => { writes++ } },
+      withLock(...args) { waiting.resolve(); return io.withLock(...args) },
+    })
+    const client = createCloudClient({
+      config, budget, resolveOcr: async () => target,
+      resolveKey: async () => ({ baseURL: target.baseURL, value: revoked ? undefined : 'fixture', missing: '已撤销' }),
+      fetch: async () => { sent++; return Response.json(payload([])) }, readAudio: async () => Buffer.alloc(2),
+    })
+    const run = change.startsWith('音频')
+      ? client.audio('openai', { chunk: { start: 0, end: 3 }, config: config.asr.openai }, 10, async () => { sent++; return {} })
+      : createGeminiOcr({ config, client, sharp }).recognize(undefined, { preparedImage: { bytes: Buffer.alloc(2), width: 1, height: 1 } })
+    try {
+      await Promise.race([waiting.promise, run])
+      await new Promise(resolve => setTimeout(resolve, 40))
+      assert.deepEqual([writes, sent], [0, 0])
+      if (change.endsWith('撤销')) revoked = true
+      else if (change.endsWith('地址')) target = { ...target, baseURL: 'https://next.invalid' }
+      else target = { ...target, model: 'model-b' }
+    } finally { unlock.resolve(); await holder }
+    const error = await run.catch(e => e)
+    assert.deepEqual([writes, sent], [0, 0])
+    assert.match(error.message, /撤销|更改/)
+  })
+}
+
+for (const dynamic of [false, true]) test('从 JSON 读入 null 档位时 sol 至少使用 low，模型来自' + (dynamic ? '模型页' : '文件'), async t => {
+  const { loadLookConfig } = await import('../../lib/look/config.js')
+  const { createCloudOcr } = await import('../../lib/look/ocr/cloud.js')
+  const dir = await mkdtemp(join(tmpdir(), 'look-ocr-effort-'))
+  t.after(() => rm(dir, { recursive: true, force: true }))
+  const openai = { model: dynamic ? 'gpt-6.1-terra' : 'gpt-6.1-sol', reasoningEffort: null }
+  await writeFile(join(dir, 'config.json'), JSON.stringify({ ocr: { cloud: { provider: 'openai', openai } } }))
+  const config = await loadLookConfig({ home: dir, env: { MEDIA_LOOK_HOME: dir }, Schema })
+  const settings = config.ocr.cloud.openai
+  let body
+  const client = createCloudClient({
+    config, budget: { run: (_cost, work) => work() },
+    resolveOcr: dynamic ? async () => ({ model: 'gpt-6.1-sol', yuanPerPage: 0.36, baseURL: settings.baseURL }) : undefined,
+    resolveKey: async () => ({ value: 'fixture' }),
+    fetch: async (_url, options) => {
+      body = JSON.parse(options.body)
+      return Response.json({ status: 'completed', output: [{ type: 'message', role: 'assistant', status: 'completed', content: [{ type: 'output_text', text: '{"blocks":[]}' }] }] })
+    },
+  })
+  await createCloudOcr({ config, client, sharp }).recognize(undefined, { preparedImage: { bytes: Buffer.alloc(2), width: 1, height: 1 } })
+  assert.equal(body.model, 'gpt-6.1-sol')
+  assert.equal(body.reasoning.effort, 'low')
+  assert.equal(settings.reasoningEffort, dynamic ? 'none' : 'low')
 })

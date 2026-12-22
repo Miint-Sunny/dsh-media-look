@@ -39,3 +39,20 @@ test('overviewFrames 为 exact 时按计划时间取帧', async () => {
   const planned = planFrames(30, [], 9, 1 / 30).map(f => [f.time, false])
   assert.deepEqual(await requestedFrames('exact'), planned)
 })
+
+test('密集概览按 lookImages 分配宫格，放大上限独立，附件检查早于转写', async () => {
+  const { createMcpHost } = await import('../lib/look/mcp-host.js')
+  const { planMedia } = await import('../lib/plan.js')
+  const config = resolveConfig({ look: { budget: { zoomImages: 2 } } })
+  const plan = planMedia({ hasVideo: true, durationSec: 60 }, config, { detail: 'dense' })
+  assert.deepEqual([plan.grids, plan.frames], [4, 36])
+  const host = createMcpHost({ maxImages: 2, lookImages: 4 })
+  await host.assertAttach({}, 4, 'overview')
+  await assert.rejects(host.assertAttach({}, 3, 'zoom'), { code: 'too_large' })
+  const lens = new MediaLens({ config, host: { assertAttach: async () => { throw Error('图片超限') } } })
+  const events = []
+  lens.withMedia = async (_, scope, run) => run({ metadata: { hasVideo: true, hasAudio: true, durationSec: 60 }, scope, manifest: { warnings: [] } })
+  lens.transcribeState = async () => { events.push('转写'); return {} }
+  await assert.rejects(lens.overview({ path: 'fixture', detail: 'dense' }), /图片超限/)
+  assert.deepEqual(events, [])
+})

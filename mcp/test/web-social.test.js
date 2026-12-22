@@ -52,7 +52,7 @@ function travel(hops, last, loaded = []) {
 }
 
 /** 读取阶梯加真的微博、小红书读取；浏览器、请求器、Cookie 副本、时钟和等待都是假的，不发真实请求。 */
-function setup({ social = { enabled: true, sites: ['weibo', 'xiaohongshu'] }, web = {}, cookieHosts = [['weibo.cn'], ['xiaohongshu.com']], cookies = [...WEIBO_COOKIES, ...NOTE_COOKIES], render, get, readCookies, store = new MemoryStore() } = {}) {
+function setup({ social = { enabled: true, sites: ['weibo', 'xiaohongshu'] }, web = {}, cookieHosts = [['weibo.cn'], ['xiaohongshu.com']], cookies = [...WEIBO_COOKIES, ...NOTE_COOKIES], render, get, readCookies, onSleep, store = new MemoryStore() } = {}) {
   let time = Date.parse('2026-11-23T08:00:00Z'), version = 'v1'
   const config = createConfig(Schema).resolveConfig({ web: { social, cookies: cookieHosts.map((hosts, index) => ({ hosts, file: `/fixture/social-${index}.cookies` })), ...web } })
   const siteMemory = createSiteMemory({ store: new MemoryStore(), now: () => time, days: config.web.siteMemoryDays })
@@ -60,9 +60,9 @@ function setup({ social = { enabled: true, sites: ['weibo', 'xiaohongshu'] }, we
   const chrome = { async render(url, options) { renders.push({ url, options, at: time }); return render(url, options) } }
   const fetcher = { async get(url, options) { gets.push({ url, options }); if (!get) throw Error('这条测试不应发出直接请求'); return get(url, options) } }
   const cookieCopy = readCookies ?? (async () => cookies)
-  const reader = createSocial({ config, fetcher, chrome, store, now: () => time, readCookies: cookieCopy, cookieVersion: async () => version, sleep: async ms => { sleeps.push(ms); time += ms } })
+  const reader = createSocial({ config, fetcher, chrome, store, now: () => time, readCookies: cookieCopy, cookieVersion: async () => version, sleep: async ms => { sleeps.push(ms); time += ms; await onSleep?.() } })
   const ladder = createLadder({ config, fetcher, chrome, ego: { usable: () => false }, siteMemory, social: reader, now: () => time, readCookies: cookieCopy })
-  return { config, renders, gets, sleeps, store, social: reader, read: (url, scope) => ladder.read(url, scope), advance: ms => { time += ms }, useVersion: next => { version = next }, now: () => time }
+  return { config, renders, gets, sleeps, store, siteMemory, social: reader, read: (url, scope) => ladder.read(url, scope), advance: ms => { time += ms }, useVersion: next => { version = next }, now: () => time }
 }
 const weiboPage = url => page(weiboHtml(lastSegment(url)), url)
 
@@ -839,17 +839,17 @@ test('两个读取器（两个进程）共用数据目录里的记录和文件�
 })
 
 /** 网页层加假的读取阶梯，外面套上服务层：看风险声明、截图和导出。blocked 是假的网站一级停止记录查询，render 是截图用的假浏览器。 */
-async function webSetup({ read, social = { enabled: true, sites: ['weibo'] }, get, blocked = async () => {}, render, waitMs = 30000 } = {}) {
+async function webSetup({ read, social = { enabled: true, sites: ['weibo'] }, get, blocked = async () => {}, challenged = async () => {}, render, waitMs = 30000 } = {}) {
   const dir = await realpath(await tempDir('media-look-social-web-'))
   const config = createConfig(Schema).resolveConfig({ deniedPaths: [], web: { social, cookies: [{ hosts: ['weibo.cn'], file: '/fixture/weibo.cookies' }] } })
   const records = new Map(), reads = [], renders = [], checks = []
   const ladder = { async read(url, scope) { reads.push(url); return read(url, scope) } }
   const chrome = { async render(url, options) { renders.push({ url, options }); if (!render) throw Error('不应截图'); return render(url, options) } }
   const io = { root: dir, async saveArtifact(hash, name, bytes) { const path = join(dir, `${hash}-${name}`); await writeFile(path, bytes); return path } }
-  const reader = { async blocked(site) { checks.push(site); return blocked(site) } }
+  const reader = { challenged, async blocked(site) { checks.push(site); return blocked(site) } }
   const web = createWeb({ config, ladder, fetcher: { async get(url, options) { if (!get) throw Error('不应请求'); return get(url, options) } }, chrome, social: reader, cache: { async get(key) { return records.get(key) }, async put(key, value) { records.set(key, structuredClone(value)) } }, io, sharp, run: async () => { throw Error('不应运行') }, tmpDir: join(dir, 'tmp') })
   const service = createLookService({ config, sharp, run: async () => { throw Error('不应运行') }, jobs: createJobs({ keepMs: 60000 }), tmpDir: dir, waitMs, web })
-  return { dir, config, web, service, reads, renders, checks }
+  return { dir, config, web, service, reads, renders, checks, records }
 }
 const weiboRecord = () => {
   const url = `https://m.weibo.cn/status/${WEIBO_BID}`
@@ -1048,3 +1048,166 @@ test('两个入口共用的网页运行时：真的 Cookie 副本文件和无头
     assert.ok(!(await readdir(cacheDir)).includes('web-social'))
   } finally { await web.close() }
 })
+
+test('笔记分享参数只用于打开页面，不进入网页记录、下一步或 Markdown', async () => {
+  const html = await fixture('xiaohongshu-note')
+  for (const url of ['https://xhslink.com/a/AbC123', NOTE_URL]) {
+    const s = setup({ render: address => page(html, address), get: async () => ({ status: 302, location: NOTE_URL }) })
+    const w = await webSetup({ read: async address => ({ ...await s.read(address), fetchedAt: Date.now() }) })
+    w.config.web = s.config.web
+    const look = await w.web.look(url)
+    const saved = await w.web.fetch(url)
+    const markdown = await readFile(saved.ui.files[0].path, 'utf8')
+    assert.deepEqual(s.renders.map(render => render.url), [NOTE_URL])
+    assert.ok(markdown.includes(NOTE_ID))
+    assert.doesNotMatch(JSON.stringify([look, saved, ...w.records.values(), markdown]), /fixture-token|xsec_source/)
+    const next = await w.web.zoom(look.next[0].match(/target='([^']+)'/)[1], parseAnchor('sec1'))
+    assert.ok(next.ui.cache.hit)
+  }
+})
+
+for (const stage of ['预检', '预检异常', '正文异常', '正文超限', '短链', '短链异常']) {
+  test(stage + ' 已收到 HTTP 429 时停止并记住整个网站', async () => {
+    const short = stage.startsWith('短链')
+    const target = short ? 'https://xhslink.com/a/AbC123' : 'https://weibo.com/u/1000000001'
+    const s = setup({ get: async () => {
+      if (stage === '正文超限') throw Object.assign(new LookError('too_large', '响应超限'), { httpStatus: 429 })
+      if (stage.endsWith('异常')) throw Object.assign(Error('timeout'), { httpStatus: 429, webReason: 'timeout' })
+      return { status: 429 }
+    }, render: weiboPage })
+    if (stage.startsWith('预检')) await s.siteMemory.remember('weibo.com', 'chrome')
+    await assert.rejects(s.read(target), error => {
+      assert.ok(error.attempts, error.message)
+      const failure = error.attempts.at(-1)
+      assert.equal(failure.reason, short ? 'social_challenge' : 'challenge')
+      assert.equal(failure.status, 429)
+      return true
+    })
+    await assert.rejects(s.read(short ? NOTE_URL : WEIBO_POST), error => error.attempts[0].remembered === true)
+    assert.equal(s.renders.length, 0)
+    assert.equal(s.gets.length, 1)
+  })
+}
+
+test('限速排队期间记下网站停读，等候结束不再请求', async () => {
+  const s = setup({ social: { enabled: true, sites: ['weibo'], maxPerMinute: 1 }, render: weiboPage,
+    onSleep: () => s.social.challenged('weibo') })
+  await s.read(WEIBO_POST)
+  await assert.rejects(s.read(WEIBO_POST), error => reasonOf(error) === 'social_challenge' && error.attempts[0].remembered)
+  assert.deepEqual(s.sleeps, [60000])
+  assert.equal(s.renders.length, 1)
+})
+
+test('短链解析期间网站停读，解析后不打开笔记', async () => {
+  const html = await fixture('xiaohongshu-note')
+  const s = setup({ render: url => page(html, url), get: async () => {
+    await s.social.challenged('xiaohongshu')
+    return { status: 302, location: NOTE_URL }
+  } })
+  await assert.rejects(s.read('https://xhslink.com/a/AbC123'), error => reasonOf(error) === 'social_challenge')
+  assert.equal(s.renders.length, 0)
+})
+
+test('笔记正文中的 undefined 和转义引号保持原样，兼容字符串外的未定义值', async () => {
+  const original = await fixture('xiaohongshu-note')
+  const text = '引号 " 和反斜杠 \\ 后,undefined,正文不能改'
+  for (const html of [original, original.replaceAll(':undefined', ':null')]) {
+    const input = html.replace('"desc":"今天记录了三次潮汐。', '"desc":' + JSON.stringify(text).slice(0, -1))
+    const note = extractXiaohongshu(input, { id: NOTE_ID, url: NOTE_URL })
+    assert.equal(note.text.split('\n')[0], text)
+  }
+})
+
+test('HTTP 500 登录提示临界长度保留空节点和隐藏节点的分隔空格', async () => {
+  for (const [prefix, count, expected] of [['', 197, 1], ['', 196, 0], ['<span hidden>不计入</span>', 196, 1], ['<i></i>', 195, 0]]) {
+    const text = '<html><head></head><body>' + prefix + '登录' + '字'.repeat(count) + '</body></html>'
+    const s = setup({ social: { enabled: false }, get: async () => ({ status: 500, text }),
+      render: url => page('<html><body>登录</body></html>', url) })
+    await assert.rejects(s.read('https://weibo.com/u/1000000001'), { code: 'fetch_failed' })
+    assert.equal(s.renders.length, expected)
+  }
+})
+
+test('笔记慢任务各入口的进行中提示不回显分享参数', async () => {
+  const gate = deferred()
+  const w = await webSetup({ waitMs: 2, read: async () => { await gate.promise; return weiboRecord() } })
+  const keep = setTimeout(() => gate.resolve(), 2000)
+  try {
+    for (const [op, args] of [['look', {}], ['zoom', { at: 'sec1' }], ['find', { query: '记录' }], ['fetch', {}]]) {
+      const result = await w.service[op]({ target: NOTE_URL, ...args })
+      assert.equal(result.kind, 'pending')
+      assert.doesNotMatch(JSON.stringify(result), /fixture-token|xsec_source/)
+    }
+  } finally { clearTimeout(keep); gate.resolve() }
+})
+
+test('普通读取笔记只向请求器提供分享参数，缓存与导出使用公开地址', async () => {
+  const html = '<html><head><title>公开正文</title></head><body><article><p>' + '普通正文。'.repeat(180) + '</p></article></body></html>'
+  const s = setup({ social: { enabled: false }, get: async url => page(html, url) })
+  const w = await webSetup({ read: async address => ({ ...await s.read(address), fetchedAt: Date.now() }) })
+  w.config.web = s.config.web
+  const look = await w.web.look(NOTE_URL)
+  const saved = await w.web.fetch(NOTE_URL)
+  const markdown = await readFile(saved.ui.files[0].path, 'utf8')
+  assert.deepEqual(s.gets.map(g => g.url), [NOTE_URL])
+  assert.match(markdown, /普通正文/)
+  assert.doesNotMatch(JSON.stringify([look, saved, ...w.records.values(), markdown]), /fixture-token|xsec_source/)
+  assert.equal((await w.web.find(NOTE_URL.split('?')[0], '普通')).ui.cache.hit, true)
+})
+
+test('关闭专用读取、撤销选站、撤销或改换副本后不复用原专用缓存，反向也隔离', async () => {
+  const html = await fixture('xiaohongshu-note')
+  const s = setup({ render: address => page(html, address) })
+  const w = await webSetup({ read: async address => ({ ...await s.read(address), fetchedAt: Date.now() }) })
+  w.config.web = s.config.web
+  await w.web.look(NOTE_URL)
+  const bare = NOTE_URL.split('?')[0]
+  for (const drop of ['enabled', 'sites', 'cookies', 'newCopy']) {
+    const other = await webSetup({ read: async address => ({ ...weiboRecord(), url: address, rung: 'direct', fetchedAt: Date.now() }) })
+    other.config.web = structuredClone(s.config.web)
+    if (drop === 'cookies') other.config.web.cookies = []
+    else if (drop === 'newCopy') other.config.web.cookies[1].file = '/fixture/another-copy'
+    else other.config.web.social[drop] = drop === 'enabled' ? false : []
+    for (const [key, value] of w.records) other.records.set(key, value)
+    const plain = await other.web.look(bare)
+    assert.equal(plain.ui.cache.hit, false, drop)
+    assert.equal(other.reads.length, 1)
+    other.config.web = s.config.web
+    assert.equal((await other.web.look(bare)).ui.cache.hit, true)
+    assert.equal(other.reads.length, 1)
+  }
+})
+
+for (const direct of [true, false]) test('多跳短链停读作用于中间地址，先从' + (direct ? '中间' : '起始') + '链接读取', async () => {
+  const a = 'https://xhslink.com/a/Alpha', b = 'https://xhslink.com/a/Beta'
+  const c = 'https://xhslink.com/a/Gamma'
+  const s = setup({ get: async url => {
+    if (url === a) return { status: 302, location: c }
+    if (url === c) return { status: 302, location: b + '?from=test' }
+    return { status: 404 }
+  } })
+  await assert.rejects(s.read(direct ? b : a), e => reasonOf(e) === 'social_deleted')
+  await assert.rejects(s.read(direct ? a : b), e => reasonOf(e) === 'social_deleted' && e.attempts[0].remembered === true)
+  assert.deepEqual(s.gets.map(r => r.url), direct ? [b, a, c] : [a, c, b + '?from=test'])
+  assert.equal(s.renders.length, 0)
+})
+
+for (const kind of ['截图', '图片']) for (const large of [false, true]) {
+  test(kind + '收到 429 后网站停读，超过上限=' + large, async () => {
+    const target = 'https://weibo.com/u/1000000001'
+    const record = { ...weiboRecord(), rung: 'chrome', url: target, fetchedAt: Date.now() }
+    record.page.images[0].src = 'https://m.weibo.cn/fixture.png'
+    const { social } = setup()
+    let sent = 0
+    const limited = async () => {
+      sent++
+      if (large) throw Object.assign(new LookError('too_large', '超限'), { httpStatus: 429 })
+      return { status: 429 }
+    }
+    const w = await webSetup({ read: async () => record, blocked: social.blocked, challenged: social.challenged, get: limited, render: limited })
+    const anchor = parseAnchor(kind === '截图' ? '@0,0,1,1' : 'img1')
+    await assert.rejects(w.web.zoom(target, anchor))
+    await assert.rejects(w.web.zoom(target, anchor), e => e.attempts?.[0]?.remembered === true)
+    assert.equal(sent, 1)
+  })
+}

@@ -116,6 +116,21 @@ test('Gemini 原生时间有效但未归属说话人的词仍保留',()=>{
   assert.deepEqual(result.segments,[{start:0.1,end:0.8,text:'Hello'}])
 })
 
+test('Gemini 合并日语词时保留日文标点和英文词间空格，已有空白只保留一次', () => {
+  for (const [texts, expected] of [
+    [['こんにちは', '、', '世界', '！'], 'こんにちは、世界！'],
+    [['コー', 'ヒー', 'を', 'どうぞ', '。'], 'コーヒーをどうぞ。'],
+    [['OpenAI', 'API', 'を', '使い', 'ます', '。'], 'OpenAI APIを使います。'],
+    [['Hello ', 'world'], 'Hello world'],
+    [['Hello', ' world'], 'Hello world'],
+  ]) {
+    const annotations = texts.map((text, index) => ({ type: 'word_info', text,
+      start_offset: `${index}s`, end_offset: `${index + 1}s`, speaker: 'S1' }))
+    const result = parseGeminiTranscript({ status: 'completed', steps: [{ content: [{ annotations }] }] })
+    assert.deepEqual(result.segments, [{ start: 0, end: texts.length, speaker: 'S1', text: expected }])
+  }
+})
+
 test('服务端错误中的 key 和原始响应体不会出现在异常文本', async () => {
   const { config, client } = context(undefined, async () => new Response('secret-value echoed by server', { status: 401 }), 'secret-value')
   await assert.rejects(createMimo(client).transcribe({ audioPath: '/audio', language: 'auto', chunk: { start: 0, end: 1 }, config: config.asr.mimo }), error => error.message.includes('401') && !error.message.includes('secret-value'))
@@ -217,14 +232,19 @@ test('Gemini 识别失败也删除已经上传的文件', async () => {
 test('音频准备时切换提供方地址仍保持请求地址与凭据配对', async () => {
   const { config, budget } = context()
   const original = { value: 'fixture-first', baseURL: 'https://first.example/v1' }
-  let active = original
+  let active = original, change = false
   const seen = []
   const client = createCloudClient({ config, budget, resolveKey: async () => active,
-    readAudio: async () => { active = { value: 'fixture-next', baseURL: 'https://next.example/v1' }; return audio },
+    readAudio: async () => { if (change) active = { value: 'fixture-next', baseURL: 'https://next.example/v1' }; return audio },
     fetch: async (url, opts) => { seen.push([new URL(url).hostname, opts.headers.Authorization]); return json({ text: 'fixture' }) },
   })
   const request = { audioPath: '/audio', config: config.asr.openai, chunk: { start: 0, end: 1 } }
   await createOpenai(client).transcribe(request)
+  change = true
+  const usage = await budget.usage(1)
+  await assert.rejects(createOpenai(client).transcribe(request), /地址已更改/)
+  assert.deepEqual(await budget.usage(1), usage)
+  assert.equal(seen.length, 1)
   await createOpenai(client).transcribe(request)
   assert.deepEqual(seen, [['first.example', 'Bearer fixture-first'], ['next.example', 'Bearer fixture-next']])
 })
@@ -235,4 +255,64 @@ test('DSH 的 MiMo 地址不匹配时指向模型页', async () => {
     value: 'tp-fixture', baseURL: config.asr.mimo.baseURL,
   }) })
   await assert.rejects(client.authorize('mimo', config.asr.mimo), /DSH「模型」页/)
+})
+
+test('纽约夏令时切换前后的用量按当地日历日逐日列出', async () => {
+  for (const [now, dates] of [
+    ['2026-11-02T04:30Z', ['2026-11-01', '2026-10-31', '2026-10-30']],
+    ['2026-03-09T04:30Z', ['2026-03-09', '2026-03-08', '2026-03-07']],
+  ]) {
+    const budget = new CloudBudget({ store: new MemoryStore(), now: () => Date.parse(now), config: { timeZone: 'America/New_York' } })
+    assert.deepEqual((await budget.usage(3)).map(row => row.date), dates)
+  }
+})
+
+test('仅转写限定本机时拒绝提交音轨，避免扣费', async () => {
+  const { client } = context(resolveConfig({ router: { runLocation: 'local' } }))
+  await assert.rejects(client.audio('mimo', { config: client.config.asr.mimo, chunk: { start: 0, end: 1 } },
+    100000, async () => ({})), /只用本机/)
+})
+
+test('等候预算锁跨午夜时使用取得锁当天的额度', async () => {
+  let time = Date.parse('2026-12-11T23:59:59Z')
+  const budget = new CloudBudget({ store: new MemoryStore(), now: () => time,
+    config: { timeZone: 'UTC', maxMinutesPerDay: 1, maxCostPerDay: 1 },
+    withLock: async (_k, _s, work) => { time += 2000; return work() } })
+  const submit = () => budget.run({ minutes: 1, yuan: 1 }, () => true)
+  await submit()
+  await assert.rejects(submit(), /上限/)
+  assert.deepEqual((await budget.usage(2)).map(row => row.minutes), [1, 0])
+})
+
+for (const stage of ['读取额度', '复核授权', '写入额度']) test('持有预算锁期间' + stage + '跨午夜，音频按新的一天核算', async () => {
+  const config = resolveConfig({ cloud: { timeZone: 'Asia/Shanghai', maxMinutesPerDay: 1, maxCostPerDay: 1 } })
+  const store = new MemoryStore()
+  let time = Date.parse('2026-12-11T15:59:59Z'), sent = 0, keys = 0
+  const nextDay = () => { time = Date.parse('2026-12-11T16:00:01Z') }
+  const budget = new CloudBudget({ config: config.cloud, now: () => time, withLock: (_k, _s, work) => work(),
+    store: {
+      async read(day) { if (stage === '读取额度') nextDay(); return store.read(day) },
+      async write(day, value) { if (stage === '写入额度') nextDay(); await store.write(day, value) },
+    },
+  })
+  const client = createCloudClient({ config, budget, readAudio: async () => audio,
+    resolveKey: async () => { if (++keys === 2 && stage === '复核授权') nextDay(); return { value: 'fixture' } },
+  })
+  const submit = () => client.audio('openai', { config: { baseURL: 'https://fixture.invalid', yuanPerMinute: 1 }, chunk: { start: 0, end: 60 } }, audio.length,
+    async () => { sent++; return {} })
+  await submit()
+  await assert.rejects(submit(), /上限/)
+  assert.equal(sent, 1)
+  assert.deepEqual((await budget.usage(2)).map(r => [r.minutes, r.yuan]), [[1, 1], [0, 0]])
+})
+
+test('OCR 复核跨日后先检查新日已有用量，余额不足不写入也不提交', async () => {
+  const store = new MemoryStore()
+  await store.write('2026-12-12', '{"yuan":1,"minutes":0}')
+  let time = Date.parse('2026-12-11T23:59:59Z'), sent = false
+  const budget = new CloudBudget({ store, now: () => time, withLock: (_k, _s, work) => work(),
+    config: { timeZone: 'UTC', maxMinutesPerDay: 1, maxCostPerDay: 1 } })
+  await assert.rejects(budget.run({ minutes: 0, yuan: 0.5 }, () => { sent = true }, undefined, async () => { time += 2000 }), /上限/)
+  assert.equal(sent, false)
+  assert.equal(await store.read('2026-12-11'), undefined)
 })

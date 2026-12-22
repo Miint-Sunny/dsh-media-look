@@ -2,31 +2,71 @@
 
 [简体中文](README.md) | English
 
-media look lets a model view local files and web pages directly. Give it an image, video, audio file, PDF, Office document, folder, archive, web page or a screenshot, and it turns the content into images and positioned text the model can read. The positions in a result can be copied as they are to zoom in or search further.
+Lets a model watch videos, listen to recordings and read PDFs and photos, **and say which second, page or spot the answer came from**. For DeepSeek Harness, Claude Code and Codex.
 
-It has two entry points with the same reading logic:
+![Asking about a video in DeepSeek Harness: the tool pulls frames, transcribes the audio, and the model answers with a time](https://raw.githubusercontent.com/Miint-Sunny/dsh-media-look/main/docs/media/demo.en.gif)
 
-- The DeepSeek Harness plugin `@miint-sunny/dsh-media-look` (the repository root). It adds four tools to a session, `look`, `look_zoom`, `look_find` and `look_fetch`, and a settings page in the plugin page.
-- The MCP server `media-look` (source in `mcp/`, not part of the plugin package), for MCP clients such as Claude Code and Codex. The standalone install package `@miint-sunny/media-look-mcp` is on GitHub Releases; see [mcp/README.en.md](mcp/README.en.md) to install and connect it.
+## Install
 
-Inside DeepSeek Harness, use only the plugin entry. Do not also connect the MCP server, or the same tools appear twice.
+**DeepSeek Harness**: open **Plugins → Add plugin**, enter `dsh-media-look`, click **Install**, then **Enable now**.
 
-## Install, update and uninstall
+**Claude Code and Codex** (Mac, Node.js 22.19 or later):
 
-The package has not been published to npm yet. Download `miint-sunny-dsh-media-look-0.3.0.tgz` from [GitHub Releases](https://github.com/Miint-Sunny/dsh-media-look/releases), then add its absolute path on the DSH Plugins page, for example `/absolute/path/miint-sunny-dsh-media-look-0.3.0.tgz`. The example path is a placeholder; replace it with your file's path. The tgz already carries the dependencies the plugin needs, so installing it does not go online.
+```sh
+npm install -g media-look-mcp
+claude mcp add media-look -s user -- media-look-mcp   # Claude Code
+codex mcp add media-look -- media-look-mcp            # Codex
+```
 
-After publication on npm, add the full package name `@miint-sunny/dsh-media-look` on the Plugins page. Only installations made by npm package name have an update button. For a local `.tgz` installation, uninstall the old package and add the new archive's absolute path. You can also uninstall from the Plugins page. Uninstalling does not automatically delete `~/.media-look/`; keep that directory if you want to retain settings or cached files.
+Images, PDFs, Office documents, web pages and folders work right away. Watching videos and listening to recordings also needs a transcription program and model, about 1.1 GB:
 
-After installation, the `media-look` plugin row should show Running. Detailed steps and CLI usage are in `docs/installation.en.md` in the source repository; MCP installation instructions are in `mcp/README.en.md` in the source repository.
+```sh
+brew install ffmpeg speech
+# downloads the transcription model
+speech transcribe /System/Library/Sounds/Glass.aiff --engine moss --backend mlx
+```
+
+Searching text in scans and photos needs [local text recognition](#local-ocr-and-layout-parsing), about 2.8 GB. You can also skip these until you need them: when something is missing, the tool gives the model the exact command to run, and the model asks you first.
+
+**Does it upload anything?** Not without a cloud key. In DeepSeek Harness it uses the keys you already have under Settings → Models by default: on battery power, or when the local model is missing or too slow, audio goes to Xiaomi (MiMo) for transcription and page images go to Google (Gemini) for text recognition, up to about ¥10 a day. Results say where the data went and the estimated cost. To keep everything on your computer, turn on **Local-only processing** in the media look settings. The images and text the tools read go to the model you are using.
+
+In DeepSeek Harness, install only the plugin. Do not also connect the MCP server, or the same tools appear twice. For updates, uninstalling and troubleshooting, see the [installation guide](https://github.com/Miint-Sunny/dsh-media-look/blob/main/docs/installation.en.md).
+
+The settings page and cards in DeepSeek Harness are in English and Chinese. The messages the tools return to the model are in Chinese for now.
+
+## What it does
+
+### Video: sees the picture, hears the narration
+
+It pulls key frames, stamps each one with its time, and turns the audio into timed text. An answer that exists only in the narration is still found.
+
+![Asking which temperature to use for light roasts; the answer comes from the narration at 0:12](https://raw.githubusercontent.com/Miint-Sunny/dsh-media-look/main/docs/media/video.en.webp)
+
+### PDF: open the page, then zoom in
+
+Start with the outline and thumbnails, open one page, then zoom into a small area. Small print, footnotes and charts stay readable.
+
+![Asking why September revenue is lower; the answer is in a footnote on page 3](https://raw.githubusercontent.com/Miint-Sunny/dsh-media-look/main/docs/media/pdf.en.webp)
+
+### Photos and scans: find that line of text
+
+Search for a word, get its position in the image, then zoom in there to check.
+
+![Finding the Wi-Fi password in a photo of a receipt](https://raw.githubusercontent.com/Miint-Sunny/dsh-media-look/main/docs/media/photo.en.webp)
+
+It also reads web pages, Word, slides, spreadsheets, e-books, folders, ZIP archives, and the screen and windows on a Mac. The full list is under [Supported inputs](#supported-inputs).
+
+The video, report and receipt were made for this demo. The images, transcripts and positions are what the tools actually returned; the questions and answers are examples written from those results.
 
 ## Requirements
 
-- Supports macOS (verified on Apple silicon; Intel Macs do not support local layout parsing and other features are unverified) and Windows (verified on Windows 11 for PDF, PNG images, audio duration, fetching web body text with the fixed address guard, and the Cloud-only mode interface and system time zone; transcription, text recognition and layout parsing use cloud engines, with macOS-only features and items not yet verified on Windows listed under Known limitations). The standalone MCP package in this release is built for macOS on Apple silicon only; on Intel Macs, local layout parsing is unavailable and other features are unverified; on Windows, use the DeepSeek Harness plugin entry.
-- DeepSeek Harness desktop app: `>=0.2.2-rc.2 <0.3.0-0` (see `engines.dsh` in `package.json`; versions outside this range will not load the plugin); verified on App 0.2.2-rc.5. The plugin uses the App's runtime; the MCP entry requires Node.js 22.19 or later.
-- Web pages can be fetched directly. Browser rendering uses a local Chrome or Edge installation.
-- Audio/video processing requires ffmpeg and ffprobe. Local transcription optionally uses speech (macOS only), and video-site downloads require yt-dlp. The default location is `/opt/homebrew/bin/` on macOS or PATH on Windows; executable paths can be configured explicitly.
-- Cloud features are optional and require the provider's API key. See [Cloud and keys](#cloud-and-keys).
-- Legacy Office formats and PDF page images on Windows require LibreOffice Kit (`doc.office.kit`; on Windows, DeepSeek Harness bundles it); iWork documents are macOS only and require Pages, Keynote or Numbers respectively.
+- **DeepSeek Harness**: `>=0.3.0-rc.1 <0.4.0-0` (see `engines.dsh` in `package.json`; versions outside this range do not load the plugin). Verified on 0.3.0-rc.4. The plugin uses the App's runtime.
+- **MCP entry**: Mac only for now.
+- **System**: verified on Apple silicon Macs. Intel Macs do not support local layout parsing and other features are unverified. On Windows, use the DeepSeek Harness plugin; transcription and text recognition go to the cloud. What has and has not been verified is under [Known limitations](#known-limitations).
+- **Web pages**: fetched directly. Browser rendering uses a local Chrome or Edge installation.
+- **Audio and video**: need ffmpeg and ffprobe; links from video sites need yt-dlp. Programs are looked up in `/opt/homebrew/bin/` on macOS and on PATH on Windows; you can set absolute paths.
+- **Office documents**: text in DOCX, PPTX and XLSX is read directly. Rendered pages of Word and slide files, older Office formats, and PDF page images on Windows need the LibreOffice Kit bundled with the DeepSeek Harness App (`doc.office.kit`). iWork documents are macOS only and need Pages, Keynote or Numbers.
+- **Cloud features**: optional, and need the provider's API key. See [Cloud and keys](#cloud-and-keys).
 
 ## Supported inputs
 
@@ -99,24 +139,35 @@ PDF text layers, web pages, images and folders need no extra models. Both groups
 | Item | Source | Size |
 | --- | --- | --- |
 | speech 0.0.29 | Homebrew | about 82 MB |
-| MOSS INT5 (Chinese, English and others; the default engine) | Downloaded by speech on first use to `~/Library/Caches/qwen3-speech/models/` | about 1.05 GB |
-| Parakeet v3 CoreML INT8 (European languages) | Same location; model `aufklarer/Parakeet-TDT-v3-CoreML-INT8-30s` | about 641 MB |
+| MOSS INT5 (Chinese, English and others; the default engine) | `speech transcribe /System/Library/Sounds/Glass.aiff --engine moss --backend mlx`, saved to `~/Library/Caches/qwen3-speech/models/` | about 1.05 GB |
+| Parakeet v3 CoreML INT8 (European languages, optional) | `speech transcribe /System/Library/Sounds/Glass.aiff --engine parakeet`, saved to the same folder; model `aufklarer/Parakeet-TDT-v3-CoreML-INT8-30s` | about 641 MB |
 
-Run `brew install speech ffmpeg` first, then check that `asr.moss.command` and `asr.parakeet.command` point to `speech`. Downloading from video sites also needs `brew install yt-dlp`. Without speech, video and audio still get frames; transcription is available only through the cloud.
+Run `brew install speech ffmpeg` first, then the commands in the table to download the models. media look runs speech with the network blocked, so it never downloads anything itself; the commands transcribe a sound that ships with macOS, and speech downloads the model first if it is missing. The default program is `/opt/homebrew/bin/speech`; if yours is elsewhere, change `asr.moss.command` and `asr.parakeet.command`. Downloading from video sites also needs `brew install yt-dlp`. Without speech, video and audio still get frames; transcription is available only through the cloud.
 
 ### Local OCR and layout parsing
 
-Needs macOS arm64, Homebrew Python 3.13 (`/opt/homebrew/bin/python3.13`) and uv (`/opt/homebrew/bin/uv`), available with `brew install python@3.13 uv`. The install script is in the plugin directory and runs on the App's bundled runtime, so no separate Node is needed:
+Needs macOS arm64, Homebrew Python 3.13 (`/opt/homebrew/bin/python3.13`) and uv (`/opt/homebrew/bin/uv`), available with `brew install python@3.13 uv`.
+
+With Claude Code or Codex:
 
 ```sh
-cd ~/.dsh/profiles/desktop/node_modules/@miint-sunny/dsh-media-look
+# checks the list and remote file info only; downloads nothing
+media-look-mcp install-ocr
+# download after you have reviewed the list below; add --with-lighton at the end for LightOnOCR-3
+media-look-mcp install-ocr --install
+```
+
+With DeepSeek Harness, the install script is in the plugin directory and runs on the App's bundled runtime, so no separate Node is needed:
+
+```sh
+cd ~/.dsh/profiles/desktop/node_modules/dsh-media-look
 # checks the list and remote file info only; downloads nothing
 ELECTRON_RUN_AS_NODE=1 "/Applications/DeepSeek Harness.app/Contents/MacOS/DeepSeek Harness" scripts/install-ocr.mjs --preflight
 # download after you have reviewed the list below; add --with-lighton at the end for LightOnOCR-3
 ELECTRON_RUN_AS_NODE=1 "/Applications/DeepSeek Harness.app/Contents/MacOS/DeepSeek Harness" scripts/install-ocr.mjs --install
 ```
 
-If you need a proxy, put `NODE_USE_ENV_PROXY=1 HTTPS_PROXY=<your proxy address>` before these commands.
+If you need a proxy, put `NODE_USE_ENV_PROXY=1 HTTPS_PROXY=<your proxy address>` before the command.
 
 The install directory is `~/.media-look/ocr/` by default; `--root <directory>` installs somewhere else. `--install` installs every row below except the last one, about 2.78 GB; `--with-lighton` adds LightOnOCR-3-0.8B, about 4.51 GB in total:
 
@@ -167,7 +218,7 @@ The data directory is `~/.media-look` by default; the environment variable `MEDI
 | Browser cookies for downloads (`download.cookiesFromBrowser`) | Empty | Uses a browser's cookies when downloading videos; use either this or `download.cookiesFile`. Give one browser, or several in the order to check, for example `["ego lite", "chrome", "safari", "edge"]`: `ego lite`, `chrome`, `edge` and `safari` are read by media look (macOS only), which checks them in order before each download for a sign-in cookie of the allowed download sites (only the names and expiry times of local cookies; SESSDATA for Bilibili) and uses the first browser that has one, or no cookies when none has. Only the cookies of the allowed download sites are exported, into a private temporary file handed to yt-dlp and deleted when the download ends. `ego lite`, `chrome` and `edge` take a profile name as in `chrome:<profile name>`, otherwise the most recently used profile; the first read asks for keychain access to that browser's item (such as "Chrome Safe Storage"), and choosing "Always Allow" stops further prompts; `safari` needs Full Disk Access for the app that runs media look. Other browser names (such as `firefox`) work only on their own and are read by yt-dlp. "Cookies for video downloads" under Web on the settings page shows each browser's result and the one downloads use |
 | Allow Fake IP (`web.allowFakeIpRange`) | On | Allows DNS answers in 198.18.0.0/15. Such an answer is the only address connected to: IPv6 fake addresses returned with it are neither checked nor connected to, so the IPv6 ranges of Clash, sing-box, Xray and other proxies (such as `2001:2::/48`, `fc00::/18` and `fdfe:dcba:9876::/64`) do not affect reading. An answer with IPv6 addresses only is allowed in 2001:2::/48. Private, loopback and other reserved addresses and Fake IP literals are refused. |
 | Web archive (`web.archive.enabled`) | Off | When on and a page fails to load, only queries the Internet Archive for an existing snapshot, up to 20 times a day; nothing is submitted for archiving |
-| Weibo and Xiaohongshu reading (`web.social.enabled`, `web.social.sites`, `web.social.maxPerMinute`) | Off / none / 6 per minute | When on, with the site chosen and a cookie copy registered for it, reads single Weibo posts and Xiaohongshu notes with your own account's cookies; `web.social.maxPerMinute` caps the reads per site per minute (1–30), and media look waits beyond it. If you use the MCP entry in Claude Code or Codex, update the MCP install package before turning it on: older versions fail to start when they read these fields. See Web reading below. Risk statement: Reading Weibo and Xiaohongshu uses your own account's cookies, which is programmatic access prohibited by both platforms' terms. Any account restriction, ban or other consequence is the user's own responsibility. media look does not bypass the platforms' verification or risk controls. |
+| Weibo and Xiaohongshu reading (`web.social.enabled`, `web.social.sites`, `web.social.maxPerMinute`) | Off / none / 6 per minute | When on, with the site chosen and a cookie copy registered for it, reads single Weibo posts and Xiaohongshu notes with your own account's cookies; `web.social.maxPerMinute` caps the reads per site per minute (1–30), and media look waits beyond it. If you use the MCP entry in Claude Code or Codex, update `media-look-mcp` before turning it on: older versions fail to start when they read these fields. See Web reading below. Risk statement: Reading Weibo and Xiaohongshu uses your own account's cookies, which is programmatic access prohibited by both platforms' terms. Any account restriction, ban or other consequence is the user's own responsibility. media look does not bypass the platforms' verification or risk controls. |
 
 Other fields (engine addresses, timeouts, concurrency) are defined in `lib/config.js`. A wrong field or type makes startup fail with the field name.
 
@@ -185,7 +236,7 @@ The cloud is optional and covers speech transcription, text recognition and layo
 - **The MCP entry** always reads `private/keys.env` in the data directory (change it with the top-level `keysFile`), one `KEY=VALUE` per line, `#` for comments, permission 600 recommended, and uses the configured base URL `baseURL`. Common names: `MIMO_API_KEY`, `OPENAI_API_KEY`, `GEMINI_API_KEY`, `MOSS_API_KEY`. Edits take effect on the next call, and values are never written to logs or results.
 - For Gemini, use a paid-tier key with billing enabled: content uploaded on the free tier is used to improve the model.
 - MiMo supports pay-as-you-go keys and Token Plan keys: following the Models page, the DSH entry uses the Xiaomi route or custom base URL selected there; with the key file (the MCP entry, and the DSH entry with Key file selected), a Token Plan key (starting with `tp-`) needs `asr.mimo.baseURL` set to `https://token-plan-cn.xiaomimimo.com/v1`, and the settings page points this out.
-- Transcription and text recognition share `cloud.maxCostPerDay`: transcription deducts by the selected model's per-minute rate in `asr.<engine>.models`, and text recognition deducts by the selected model's per-page estimate in `ocr.cloud.<provider>.prices` (e.g., 0.02 CNY for `gemini-3.1-flash-lite` and 0.15 CNY for `gpt-6.1-terra`; model price details are in `docs/cloud-engines.md`). When the DSH entry follows the Models page and the selected text-recognition model is removed from the Models page or no longer accepts images, it automatically falls back to the recommended model and uses its rate; with the key file it calls the model selected in the configuration, and the settings page's model menu lists the recommended model and the models in the price table.
+- Transcription and text recognition share `cloud.maxCostPerDay`: transcription deducts by the selected model's per-minute rate in `asr.<engine>.models`, and text recognition deducts by the selected model's per-page estimate in `ocr.cloud.<provider>.prices` (e.g., 0.02 CNY for `gemini-3.1-flash-lite` and 0.15 CNY for `gpt-6.1-terra`). When the DSH entry follows the Models page and the selected text-recognition model is removed from the Models page or no longer accepts images, it automatically falls back to the recommended model and uses its rate; with the key file it calls the model selected in the configuration, and the settings page's model menu lists the recommended model and the models in the price table.
 
 ## Routing rules
 
@@ -212,7 +263,7 @@ Web requests use HTTP(S) on ports 80 and 443 by default. The address guard refus
 
 Off by default. To read a single Weibo post or Xiaohongshu note:
 
-1. If you use the MCP entry in Claude Code or Codex, first update the MCP install package to a version that includes this feature (see Update and uninstall in [mcp/README.en.md](mcp/README.en.md)): older versions do not recognize `web.social` and fail to start when they read it. While the installed MCP entry is still an older version, the DSH settings page refuses to save these fields and says to update first.
+1. If you use the MCP entry in Claude Code or Codex, first update `media-look-mcp` to a version that includes this feature (see Update and uninstall in [mcp/README.en.md](mcp/README.en.md)): older versions do not recognize `web.social` and fail to start when they read it. While the installed MCP entry is still an older version, the DSH settings page refuses to save these fields and says to update first.
 2. Sign in to Weibo's mobile site (m.weibo.cn) or the Xiaohongshu website in your own browser, export that site's cookies as a Netscape-format file, put it under `~/.media-look/private/` and set its permission to 600.
 3. Register the file in `web.cookies` in `config.json`: `weibo.cn` for Weibo, `xiaohongshu.com` for Xiaohongshu, for example `{ "hosts": ["weibo.cn"], "file": "~/.media-look/private/weibo.cookies.txt" }`.
 4. Turn on `web.social.enabled` and choose `weibo` and/or `xiaohongshu` in `web.social.sites`.
@@ -230,7 +281,7 @@ Supported links: Weibo `weibo.com/<uid>/<id>`, `weibo.com/detail/<mid>`, `m.weib
 
 - Windows support (DSH plugin entry, verified on Windows 11 with App `0.2.2-rc.5`):
   - **Works on Windows**: PDF text layers (PDF.js; text remains readable when Local processing only is on while PDF page images stop) and page images rendered with the App's bundled LibreOffice Kit (including scanned pages, A0 pages, files over 64 MiB and encrypted/corrupted file errors); PNG images; audio duration detection; Cloud-only mode interface and system time-zone following; `transcript.md` draft-writing logic; fetching the IANA page body text with the fixed address guard; and finding/launching Chrome automatically and launching Edge with an explicit path.
-  - **macOS only**: screen and window capture; local speech transcription (MOSS, Parakeet); local text recognition (PaddleOCR) and local layout parsing (PaddleOCR-VL-1.8, LightOnOCR-3); iWork documents (Pages, Keynote, Numbers); RTF (relies on macOS `textutil`); image formats requiring system `sips` conversion (such as HEIC); plugin-side browser cookie reading (`download.cookiesFromBrowser` for `ego lite`, `chrome`, `safari`, `edge` and multi-browser checks); and the standalone MCP package in this release (Apple silicon only).
+  - **macOS only**: screen and window capture; local speech transcription (MOSS, Parakeet); local text recognition (PaddleOCR) and local layout parsing (PaddleOCR-VL-1.8, LightOnOCR-3); iWork documents (Pages, Keynote, Numbers); RTF (relies on macOS `textutil`); image formats requiring system `sips` conversion (such as HEIC); plugin-side browser cookie reading (`download.cookiesFromBrowser` for `ego lite`, `chrome`, `safari`, `edge` and multi-browser checks); and the MCP entry.
   - **Not yet verified on Windows**: the desktop settings page UI; calling media look from the app to read web pages and headless-browser full-page web screenshots; live cloud calls (transcription, text recognition, layout parsing and vision); actual transcription and `transcript.md` generated in the cache; Office documents (direct reading for modern Office and conversion for legacy DOC/XLS/PPT; LibreOffice conversion stops when Local processing only is on); video keyframe/grid extraction and video-site downloads; and re-checking archive unpacking with built-in Windows `tar.exe`.
 - Intel Macs do not support local layout parsing, which needs Apple silicon; other features have not been verified on them. Screen and window capture require macOS permissions, and local models must be installed separately.
 - Video download is limited to Bilibili by default; add other sites to `download.allowedHosts`. A single video is limited to 512 MB and 120 minutes; audio-only downloads are limited to 600 minutes.
@@ -240,7 +291,9 @@ Supported links: Weibo `weibo.com/<uid>/<id>`, `weibo.com/detail/<mid>`, `m.weib
 
 ## Get help
 
-Contact the person who provided the plugin. Once the public repository is available, you can also open a [GitHub Issue](https://github.com/Miint-Sunny/dsh-media-look/issues). Include the DSH App version, plugin name and version, OS version and architecture (macOS version and chip, or Windows version), steps, actual and expected results, and any plugin rows that are not running with their exact errors. Screenshots are welcome. Do not include API keys, tokens, cookies or private conversations.
+Open a [GitHub Issue](https://github.com/Miint-Sunny/dsh-media-look/issues). Include the DSH App version, plugin name and version, OS version and architecture (macOS version and chip, or Windows version), steps, actual and expected results, and any plugin rows that are not running with their exact errors. Screenshots are welcome. Do not include API keys, tokens, cookies or private conversations.
+
+If media look is useful to you, [a star](https://github.com/Miint-Sunny/dsh-media-look) helps others find it.
 
 ## Development
 
@@ -255,7 +308,7 @@ cd mcp && npm test
 
 Keep `--legacy-peer-deps`: the DSH App provides the peer dependencies, which are not installed from npm.
 
-Build the tgz attached to a release from a clean clone: install the root dependencies as above, then run `npm pack`. `bundleDependencies` in `package.json` makes npm pack defuddle, linkedom, puppeteer-core and their dependencies from `node_modules` into the package, so `node_modules` must match `package-lock.json` when you pack; development dependencies stay out.
+Build the package published to npm from a clean clone: install the root dependencies as above, then run `npm pack`. `bundleDependencies` in `package.json` makes npm pack defuddle, linkedom, puppeteer-core and their dependencies from `node_modules` into the package, so `node_modules` must match `package-lock.json` when you pack; development dependencies stay out.
 
 ## License
 

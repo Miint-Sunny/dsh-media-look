@@ -1,11 +1,24 @@
 {
-  "name": "@miint-sunny/dsh-media-look",
-  "version": "0.3.0",
+  "name": "dsh-media-look",
+  "version": "0.4.0",
   "license": "MIT",
   "publishConfig": {
     "access": "public"
   },
-  "description": "为模型读取图片、视频、音频、网页、文档、文件夹和 ZIP 压缩包；macOS 上还能截取屏幕和窗口。DSH 插件入口提供 look、look_zoom、look_find、look_fetch 四个工具，和 mcp/ 里的 MCP 入口共用核心。",
+  "description": "Reads images, video, audio, web pages, documents, folders and ZIP archives for the model. On macOS it also captures the screen and windows. 为模型读取图片、视频、音频、网页、文档、文件夹和 ZIP 压缩包；macOS 上还能截取屏幕和窗口。",
+  "keywords": [
+    "deepseek-harness",
+    "dsh",
+    "dsh-plugin",
+    "video",
+    "audio",
+    "transcription",
+    "speech-to-text",
+    "ocr",
+    "pdf",
+    "vision",
+    "multimodal"
+  ],
   "type": "module",
   "main": "lib/index.js",
   "exports": {
@@ -34,7 +47,7 @@
   ],
   "engines": {
     "node": ">=22.19.0",
-    "dsh": ">=0.2.2-rc.2 <0.3.0-0"
+    "dsh": ">=0.3.0-rc.1 <0.4.0-0"
   },
   "scripts": {
     "test": "node scripts/test.mjs js mjs",
@@ -57,11 +70,11 @@
     }
   },
   "peerDependencies": {
-    "@deepseek-ai/cordis": "~4.1.0",
-    "@deepseek-ai/dsh-credentials": ">=0.2.2-rc.2 <0.3.0-0",
-    "@deepseek-ai/dsh-llm": ">=0.2.2-rc.2 <0.3.0-0",
-    "@deepseek-ai/dsh-session": ">=0.2.2-rc.2 <0.3.0-0",
-    "@deepseek-ai/dsh-tools": ">=0.2.2-rc.2 <0.3.0-0",
+    "@deepseek-ai/cordis": "~4.2.0",
+    "@deepseek-ai/dsh-credentials": ">=0.3.0-rc.1 <0.4.0-0",
+    "@deepseek-ai/dsh-llm": ">=0.3.0-rc.1 <0.4.0-0",
+    "@deepseek-ai/dsh-session": ">=0.3.0-rc.1 <0.4.0-0",
+    "@deepseek-ai/dsh-tools": ">=0.3.0-rc.1 <0.4.0-0",
     "@deepseek-ai/schemastery": "^3.18.4",
     "sharp": "0.35.5"
   },

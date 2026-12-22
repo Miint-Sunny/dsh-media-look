@@ -664,3 +664,93 @@ test('接上真的 PaddleOCR-VL 引擎：结果和速度记录写 PaddleOCR-VL /
  assert.equal(pids.every(gone),false)
  await until(async()=>pids.every(gone) && (await readdir(tmp)).length===0,10000)
 })
+
+test('取消排队的最后一页后版面进程仍按空闲时间退出',async t=>{
+ const f=await fixture(t,{offlineOnly:true})
+ const config=structuredClone(f.options.config);config.ocr.layout.idleSeconds=0.05
+ const first=Promise.withResolvers(),gate=Promise.withResolvers(),queued=Promise.withResolvers(),idle=Promise.withResolvers()
+ const engine=fakeEngine(async()=>{first.resolve();await gate.promise;return paddleVlPage()},{close:idle.resolve})
+ const runtime=createOcrRuntime({...f.options,config,makePaddleVl:engine.make});t.after(()=>runtime.close())
+ const one=runtime.readPage(f.a,{kind:'layout'})
+ await first.promise
+ const cancel=new AbortController()
+ const two=runtime.readPage(f.b,{kind:'layout',progress:queued.resolve,signal:cancel.signal})
+ await queued.promise
+ cancel.abort(Error('取消排队'))
+ const cancelled=assert.rejects(two,/取消排队/)
+ const prompt=await Promise.race([cancelled.then(()=>true),new Promise(done=>setTimeout(()=>done(false),100))])
+ gate.resolve();await one;await cancelled
+ await within(idle.promise,1000,'空闲进程未关闭')
+ assert.ok(prompt,'取消的页仍在排队')
+ assert.deepEqual(engine.calls,[1])
+})
+
+test('云端版面失败后保留原因和费用，不再建议同一页提交云端',async t=>{
+ const {createDocs}=await import('../../lib/look/doc/index.js')
+ const {parseAnchor}=await import('../../lib/look/anchor.js')
+ const f=await fixture(t)
+ f.gemini.recognize=async()=>{throw Object.assign(Error('HTTP 429'),{estimatedCost:{estimatedYuan:0.1},destination:'test.invalid'})}
+ const docs=createDocs({...f.options,tmpDir:f.dir,ocr:f.runtime,entry:'mcp'})
+ const file={realPath:f.a,originalPath:f.a,identity:f.a,size:(await readFile(f.a)).length}
+ for(const assist of ['cloud','layout']) {
+  const args={target:f.a,assist,images:false}
+  const result=assist==='cloud'?await docs.zoom(file,parseAnchor('@0,0,1,1'),args,{}):await docs.look(file,args,{})
+  assert.match(result.lines.join(' '),/HTTP 429/)
+  assert.match(result.lines.join(' '),/0.1 元/)
+  assert.match(result.material.join(' '),/本机/)
+  assert.ok(!result.next.some(step=>step.includes('assist="cloud"')),result.next.join(' '))
+  assert.match(result.next.at(-1),/子智能体/)
+ }
+})
+
+for(const change of ['切换模型地址','撤销凭据']) {
+ test('OCR 可用性检查后'+change+'不提交也不计费',async t=>{
+  const {createCloudClient}=await import('../../lib/cloud.js')
+  const f=await fixture(t)
+  let target={model:'model-a',baseURL:'https://first.invalid',yuanPerPage:0.02}
+  let charged=0,sent=0,revoked=false
+  const cloud=createCloudClient({
+   config:f.options.config,resolveOcr:async()=>target,
+   resolveKey:async()=>{
+    const baseURL=target.baseURL
+    if(change==='切换模型地址') target={...target,model:'model-b',baseURL:'https://next.invalid'}
+    return {baseURL,value:revoked?undefined:'fixture',missing:'凭据已撤销'}
+   },
+   budget:{run:async(_cost,work)=>{charged++;return work()}},
+   fetch:async()=>{sent++;return new Response('',{status:503})},
+  })
+  const runtime=createOcrRuntime({...f.options,gemini:undefined,cloud});t.after(()=>runtime.close())
+  const record=await runtime.readPage(f.a,{kind:'layout',cloud:true,progress:()=>{if(change==='撤销凭据') revoked=true}})
+  assert.deepEqual([sent,charged],[0,0])
+  assert.match(record.notes.join(' '),change==='撤销凭据'?/撤销/:/更改/)
+ })
+}
+
+for (const stage of ['进度回调', '可用性检查']) test('版面排队前在' + stage + '取消，无须等待前页且仍空闲回收', async t => {
+  const f = await fixture(t, { offlineOnly: true })
+  const config = structuredClone(f.options.config)
+  config.ocr.layout.idleSeconds = 0.05
+  const first = Promise.withResolvers(), gate = Promise.withResolvers(), idle = Promise.withResolvers()
+  const cancel = new AbortController()
+  let second = false
+  const engine = fakeEngine(async () => { first.resolve(); await gate.promise; return paddleVlPage() }, {
+    async available() {
+      if (second && stage === '可用性检查') cancel.abort(Error('取消第二页'))
+      return { ok: true }
+    },
+    close: idle.resolve,
+  })
+  const runtime = createOcrRuntime({ ...f.options, config, makePaddleVl: engine.make })
+  t.after(() => runtime.close())
+  const one = runtime.readPage(f.a, { kind: 'layout' })
+  await first.promise
+  second = true
+  const two = runtime.readPage(f.b, { kind: 'layout', signal: cancel.signal,
+    progress() { if (stage === '进度回调') cancel.abort(Error('取消第二页')) },
+  })
+  const cancelled = assert.rejects(two, /取消第二页/)
+  try { await within(cancelled, 250, '仍在等待第一页') }
+  finally { gate.resolve(); await one; await cancelled }
+  await within(idle.promise, 1000, '未回收')
+  assert.deepEqual(engine.calls, [1])
+})

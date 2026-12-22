@@ -222,3 +222,28 @@ test('超限文本的试探与实际工具读取，均不复制整份稀疏文�
   assert.equal(result.kind,'doc',result.lines.join(' '))
   assert.match(result.material.join(' '),/public-prefix/)
 })
+
+test('JSON 查看、查找和导出保留原始数字和重复字段', async t => {
+  const { dir, service } = await setup(t)
+  const target = join(dir, 'values.json')
+  await writeFile(target, '{"id":9007199254740993,"amount":1e400,"a":1,"a":2,"raw":"x y"}')
+  const found = await service.find({ target, query: '9007199254740993' })
+  assert.equal(found.ui.hits.items.length, 1)
+  const saved = await service.fetch({ target })
+  for (const text of [(await service.zoom({ target, at: 'sec1' })).material.join(' '), await readFile(saved.ui.files[0].path, 'utf8')]) {
+    assert.match(text, /9007199254740993.*1e400.*"a":\s*1.*"a":\s*2.*"x y"/s)
+  }
+})
+
+test('人工分段不能截断关键词，真实换行仍阻止跨行拼字', async t => {
+  const { dir, service } = await setup(t)
+  for (const ext of ['txt', 'md']) {
+    const target = join(dir, 'long.' + ext)
+    const prefix = (ext === 'md' ? '# Heading\n' : '') + 'a'.repeat(2998)
+    await writeFile(target, prefix + 'boundary next')
+    const find = () => service.find({ target, query: 'boundary' })
+    assert.deepEqual((await find()).ui.hits.items.map(hit => hit.anchor), ['sec1'])
+    await writeFile(target, prefix + 'bo\nundary next')
+    assert.equal((await find()).ui.hits.items.length, 0)
+  }
+})

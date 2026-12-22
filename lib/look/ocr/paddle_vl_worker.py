@@ -133,22 +133,32 @@ def validate_request(req):
 def parse_page(pipeline, req, scratch, calls):
     from PIL import Image, ImageOps
     with Image.open(req["image"]) as source:
-        image = ImageOps.exif_transpose(source).convert("RGBA")
-    width, height = image.size
-    image.thumbnail((req["maxEdge"], req["maxEdge"]), Image.Resampling.LANCZOS)
-    white = Image.new("RGB", image.size, "white")
-    white.paste(image, mask=image.getchannel("A"))
-    page = Path(scratch, uuid.uuid4().hex + ".png")
-    try:
-        white.save(page)
-        calls.clear()
-        result = pipeline.predict(str(page), use_chart_recognition=req["chart"],
-                                  max_new_tokens=req["maxBlockTokens"])[0]
-    finally:
-        page.unlink(missing_ok=True)
+        width, height = source.size
+        orientation = source.getexif().get(274, 1)
+        # 已转正且为 RGB 白底且边长未超限时直接传原图，跳过二次 RGBA 转换和临时 PNG 重编码。
+        if orientation == 1 and source.mode == "RGB" and max(width, height) <= req["maxEdge"]:
+            input_width, input_height = width, height
+            calls.clear()
+            result = pipeline.predict(req["image"], use_chart_recognition=req["chart"],
+                                      max_new_tokens=req["maxBlockTokens"])[0]
+        else:
+            image = ImageOps.exif_transpose(source).convert("RGBA")
+            width, height = image.size
+            image.thumbnail((req["maxEdge"], req["maxEdge"]), Image.Resampling.LANCZOS)
+            white = Image.new("RGB", image.size, "white")
+            white.paste(image, mask=image.getchannel("A"))
+            input_width, input_height = white.width, white.height
+            page = Path(scratch, uuid.uuid4().hex + ".png")
+            try:
+                white.save(page)
+                calls.clear()
+                result = pipeline.predict(str(page), use_chart_recognition=req["chart"],
+                                          max_new_tokens=req["maxBlockTokens"])[0]
+            finally:
+                page.unlink(missing_ok=True)
     parsing = [{field: block.get(field) for field in ("block_label", "block_content", "block_bbox", "block_order")}
                for block in result.json["res"]["parsing_res_list"]]
-    return dict(width=width, height=height, inputWidth=white.width, inputHeight=white.height,
+    return dict(width=width, height=height, inputWidth=input_width, inputHeight=input_height,
                 parsing=parsing, calls=list(calls))
 
 

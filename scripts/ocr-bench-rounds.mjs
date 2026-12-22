@@ -12,7 +12,7 @@
  */
 import { readFile, readdir } from 'node:fs/promises'
 import { join } from 'node:path'
-import { bench, distance, formulaEdits, mathExpressions, normalized, renderCheck, roundResults, sampleDirs, save, summarize } from './ocr-bench.mjs'
+import { bench, distance, formulaEdits, mathExpressions, normalized, renderCheck, roundResults, sampleDirs, save, score, summarize } from './ocr-bench.mjs'
 
 const BASE='paddle-vl-daily', ALT='lighton'
 const sum=values=>values.reduce((a,b)=>a+b,0)
@@ -105,6 +105,17 @@ async function loadRounds({base,alt},group,altRound,extended=false) {
   const canRender=renderCheck(),engines=[base,alt]
   const {samples}=JSON.parse(await readFile(join(bench,sampleDirs[group],'manifest.json'),'utf8'))
   const runs=Object.fromEntries(await Promise.all(engines.map(async name=>[name,await engineRounds(name,group)])))
+  // 同一编号可能被换图或重新标注。配对、重复输出和路由统计只使用当前清单对应的结果。
+  const manifest=new Map(samples.map(sample=>[sample.id,sample]))
+  for(const name of engines) for(const {rows} of runs[name]) {
+    for(const [id,row] of rows) {
+      const sample=manifest.get(id)
+      const digest=sample?.inputSha256??sample?.sha256
+      if(!digest || row.sha256!==digest) {rows.delete(id);continue}
+      const truth={...sample.truth,...(/selected formula probes/i.test(sample.truthStatus||'')?{probes:true}:{})}
+      row.metrics=score(truth,row.output,canRender)
+    }
+  }
   const at=(name,round,id)=>runs[name].find(r=>r.round===round)?.rows.get(id)
   const complete=(name,round)=>samples.every(s=>at(name,round,s.id))
   const all=[...new Set(engines.flatMap(name=>runs[name].map(r=>r.round)))].sort((a,b)=>a-b)

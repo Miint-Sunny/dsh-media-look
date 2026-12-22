@@ -129,3 +129,15 @@ test('钥匙串拒绝或超时时报需要授权，写明钥匙串项目和「�
   await assert.rejects(exportFrom('edge', { platform: 'linux' }), error => error.code === 'bad_config' && /macOS/.test(error.message))
   assert.equal(calls.length, 1)
 })
+
+test('1050 个允许下载的主机仍能识别登录并只导出匹配项', async () => {
+  const { paths, workDir } = await browserFixture({ chrome: { cookies: [LOGIN, { host: '.other.invalid', name: 'other', value: 'omit' }] } })
+  const hosts = [...Array.from({ length: 1049 }, (_, i) => 'host' + i + '.example.com'), 'www.bilibili.com']
+  const result = await detectCookieSource({ sources: cookieSources('chrome', 'darwin'), hosts, workDir, now: NOW, paths })
+  assert.equal(result.checks[0].state, 'login_cookie')
+  const out = exporter(paths, workDir)
+  await out.exportFrom('chrome', { hosts })
+  const data = await readFile(out.file, 'utf8')
+  assert.match(data, /SESSDATA/)
+  assert.doesNotMatch(data, /other.invalid/)
+})

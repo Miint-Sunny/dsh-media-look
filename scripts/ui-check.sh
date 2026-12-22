@@ -1,13 +1,13 @@
 #!/bin/sh
 # 在临时目录里搭一套只给卡片和配置页检查用的 DSH：网页模板的 profile、链接本仓库、脚本模型和预设结果。
 # 不碰 ~/.dsh 和 ~/.media-look；没有 DEEPSEEK_API_KEY 也能跑，不调用真模型；联网只有对云端地址的连通探测。
-# 用法：sh scripts/ui-check.sh [目录]，默认 .local/ui-env；最后打印启动命令。
+# 用法：sh scripts/ui-check.sh [父目录]，默认 .local/ui-env，每次在其中建独立目录；最后打印启动命令。
 set -eu
 REPO=$(cd "$(dirname "$0")/.." && pwd)
 V=${1:-"$REPO/.local/ui-env"}
 mkdir -p "$V"; V=$(cd "$V" && pwd)
 DSH="/Applications/DeepSeek Harness.app/Contents/Resources/runtime/cli/bin/dsh"
-rm -rf "$V/home" "$V/look-home" "$V/samples" "$V/work"
+V=$(mktemp -d "$V/media-look-ui.XXXXXXXX")
 mkdir -p "$V/look-home/private" "$V/samples" "$V/work"
 # 云端开关全关、没有密钥文件，脚本里的调用都不会出网。
 printf '{\n  "allowedRoots": ["%s"],\n  "router": { "power": "ac", "pluggedCloudWhenSlow": false, "batteryCloudFirst": false },\n  "ocr": { "pluggedCloudWhenSlow": false, "batteryCloudFirst": false }\n}\n' "$V/samples" > "$V/look-home/config.json"

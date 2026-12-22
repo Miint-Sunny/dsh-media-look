@@ -11,17 +11,17 @@ function setup(overrides = {}) {
   registerRoutes(connection, {
     settings: {
       read: async () => ({ version: 'v1', values: {} }),
-      save: async request => { calls.push(['save', request]); if (overrides.save) return overrides.save(request); return { version: 'v2', values: {} } },
+      save: async (request, published) => { calls.push(['save', request]); if (overrides.save) return overrides.save(request, published); return { version: 'v2', values: {} } },
       restore: async () => ({ version: 'v3', values: {} }),
     },
-    status: async () => ({ environment: { power: 'ac', online: true } }),
+    status: overrides.status ?? (async () => ({ environment: { power: 'ac', online: true } })),
     progress: callId => (callId === 'c1' ? { running: true, elapsedMs: 5, progress: { stage: 'ocr', done: 1, total: 3 } } : { running: false }),
     openFile: async which => { calls.push(['open', which]) },
-    saved: request => ({
+    saved: overrides.saved ?? (request => ({
       dsh: 'now',
       keys: Boolean(Object.keys(request?.keys?.set ?? {}).length || request?.keys?.unset?.length),
       ...(Object.keys(request?.dshKeys?.set ?? {}).length || request?.dshKeys?.unset?.length ? { dshKeys: true } : {}),
-    }),
+    })),
     logger: { warn: message => warnings.push(message) },
   })
   const call = (path, { method = 'GET', host = '127.0.0.1:3091', body, headers = {} } = {}) => routes.get('/api/media-look.' + path.split('?')[0]).fetch(new Request('http://' + host + '/api/media-look.' + path, {
@@ -84,4 +84,37 @@ test('打开文件：默认打开配置文件，file 为 sources 时打开视频
   assert.equal((await call('open', { method: 'POST', body: '{"file":"sources"}' })).status, 200)
   assert.equal((await call('open', { method: 'POST', body: '{"file":"/etc/hosts"}' })).status, 400)
   assert.deepEqual(calls, [['open', 'config'], ['open', 'sources']])
+})
+
+for (const method of ['save', 'restore']) test(method + ' 持久化成功后即使状态查询失败也安排应用配置', async () => {
+  const events = []
+  const { call } = setup({
+    status: async () => { events.push('status'); throw Error('EIO') },
+    saved: () => { events.push('apply'); return { dsh: 'now' } },
+  })
+  const response = await call(method, { method: 'POST', body: '{}' })
+  assert.deepEqual(events, ['apply', 'status'])
+  assert.equal(response.status, 200)
+  const page = await response.json()
+  assert.equal(page.version, method === 'save' ? 'v2' : 'v3')
+  assert.equal(page.applied.dsh, 'now')
+  assert.equal(page.statusWarning, true)
+})
+
+test('写盘成功立即应用且不重复，持久化失败不应用', async () => {
+  for (const committed of [true, false]) {
+    const events = []
+    const { call } = setup({
+      save: async (_request, published) => {
+        if (!committed) throw Error('EIO')
+        published()
+        events.push('snapshot')
+        return { version: 'v3', values: {} }
+      },
+      saved: () => { events.push('apply'); return { dsh: 'now' } },
+    })
+    const response = await call('save', { method: 'POST', body: '{}' })
+    assert.equal(response.status, committed ? 200 : 500)
+    assert.deepEqual(events, committed ? ['apply', 'snapshot'] : [])
+  }
 })

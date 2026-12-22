@@ -285,14 +285,17 @@ export function summarize(rows){
     truncated:measured.filter(r=>r.output.truncated===true || (r.output.tokens && r.output.tokens>=r.options.maxTokens)).length}:{}
   return {pages:rows.length,...totals,...runtime,withBoxes:rows.filter(r=>r.output?.blocks?.length || r.boxCount>0 || r.lineCount>0).length}
 }
-async function pageRows(results){
+async function pageRows(results,{optional=false}={}){
+  let names
+  try {names=await readdir(results)}
+  catch(error){if(optional && error.code==='ENOENT') return null;throw error}
   const all=[]
-  for(const name of await readdir(results)) if(/^(x|synthetic|public)-.*\.json$/.test(name)) all.push(JSON.parse(await readFile(join(results,name),'utf8')))
+  for(const name of names) if(name.endsWith('.json') && Object.hasOwn(sampleDirs,name.slice(0,name.indexOf('-')))) all.push(JSON.parse(await readFile(join(results,name),'utf8')))
   return all
 }
 function engineSummary(all){
   const groups={},collections={}
-  for(const group of ['synthetic','x','public'])groups[group]=summarize(all.filter(r=>r.group===group))
+  for(const group of Object.keys(sampleDirs))groups[group]=summarize(all.filter(r=>r.group===group))
   for(const prefix of ['olm','omni','lighton','parse','arxiv']) collections[prefix]=summarize(all.filter(r=>r.group==='public' && r.id.startsWith(prefix+'-')))
   return {groups,collections}
 }
@@ -310,9 +313,11 @@ async function report(engine){
   }catch(e){if(e.code!=='ENOENT') throw e}
   const payload={groups,collections,line,cloud,shared}
   if(engine!==engines.lighton){
-    const baseline=await pageRows(engines.lighton.results),pages=rows=>Object.fromEntries(rows.filter(r=>r.id.startsWith('omni-'))
+    const baseline=await pageRows(engines.lighton.results,{optional:true}),pages=rows=>Object.fromEntries(rows.filter(r=>r.id.startsWith('omni-'))
       .map(r=>[r.id,{wallMs:r.wallMs,truncated:!!r.output.truncated,...Object.fromEntries(Object.entries(r.metrics).map(([k,v])=>[k,k==='figures'?{matched:v.matched,missed:v.missed,extra:v.extra}:v]))}]))
-    Object.assign(payload,{lighton:engineSummary(baseline),omniPages:{engine:pages(all),lighton:pages(baseline)}})
+    if(!baseline) payload.baselineNote='未找到 LightOn 对照目录，已跳过对比。'
+    payload.lighton=baseline && engineSummary(baseline)
+    payload.omniPages={engine:pages(all),lighton:baseline && pages(baseline)}
   }
   await save(engine.summary,payload);console.log(JSON.stringify(payload,null,2))
 }

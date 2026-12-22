@@ -2,56 +2,49 @@
 
 简体中文 | [English](README.en.md)
 
-让 Claude Code、Codex 等 MCP 客户端里的模型直接查看图片、音视频、网页、PDF 和办公文档，并用返回的位置继续放大或搜索。MCP 入口和 DeepSeek Harness 插件入口 `@miint-sunny/dsh-media-look` 共用同一套读取逻辑、预算和数据目录。支持的格式、位置写法、本机模型安装和云端设置见[仓库 README](../README.md)。
+让 Claude Code、Codex 等 MCP 客户端里的模型直接查看图片、音视频、网页、PDF 和办公文档，并用返回的位置继续放大或搜索。
+
+![问浅烘豆子该用多少度，答案来自 0:13 的旁白](https://raw.githubusercontent.com/Miint-Sunny/dsh-media-look/main/docs/media/video.zh.webp)
+
+MCP 入口和 DeepSeek Harness 插件入口 `dsh-media-look` 共用同一套读取逻辑、预算和数据目录。支持的格式、位置写法、本机模型安装和云端设置见[仓库 README](../README.md)。
 
 在 DeepSeek Harness 里请用插件入口，无需再连接 MCP，避免出现同名工具。
 
 ## 安装
 
-本次发布的 MCP 独立安装包仅提供 macOS Apple 芯片版；Intel Mac 的本机版面解析不可用，其余功能未验证；Windows 使用 DeepSeek Harness 插件入口（`@miint-sunny/dsh-media-look`）。需要支持 stdio 的 MCP 客户端和 Node.js 22.19 以上；装了 DeepSeek Harness 的话，可以用 App 自带的运行时，不用另装 Node。查看 Word、幻灯片和表格要用 DeepSeek Harness App 自带的 LibreOffice Kit。
-
-从 [GitHub Releases](https://github.com/Miint-Sunny/dsh-media-look/releases) 下载 `media-look-mcp-<版本>-darwin-arm64.tgz` 和同名的 `.sha256` 文件。安装包里带好了依赖，安装时不联网。核对后解开并安装：
+目前只支持 Mac（已在 Apple 芯片上验证）。需要 Node.js 22.19 以上和支持 stdio 的 MCP 客户端。
 
 ```sh
-shasum -a 256 -c media-look-mcp-<版本>-darwin-arm64.tgz.sha256
-tar -xzf media-look-mcp-<版本>-darwin-arm64.tgz
-node media-look-mcp/mcp/cli.js install
+npm install -g media-look-mcp
+claude mcp add media-look -s user -- media-look-mcp   # Claude Code，所有项目可用
+codex mcp add media-look -- media-look-mcp            # Codex
 ```
 
-`install` 把包放进数据目录下的 `app/<版本>+<提交号>/`（默认在 `~/.media-look/app/` 下），`current` 指向在用的那个。版本号没变时，新打的包也装进新的目录。没有 Node 时，把命令里的 `node` 换成 App 自带的运行时，下同：
+新开的会话或对话才生效。已经登记过 `media-look` 的，先运行 `claude mcp remove media-look -s user` 或 `codex mcp remove media-look`。
 
-```sh
-ELECTRON_RUN_AS_NODE=1 "/Applications/DeepSeek Harness.app/Contents/MacOS/DeepSeek Harness" media-look-mcp/mcp/cli.js install
-```
+其他支持 stdio 的 MCP 客户端：命令填 `media-look-mcp`，不带参数。客户端找不到这个命令时，填 `command -v media-look-mcp` 输出的绝对路径。
 
-音视频处理需要 FFmpeg（含 ffprobe），视频网站下载还需要 yt-dlp。macOS 默认从 `/opt/homebrew/bin/` 查找，可在配置中指定绝对路径。本机 OCR 和语音模型的清单、体积和安装步骤见[本机模型安装](../README.md#本机模型安装)。装好以后运行 `node ~/.media-look/app/current/mcp/cli.js doctor`，它检查运行时、外部程序、密钥文件和客户端的登记，缺什么就写出装法。
+装好以后运行 `media-look-mcp doctor`：它检查运行时、外部程序、转写模型、密钥文件和客户端的登记，缺什么就写出装法。缺的外部程序、模型和密钥文件都是可选的，不影响查看图片、PDF、Office 文档和网页。
 
-从源码使用：取得完整源码后，在仓库根目录运行 `npm ci --legacy-peer-deps --ignore-scripts` 和 `npm ci --prefix mcp --ignore-scripts`。自己打安装包用 `node scripts/pack-mcp.mjs --out <目录> --bundle`，它同时打出不带依赖、发 npm 用的包。
+## 按需要再装
 
-## 接入客户端
+| 要做什么 | 运行 | 下载量 |
+| --- | --- | --- |
+| 看视频、听录音 | `brew install ffmpeg speech`，再运行 `speech transcribe /System/Library/Sounds/Glass.aiff --engine moss --backend mlx` 下载转写模型 | 约 1.1 GB |
+| 在扫描件和照片里搜字 | `brew install python@3.13 uv`，再运行 `media-look-mcp install-ocr` 核对清单，`media-look-mcp install-ocr --install` 下载安装 | 约 2.8 GB |
+| 下载视频网站的链接 | `brew install yt-dlp` | |
 
-```sh
-node ~/.media-look/app/current/mcp/cli.js setup claude
-node ~/.media-look/app/current/mcp/cli.js setup codex
-```
-
-- `setup claude` 把 `media-look` 登记成 Claude Code 的用户级服务器，所有项目都能用，并设 `alwaysLoad: false`：会话开始时模型只看到工具名，用到时再加载说明和参数。
-- `setup codex` 在 `~/.codex/config.toml` 里加一段，工具超时设为 300 秒；media look 会在 40 秒内先返回「后台运行中」。
-- 两个命令都登记运行 `setup` 的那个运行时，入口经过 `current`，以后升级不用重新登记。改配置前，原文件会复制到 `~/.media-look/app/backups/`，每种只留最近 3 份。
-- PATH 上没有 `claude` 或 `codex` 时，用 Claude 桌面端和 ChatGPT App 自带的命令行。
-- 登记以后，新开的会话或对话才生效。已经登记过的会先删掉再登记。
-
-**ZCode** 等其他支持 stdio 的 MCP 客户端：命令填 `node`，参数填 `~/.media-look/app/current/mcp/server.js` 展开后的绝对路径。用 App 自带的运行时时，命令填它的路径，并设环境变量 `ELECTRON_RUN_AS_NODE=1`。
+程序默认从 `/opt/homebrew/bin/` 查找，装在别处时在配置中填写绝对路径。各项的来源、体积和校验见[本机模型安装](../README.md#本机模型安装)。DOCX、PPTX、XLSX 直接读取文字；查看 Word 和幻灯片排版后的页面、打开旧版 Office 文件，要用 DeepSeek Harness App 自带的 LibreOffice 套件。
 
 MCP 客户端一般给每个会话各起一个服务器进程。服务器启动时只加载协议、配置和工具说明，空闲时常驻约 85 MB；第一次调用工具时才加载处理媒体的部分，那一次多等约 0.1 秒。
 
 ## 更新和卸载
 
-更新时下载新版本的安装包，照「安装」解开后运行 `install`。新版本放进新的目录，`current` 改指它，上一个版本留着，更旧的删掉。正在运行的服务器继续用原来的目录，客户端新开会话时换成新版本。
+- 更新：`npm install -g media-look-mcp@latest`。正在运行的服务器继续用旧版，新开的会话换成新版。
+- 卸载：运行 `claude mcp remove media-look -s user` 和 `codex mcp remove media-look`，再运行 `npm uninstall -g media-look-mcp`。数据目录 `~/.media-look/` 不会自动删除；DSH 入口仍在使用时请保留。
+- 0.3.0 以前用安装包装的：先装上面的 npm 包，移除原来的登记再重新登记，然后可以删除 `~/.media-look/app/`。
 
-要开启微博、小红书读取（`web.social`），先更新到带这项功能的安装包，再写配置：旧版本不支持 `web.social`，读到这一组会无法启动。DSH 入口的配置页在已装的 MCP 入口还是旧版时，拒绝保存这几项并提示先更新。
-
-卸载时运行 `claude mcp remove media-look -s user` 和 `codex mcp remove media-look`，再删除 `~/.media-look/app/`。数据目录 `~/.media-look/` 的其余内容不会自动删除；DSH 入口仍在使用时请保留。
+要开启微博、小红书读取（`web.social`），先更新到带这项功能的版本，再写配置：旧版本不支持 `web.social`，读到这一组会无法启动。DSH 入口的配置页在已装的 MCP 入口还是旧版时，拒绝保存这几项并提示先更新。
 
 ## 工具
 
@@ -88,7 +81,7 @@ MCP 客户端一般给每个会话各起一个服务器进程。服务器启动�
 | `web.cookies` | `[]` | 需要登录的网站，按主机登记 Netscape 格式的 cookie 副本；不读浏览器的 cookie 库 |
 | `download.cookiesFile` / `download.cookiesFromBrowser` | 空 / 空 | 下载视频用的 Cookie，两者只能选一个：Netscape 格式的副本文件，或浏览器（一个，或按检测顺序写几个，例如 `["ego lite", "chrome", "safari", "edge"]`；这四个由 media look 读取，仅 macOS，下载前依次检查，使用第一个有登录 Cookie 的浏览器，只导出允许下载的网站的 Cookie；其他浏览器名只能单独写，交给 yt-dlp 读取） |
 | `web.archive.enabled` | `false` | 开启后，网页读取失败时向 Internet Archive 查询已有快照，每天最多 `web.archive.maxPerDay`（20）次 |
-| `web.social.enabled` / `web.social.sites` / `web.social.maxPerMinute` | `false` / `[]` / 6 | 读取单条微博和小红书笔记：开启，在 `sites` 中选择 `weibo`、`xiaohongshu`，并在 `web.cookies` 中为该网站登记 Cookie 副本（微博登记 `weibo.cn`，小红书登记 `xiaohongshu.com`）；同一网站每分钟最多读取 `maxPerMinute` 次（1–30），超过时等待。先更新 MCP 安装包再开启（见「更新和卸载」）。做法和限制见[仓库 README 的「网页读取」](../README.md#网页读取)。风险声明：读取微博、小红书使用的是你自己账号的 Cookie，属于这两个平台条款禁止的程序访问。账号被限制、封禁或产生其他后果，由用户自行承担。media look 不绕过平台的验证和风控。每个服务进程第一次读取这两个网站时，结果里也带这段声明 |
+| `web.social.enabled` / `web.social.sites` / `web.social.maxPerMinute` | `false` / `[]` / 6 | 读取单条微博和小红书笔记：开启，在 `sites` 中选择 `weibo`、`xiaohongshu`，并在 `web.cookies` 中为该网站登记 Cookie 副本（微博登记 `weibo.cn`，小红书登记 `xiaohongshu.com`）；同一网站每分钟最多读取 `maxPerMinute` 次（1–30），超过时等待。先更新再开启（见「更新和卸载」）。做法和限制见[仓库 README 的「网页读取」](../README.md#网页读取)。风险声明：读取微博、小红书时使用用户本人账号的 Cookie，属于两个平台条款禁止的程序访问。账号被限制、封禁或产生其他后果，由用户自行承担。media look 不绕过平台的验证和风控。每个服务进程第一次读取这两个网站时，结果里也带这段声明 |
 
 其余字段见 `lib/config.js` 和[仓库 README 的「设置」](../README.md#设置)。
 
@@ -100,11 +93,11 @@ MCP 入口从 `keysFile` 指定的文件取密钥，默认 `~/.media-look/privat
 
 ## 已知限制
 
-本次发布的 MCP 独立安装包仅提供 macOS Apple 芯片版；Intel Mac 的本机版面解析不可用，其余功能未验证；Windows 使用 DeepSeek Harness 插件入口。屏幕和窗口需要为启动 MCP 客户端的应用授予 macOS 屏幕录制权限。本机识别需要另外安装模型；云端识别需要配置密钥并允许上传。「仅本地处理」只限制 media look 自己的云端请求，返回的文字和图片仍进入 MCP 客户端的会话。其他格式和下载限制见[仓库 README](../README.md#已知限制)。
+目前只支持 Mac。Intel Mac 的本机版面解析不可用，其余功能未验证；Windows 使用 DeepSeek Harness 插件入口。给模型的工具说明和结果目前只有中文。屏幕和窗口需要为启动 MCP 客户端的应用授予 macOS 屏幕录制权限。本机识别需要另外安装模型；云端识别需要配置密钥并允许上传。「仅本地处理」只限制 media look 自己的云端请求，返回的文字和图片仍进入 MCP 客户端的会话。其他格式和下载限制见[仓库 README](../README.md#已知限制)。
 
 ## 遇到问题
 
-请直接联系提供源码的人；公开仓库开放后，也可在 [GitHub Issues](https://github.com/Miint-Sunny/dsh-media-look/issues) 提交问题。请写明客户端名称和版本、Node.js 版本、media look 版本、macOS 版本和芯片、操作步骤、实际结果、期望结果和错误原文。DSH 入口的问题还请提供 DSH App 版本和「插件」页中未运行的行。请勿附带密钥、令牌、Cookie 或私人聊天。
+先运行 `media-look-mcp doctor`。仍有问题时，在 [GitHub Issues](https://github.com/Miint-Sunny/dsh-media-look/issues) 提交。请写明客户端名称和版本、Node.js 版本、media look 版本、macOS 版本和芯片、操作步骤、实际结果、期望结果和错误原文。DSH 入口的问题还请提供 DSH App 版本和「插件」页中未运行的行。请勿附带密钥、令牌、Cookie 或私人聊天。
 
 ## 许可
 

@@ -31,3 +31,18 @@ test('距上次回收不足间隔时导出不回收，过了间隔再导出时�
   await io.export('a', data)
   assert.equal(await files.exists('media/b/image.jpg'), false)
 })
+
+test('损坏的 null、版本和时间无效的缓存均可在读取或回收时移除', async () => {
+  const { FileStore } = await import('../lib/io.js')
+  const { tempDir } = await import('./support/temp-dir.js')
+  const store = new FileStore(await tempDir('look-invalid-cache-'))
+  const cache = new Cache({ store, now: () => 100, ttlMs: 1000, maxBytes: 10000 })
+  for (const [i, raw] of ['null', '{"createdAt":10,"version":2}', '{"createdAt":null,"version":1}'].entries()) {
+    await store.write('read-' + i, raw)
+    assert.equal(await cache.get('read-' + i), undefined)
+    assert.equal(await store.read('read-' + i), undefined)
+    await store.write('prune-' + i, raw)
+  }
+  await cache.prune()
+  assert.deepEqual(await store.list(), [])
+})

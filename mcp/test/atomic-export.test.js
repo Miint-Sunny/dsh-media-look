@@ -69,3 +69,17 @@ test('临时文件写完以后调换两个真实目录，拒绝发布并从原�
   assert.deepEqual(await readdir(dest),[])
   assert.deepEqual(await readdir(moved),[])
 })
+
+test('最后一次发布检查时取消会回滚整组，原路径可以立即重试', async t => {
+  const dir = await directory(t)
+  const files = [[join(dir, 'one.md'), 'text'], [join(dir, 'two.png'), 'image']]
+  const cancel = new AbortController()
+  let checks = 0
+  await assert.rejects(exclusiveFiles(files, path => {
+    if (++checks === 4) cancel.abort()
+    return path
+  }, cancel.signal), { name: 'AbortError' })
+  assert.deepEqual(await readdir(dir), [])
+  await exclusiveFiles(files, path => path)
+  assert.equal(await readFile(files[0][0], 'utf8'), 'text')
+})

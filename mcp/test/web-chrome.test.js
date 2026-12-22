@@ -654,3 +654,55 @@ test('真的Chrome：未替换的1像素data-src占位图必须写入截图说�
   assert.ok(result.notes.some(note => /1.*图片.*未.*加载/.test(note)))
   assert.equal(unexpectedImage,false)
 })
+
+test('浏览器临时目录清理失败后下一个任务仍能取得唯一名额', async t => {
+  const { default: fs } = await import('node:fs/promises')
+  const { syncBuiltinESMExports } = await import('node:module')
+  const f = await fixture(t, { chrome: { ...fakeChrome, maxBrowsers: 1 }, launch: async () => { throw Error('fixture') } })
+  const clean = fs.rm
+  let fail = true
+  const mock = t.mock.method(fs, 'rm', async (path, options) => {
+    if (fail && path.startsWith(f.tmpRoot)) {
+      fail = false
+      throw Object.assign(Error('busy'), { code: 'EBUSY' })
+    }
+    return clean(path, options)
+  })
+  syncBuiltinESMExports()
+  try {
+    await assert.rejects(f.instance.render('https://example.com/'), { code: 'EBUSY' })
+    const cancel = new AbortController()
+    const timer = setTimeout(() => cancel.abort(), 1000)
+    try { await assert.rejects(f.instance.render('https://example.com/', { signal: cancel.signal }), { webReason: 'browser_failed' }) }
+    finally { clearTimeout(timer) }
+  } finally { mock.mock.restore(); syncBuiltinESMExports() }
+})
+
+test('真的Chrome：429 超大正文仍记下网站停读，正常状态只报超限', { skip: !chromeAvailable }, async t => {
+  const { createSocial } = await import('../../lib/look/web/social.js')
+  const { planSocial } = await import('../../lib/look/web/social-sites.js')
+  const { MemoryStore } = await import('../../test/support/memory-store.js')
+  let requests = 0
+  const port = await serve(t, (req, res) => {
+    if (req.url === '/limited') requests++
+    res.writeHead(req.url === '/limited' ? 429 : 200, { 'Content-Type': 'text/html' })
+    res.end('<title>large</title><p>' + 'x'.repeat(1200000) + '</p>')
+  })
+  const f = await fixture(t, { allowedPorts: [port], lookup: localLookup, web: { maxPageMB: 1 } })
+  const config = createConfig(Schema).resolveConfig({ web: {
+    social: { enabled: true, sites: ['weibo'] }, cookies: [{ hosts: ['weibo.cn'], file: '/fixture/copy' }],
+  } })
+  const social = createSocial({
+    config, store: new MemoryStore(), cookieVersion: async () => 'fixture',
+    readCookies: async () => [{ domain: 'weibo.cn', expires: 0 }],
+    chrome: { render: () => f.instance.render(`http://article.test:${port}/limited`) },
+  })
+  const url = new URL('https://m.weibo.cn/status/AbCdEfGhI')
+  const read = () => social.read(url, planSocial(config, url)).catch(e => e)
+  const first = await read(), next = await read()
+  assert.equal(first.attempts?.[0].reason, 'social_challenge', first.message)
+  assert.equal(first.attempts[0].status, 429)
+  assert.equal(next.attempts[0].remembered, true)
+  assert.equal(requests, 1)
+  await assert.rejects(f.instance.render(`http://article.test:${port}/large`), { code: 'too_large' })
+})

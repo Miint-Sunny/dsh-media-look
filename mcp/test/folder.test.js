@@ -46,7 +46,7 @@ function compressedPdf() {
 }
 
 /** denied 可以是数组，也可以是拿到临时目录后计算的函数；样张里的 secret 目录默认拒绝。 */
-async function setup(t, { config: override, denied = dir => [join(dir, 'x', 'room', 'secret')] } = {}) {
+async function setup(t, { config: override, loadSharp, denied = dir => [join(dir, 'x', 'room', 'secret')] } = {}) {
   const dir = await realpath(await mkdtemp(join(tmpdir(), 'media-look-folder-')))
   t.after(() => rm(dir, { recursive: true, force: true }))
   const deniedPaths = typeof denied === 'function' ? denied(dir) : denied
@@ -61,7 +61,7 @@ async function setup(t, { config: override, denied = dir => [join(dir, 'x', 'roo
   await mkdir(join(dir, 'real-tmp'))
   await symlink(join(dir, 'real-tmp'), join(dir, 'tmp-link'))
   const service = createLookService({
-    config, guard, sharp, run: async () => { throw Error('unexpected subprocess') }, probe,
+    config, guard, sharp, ...(loadSharp ? { loadSharp } : {}), run: async () => { throw Error('unexpected subprocess') }, probe,
     jobs: createJobs({ keepMs: 60000 }), tmpDir: join(dir, 'tmp-link'), waitMs: 40000,
     av, web: undefined, screen: undefined, docs, guardWrite: async path => guard.resolveWritable(path),
   })
@@ -120,6 +120,17 @@ test('文件夹：列项按名称排序，每项有类型和概览，隐藏文�
   ])
   assert.deepEqual(value.ui.read, [{ stage: 'source', route: 'folder' }])
   assert.ok(value.material.every(line => /｜[0-9.]+ (?:KB|MB)$/.test(line) || line.includes('链接') || line.includes('文件夹｜')))
+})
+
+test('文件夹：图片组件加载失败时交回原因，没有图片的文件夹不受影响', async t => {
+  const missing = Object.assign(new Error("Cannot find package 'sharp'"), { code: 'ERR_MODULE_NOT_FOUND' })
+  const { dir, service } = await setup(t, { loadSharp: async () => { throw missing } })
+  const failed = await service.look({ target: await sampleFolder(join(dir, 'x')) })
+  assert.equal(failed.kind, 'error')
+  assert.match(failed.lines.join('\n'), /sharp/)
+  await mkdir(join(dir, 'plain'))
+  await writeFile(join(dir, 'plain', 'a.txt'), 'hello')
+  assert.equal((await service.look({ target: join(dir, 'plain') })).material.length, 1)
 })
 
 test('文件夹：PDF 页数按最新修订的页树计算，增量更新过的不多算，读不到页树时只报类型', async t => {
@@ -298,4 +309,36 @@ test('不在允许目录里的文件夹报 outside_roots', async t => {
   const failed = await service.look({ target: outside })
   assert.equal(failed.code, 'outside_roots')
   assert.notEqual(outside, dir)
+})
+
+test('目录与 ZIP 的清单及按名称搜索都受素材字数限制', async t => {
+  const { dir, service } = await setup(t, { config: { look: { budget: { textChars: 100 } } } })
+  const folder = join(dir, 'folder'), archive = join(dir, 'pack.zip')
+  await mkdir(folder)
+  const names = Array.from({ length: 10 }, (_, i) => 'document-' + i + '-sample.txt')
+  for (const name of names) await writeFile(join(folder, name), 'text')
+  execFileSync('/usr/bin/zip', ['-q', archive, ...names], { cwd: folder })
+  for (const target of [folder, archive]) {
+    for (const result of [await service.look({ target }), await service.find({ target, query: 'sample' })]) {
+      assert.ok(result.material.join('\n').length <= 100)
+      assert.match(result.material[0], /item1.*sample/)
+      assert.equal(result.partial, true)
+      assert.match(result.lines.join(' '), /未完整|未列出/)
+    }
+  }
+})
+
+test('空目录不建议 item1，ZIP 目录排在首位时建议第一个文件', async t => {
+  const { dir, service } = await setup(t)
+  const folder = join(dir, 'notes')
+  await mkdir(folder)
+  const empty = await service.look({ target: folder })
+  assert.ok(!empty.next.some(line => line.includes('item1')))
+  await writeFile(join(folder, 'one.txt'), 'ok')
+  const target = join(dir, 'folder.zip')
+  execFileSync('/usr/bin/zip', ['-qr', target, 'notes'], { cwd: dir })
+  const zip = await service.look({ target })
+  const call = nextCall(zip.next[0])
+  assert.equal(call.at, 'item2')
+  assert.equal((await service.zoom(call)).kind, 'doc')
 })

@@ -112,3 +112,22 @@ test('记住的级别现在用不了时（cookie 配置删了），从直接请�
   const result = await s.read()
   assert.equal(result.rung, 'direct'); assert.deepEqual(s.visits, ['direct'])
 })
+
+test('站点偏好写入失败保留成功正文且不换浏览器重试', async () => {
+  const s = setup()
+  s.siteMemory.remember = async () => { throw Object.assign(Error('fixture'), { code: 'EIO' }) }
+  const result = await s.read()
+  assert.equal(result.rung, 'direct')
+  assert.deepEqual(s.visits, ['direct'])
+  assert.match(result.warnings.join(' '), /偏好/)
+  assert.match(result.page.text, /公开的长文章/)
+})
+
+test('文件响应在直接读取和先探测类型时均保留状态码', async () => {
+  for (const preflight of [false, true]) {
+    const s = setup()
+    if (preflight) await s.siteMemory.remember('example.com', 'chrome')
+    s.direct(s.response('%PDF-', 206, 'application/pdf'))
+    assert.equal((await s.read()).status, 206)
+  }
+})

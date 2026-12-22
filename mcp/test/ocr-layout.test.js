@@ -4,6 +4,7 @@ import { spawn, spawnSync } from 'node:child_process'
 import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
+import { fileURLToPath } from 'node:url'
 import { bytecodePython, bytecodeVenv, pycache } from './fixtures/bytecode-venv.mjs'
 
 test('文字、行间公式、图表和续段保留阅读顺序，原图坐标能生成页和插图位置',async()=>{
@@ -119,7 +120,7 @@ test('LightOnOCR-3 的 Python 带 -B 启动：解析过一页后 venv 里没有 
 })
 
 test('LightOnOCR-3 的 worker 协议（系统 python3 -I，不装 mlx）：单页报错写成「异常类型: 原文」，之后继续响应，stdin 关闭时退出',async()=>{
-  const child=spawn('python3',['-I',new URL('../../lib/look/ocr/layout_worker.py',import.meta.url).pathname,'/nonexistent/LightOnOCR-3-0.8B'],{stdio:['pipe','pipe','pipe'],env:{PATH:'/usr/bin:/bin:/opt/homebrew/bin'}})
+  const child=spawn('python3',['-I',fileURLToPath(new URL('../../lib/look/ocr/layout_worker.py',import.meta.url)),'/nonexistent/LightOnOCR-3-0.8B'],{stdio:['pipe','pipe','pipe'],env:{PATH:'/usr/bin:/bin:/opt/homebrew/bin'}})
   let output=''
   child.stdout.on('data',chunk=>{output+=chunk})
   const closed=new Promise(resolve=>child.once('close',resolve))

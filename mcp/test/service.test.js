@@ -1,7 +1,7 @@
 import test from 'node:test'
 import { tempDir } from '../../test/support/temp-dir.js'
 import assert from 'node:assert/strict'
-import { link, mkdtemp, readFile, realpath, rename, rm, utimes, writeFile } from 'node:fs/promises'
+import { link, mkdir, mkdtemp, readFile, realpath, rename, rm, utimes, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { setTimeout as sleep } from 'node:timers/promises'
@@ -16,9 +16,10 @@ async function setup({ waitSeconds = 40, testDelayMs = 0, av = fakeAv(), web = f
   const dir = await realpath(await tempDir('media-look-service-'))
   const config = createConfig(Schema).resolveConfig({ deniedPaths: [], ...settings })
   const guard = createPathGuard({ allowedRoots: [dir], deniedPaths: [], cwd: dir, home: dir, configFile: join(dir, 'config.json') })
-  const service = createLookService({ config, guard, sharp, run, probe, jobs: createJobs({ keepMs: 60000 }), tmpDir: dir, waitMs: waitSeconds * 1000, testDelayMs, av, web, docs, guardWrite: target => guard.resolveWritable(target) })
+  const jobs = createJobs({ keepMs: 60000 })
+  const service = createLookService({ config, guard, sharp, run, probe, jobs, tmpDir: dir, waitMs: waitSeconds * 1000, testDelayMs, av, web, docs, guardWrite: target => guard.resolveWritable(target) })
   const png = (width, height) => sharp({ create: { width, height, channels: 3, background: '#88aacc' } }).png().toBuffer()
-  return { dir, service, png, av }
+  return { dir, service, png, av, jobs }
 }
 
 function fakeDocs() {
@@ -89,8 +90,12 @@ test('同一会话接续同一后台任务，不同会话保持独立取消作�
   const {service}=await setup({web}), a=new AbortController(),b=new AbortController()
   const ca={scope:{agent:{},cwd:'/A',signal:a.signal}}, cb={scope:{agent:{},cwd:'/B',signal:b.signal}}
   const calls=[service.look({target:'https://example.com/a'},ca),service.look({target:'https://example.com/a'},ca),service.look({target:'https://example.com/a'},cb)]
-  await new Promise(setImmediate); release(); await Promise.all(calls)
-  assert.equal(signals.length,2); assert.ok(signals.includes(a.signal)); assert.ok(signals.includes(b.signal))
+  await new Promise(setImmediate)
+  a.abort()
+  assert.equal(signals.length,2)
+  assert.deepEqual(signals.map(signal => signal.aborted), [true, false])
+  release()
+  assert.deepEqual((await Promise.all(calls)).map(result => result.kind), ['error','error','web'])
 })
 
 test('视频交给音视频层，PDF 交给文档层', async () => {
@@ -325,3 +330,143 @@ test('超过图片上限时只有图片提图片上限，不认识类型的大�
   assert.equal(blob.code, 'unsupported')
   assert.equal(blob.lines[0], '无法识别 blob.dat 的类型（2.0 MB）：扩展名不是已知的图片、文档或音视频，ffprobe 未检测到音频或视频流')
 })
+
+for (const viaFolder of [false, true]) {
+  test('未知后缀探测保留取消原因' + (viaFolder ? '（目录条目）' : '（直接打开）'), async () => {
+    const controller = new AbortController()
+    const reason = new Error('已取消探测')
+    const { dir, service } = await setup({ probe: async (_file, { signal }) => {
+      controller.abort(reason)
+      assert.equal(signal.reason, reason)
+      signal.throwIfAborted()
+      throw Error('未检测到音频流')
+    } })
+    await writeFile(join(dir, 'record.bin'), 'unknown')
+    const context = { scope: { signal: controller.signal } }
+    const result = viaFolder ? service.zoom({ target: dir, at: 'item1' }, context) : service.look({ target: 'record.bin' }, context)
+    const stopped = await result
+    assert.equal(stopped.code, 'cancelled')
+    assert.equal(stopped.lines[0], reason.message)
+  })
+}
+
+test('音视频与探测识别出的文件等长同时间替换后使用新内容', async () => {
+  const read = async file => ({ kind: 'media', title: await readFile(file.realPath, 'utf8'), images: [], lines: [], next: [] })
+  const { dir, service } = await setup({ av: { look: read, zoom: read, find: read }, probe: async () => ({ hasAudio: true }) })
+  for (const target of ['audio.wav', 'clip.bin']) {
+    for (const value of ['one', 'two']) {
+      const tmp = join(dir, 'new')
+      await writeFile(tmp, value)
+      await utimes(tmp, 1000, 1000)
+      await rename(tmp, join(dir, target))
+      for (const result of [await service.look({ target }), await service.zoom({ target, at: '0:00' }), await service.find({ target, query: 'q' })]) {
+        assert.equal(result.title, value)
+      }
+    }
+  }
+})
+
+test('音视频任务已领取后重新查看、放大和查找会读取最新稿件', async () => {
+  let text = '转写失败'
+  const current = async () => ({ kind: 'media', title: text, lines: [], images: [], next: [] })
+  const { service, dir } = await setup({ av: { look: current, zoom: current, find: current } })
+  await writeFile(join(dir, 'a.wav'), 'fixture')
+  for (text of ['转写失败', '已补齐']) {
+    const args = { target: 'a.wav', at: '0:00', query: '结尾' }
+    for (const action of ['look', 'zoom', 'find']) assert.equal((await service[action](args)).title, text)
+  }
+})
+
+for (const cancelled of [0, 1]) test('同一任务只取消第 ' + (cancelled + 1) + ' 个等待者', async () => {
+  const controllers = [new AbortController(), new AbortController()]
+  const started = Promise.withResolvers(), ready = Promise.withResolvers()
+  let runs = 0
+  const { service } = await setup({ web: { look: async (_, _args, scope) => {
+    runs++
+    started.resolve()
+    await ready.promise
+    scope.signal.throwIfAborted()
+    return { kind: 'web', title: 'ok', lines: [], next: [], images: [] }
+  } } })
+  const calls = controllers.map(c => service.look({ target: 'https://example.com/a' }, { scope: { signal: c.signal } }))
+  await started.promise
+  controllers[cancelled].abort()
+  ready.resolve()
+  const results = await Promise.all(calls)
+  assert.equal(results[cancelled].code, 'cancelled')
+  assert.equal(results[1 - cancelled].title, 'ok')
+  assert.equal(runs, 1)
+})
+
+test('显示坐标相同但实际像素不同的相邻裁剪不复用图片', async () => {
+  const { service, dir } = await setup()
+  const data = Buffer.alloc(10000 * 10 * 3)
+  for (let y = 0; y < 10; y++) data.fill(255, (y * 10000 + 1001) * 3, (y * 10000 + 1004) * 3)
+  await sharp(data, { raw: { width: 10000, height: 10, channels: 3 } }).png().toFile(join(dir, 'wide.png'))
+  const crop = async x => (await service.zoom({ target: 'wide.png', at: '@' + x + ',0,.01,1' })).images[0].data
+  const first = await crop('0.1001'), second = await crop('0.1004')
+  assert.notDeepEqual(first, second)
+  assert.equal((await sharp(second).stats()).channels[0].max, 0)
+})
+
+for (const entry of ['目录项', '直接路径']) test('音频快照逐字使用带空格的文件名：' + entry, { skip: process.platform === 'win32' }, async () => {
+  const { createIo } = await import('../../lib/io.js')
+  const inspect = async file => io.withSource(file.realPath, { allowedRoots: [parent] }, async source => ({
+    kind: 'media', title: await readFile(source.localPath, 'utf8'), lines: [], images: [], next: [],
+  }))
+  const { dir, service } = await setup({ av: { look: inspect, find: inspect, zoom: inspect }, probe: async () => ({ hasAudio: true }) })
+  const parent = join(dir, 'pair')
+  await mkdir(parent)
+  const io = createIo(createConfig(Schema).resolveConfig({ cache: { dir: join(dir, 'cache') }, deniedPaths: [] }))
+  await io.initialize()
+  const target = join(parent, 'f.wav ')
+  await writeFile(join(parent, 'f.wav'), 'first')
+  await writeFile(target, 'second')
+  if (entry === '目录项') {
+    const listing = await service.look({ target: parent })
+    assert.match(listing.material.join('\n'), /item2｜f\.wav /)
+    assert.equal((await service.zoom({ target: parent, at: 'item2' })).title, 'second')
+  } else {
+    assert.equal((await service.look({ target })).title, 'second')
+    assert.equal((await service.zoom({ target, at: '0:00' })).title, 'second')
+    assert.equal((await service.find({ target, query: 'q' })).title, 'second')
+    await writeFile(join(parent, ' f.wav'), 'third')
+    assert.equal((await service.look({ target: 'pair/ f.wav' })).title, 'third')
+  }
+})
+
+for (const target of ['audio.wav', 'clip.bin']) {
+  test('后台结果已完成但未领取时等长同时间换入新文件：' + target, { timeout: 10000 }, async () => {
+    let release
+    const read = async file => {
+      const title = await readFile(file.realPath, 'utf8')
+      if (title === 'one') await release.promise
+      return { kind: 'media', title, images: [], lines: [], next: [] }
+    }
+    const { dir, service, jobs } = await setup({
+      av: { look: read, zoom: read, find: read }, probe: async () => ({ hasAudio: true }), waitSeconds: 0.03,
+    })
+    const replace = async text => {
+      const tmp = join(dir, 'new')
+      await writeFile(tmp, text)
+      await utimes(tmp, 1000, 1000)
+      await rename(tmp, join(dir, target))
+    }
+    for (const method of ['look', 'zoom', 'find']) {
+      const args = { target, at: '0:00', query: 'speech' }
+      await replace('one')
+      release = Promise.withResolvers()
+      const deadline = setTimeout(release.resolve, 3000)
+      try { assert.equal((await service[method](args)).kind, 'pending') }
+      finally { clearTimeout(deadline); release.resolve() }
+      while (jobs.busy()) await sleep(2)
+      await replace('two')
+      let result = await service[method](args)
+      if (result.kind === 'pending') {
+        while (jobs.busy()) await sleep(2)
+        result = await service[method](args)
+      }
+      assert.equal(result.title, 'two', method)
+    }
+  })
+}

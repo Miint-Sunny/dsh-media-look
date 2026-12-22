@@ -153,3 +153,16 @@ test('sips 也转不了时报 unsupported', async () => {
   const run = async () => { throw Error('sips failed') }
   await assert.rejects(load(Buffer.from('garbage'), 'bad.heic', { run }), { code: 'unsupported' })
 })
+
+test('压缩后仍在 PNG 预算内的斜纹图保持无损，超限才转 JPEG', async () => {
+  const width = 600, height = 300
+  const data = Buffer.alloc(width * height * 3)
+  for (let i = 0; i < width * height; i++) data.fill((i % width + Math.floor(i / width)) % 16 * 4, i * 3, i * 3 + 3)
+  const bytes = await sharp(data, { raw: { width, height, channels: 3 } }).png().toBuffer()
+  for (const [pngMaxMB, format] of [[0.003, 'png'], [0.001, 'jpeg']]) {
+    const { images: [image] } = await overview({ bytes, meta: { width, height, format: 'png' } },
+      { sharp, budget, image: { ...imageConfig, pngMaxMB } })
+    assert.deepEqual([image.width, image.height, image.mimeType], [width, height, 'image/' + format])
+    assert.equal((await sharp(image.data).metadata()).format, format)
+  }
+})

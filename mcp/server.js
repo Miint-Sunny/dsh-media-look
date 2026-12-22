@@ -3,7 +3,9 @@
  * 启动时只加载协议、配置和工具说明；处理媒体的 runtime.js 等第一次工具调用时才加载，空闲的服务器不建临时目录，也不跑到期清理。 */
 import { homedir } from 'node:os'
 import { fileURLToPath } from 'node:url'
-import { realpathSync, rmSync } from 'node:fs'
+import { DatabaseSync } from 'node:sqlite'
+import { join } from 'node:path'
+import { existsSync, realpathSync, rmSync } from 'node:fs'
 import { McpServer } from '@modelcontextprotocol/server'
 import { serveStdio } from '@modelcontextprotocol/server/stdio'
 import Schema from '@deepseek-ai/schemastery'
@@ -12,7 +14,7 @@ import { loadLookConfig } from '../lib/look/config.js'
 import { toMcpContent } from '../lib/look/render.js'
 import { GUIDE } from '../lib/look/guide.js'
 import { ASSISTS, ENGINES, FOCUS, TOOL_TEXT } from '../lib/look/tool-text.js'
-// 版本号取包根目录的 package.json：源码仓库里是插件包的，独立安装包里是 @miint-sunny/media-look-mcp 的，两边一致。
+// 版本号取包根目录的 package.json：源码仓库里是插件包的，独立安装包里是 media-look-mcp 的，两边一致。
 import pkg from '../package.json' with { type: 'json' }
 
 /** 建一个注册了 look、look_zoom、look_find、look_fetch 的 MCP 服务器；结果不声明输出 schema，使用说明（lib/look/guide.js）作为服务器说明交给客户端。
@@ -55,6 +57,12 @@ export function lazyRuntime(load) {
 
 /** 在 stdin、stdout 上启动 MCP 服务器，直到 stdin 关闭或收到 SIGINT、SIGTERM。配置写错时写 stderr 并以退出码 1 结束进程。 */
 export async function serve() {
+  // 安装版持有本版本的共享读锁，允许并行启动；进程退出（包括异常退出）即释放。
+  if (existsSync(join(import.meta.dirname, '..', '..', '.install-lock.sqlite'))) {
+    const lease = new DatabaseSync(join(import.meta.dirname, '..', '.in-use.sqlite'))
+    lease.exec('BEGIN; SELECT * FROM sqlite_schema')
+    process.once('exit', () => lease.close())
+  }
   const warn = message => process.stderr.write(`media-look：${message}\n`)
   let config
   try {

@@ -2,7 +2,6 @@
 import { mkdtemp, rm } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import sharp from 'sharp'
 import { Cache } from '../lib/cache.js'
 import { CloudBudget, createCloudClient } from '../lib/cloud.js'
 import { DownloadManager } from '../lib/download.js'
@@ -27,6 +26,8 @@ import { probeMedia } from '../lib/probe.js'
 import { startMaintenance } from '../lib/maintenance.js'
 import { MediaLens } from '../lib/service.js'
 
+const loadSharp = async () => (await import('sharp')).default
+
 /**
  * 建 look 服务和它用到的缓存、下载、识别引擎、路径检查和到期清理。到期清理从这里开始计时。
  * 中途失败时删掉本次建的临时目录再抛出，调用方可以重试。
@@ -38,7 +39,7 @@ export async function createRuntime({ config, warn }) {
   const tmpDir = await (process.platform === 'win32' ? createWindowsLookScratch() : mkdtemp(join(tmpdir(), 'media-look-')))
   try {
     let lens, environment
-    const io = createIo(config, { sharp, protectedMedia: () => lens ? [...lens.activeMedia.keys()] : [], power: () => environment?.power() ?? 'ac' })
+    const io = createIo(config, { loadSharp, protectedMedia: () => lens ? [...lens.activeMedia.keys()] : [], power: () => environment?.power() ?? 'ac' })
     await io.initialize()
     const speed = createSpeed({ file: join(config.dataDir, 'speed.json'), samples: config.router.speedSamples, withLock: io.withLock })
     const cache = new Cache({ store: new FileStore(join(io.root, 'entries'), { pruneArtifacts: io.prune }), now: Date.now, ttlMs: config.cache.ttlDays * 86400000, maxBytes: config.cache.maxGB * 1e9, pruneIntervalMs: config.cache.pruneIntervalSeconds * 1000 })
@@ -46,27 +47,27 @@ export async function createRuntime({ config, warn }) {
     await downloadIo.initialize()
     const downloads = new DownloadManager({ config, io: downloadIo, store: new FileStore(join(downloadIo.root, 'state')), now: Date.now })
     const screenStore = createScreenStore({ dir: join(io.root, 'screens'), ttlMs: config.cache.mediaFileTtlHours * 3600000 })
-    lens = new MediaLens({ config, speed, cache, io, host: createMcpHost({ io, maxImages: config.look.budget.zoomImages }), downloads })
+    lens = new MediaLens({ config, speed, cache, io, host: createMcpHost({ io, maxImages: config.look.budget.zoomImages, lookImages: config.look.budget.lookImages }), downloads })
     const budget = new CloudBudget({ store: new FileStore(join(io.root, 'usage')), now: Date.now, withLock: io.withLock, config: config.cloud })
     const cloud = createCloudClient({ config, budget, resolveKey: fileKeys(config.keysFile) })
     for (const engine of createAsrEngines({ io, config, cloud })) lens.registerAsr(engine)
     const zipDir = zipEntriesDir(io.root)
-    const outputRoots = await prepareOutputRoots([screenStore.dir, downloadIo.root, zipDir])
-    const guard = createPathGuard({ allowedRoots: [...config.mcp.allowedRoots, ...outputRoots], deniedPaths: config.deniedPaths, configFile: join(config.dataDir, 'config.json') })
+    const outputRoots = await prepareOutputRoots(screenStore, downloadIo, zipDir)
+    const guard = createPathGuard({ allowedRoots: config.mcp.allowedRoots, outputRoots, deniedPaths: config.deniedPaths, configFile: join(config.dataDir, 'config.json') })
     environment = createEnvironment({ run: io.run, config })
-    const av = createAv({ media: lens, config, environment, speed, sources: createSources({ file: join(config.dataDir, 'sources.jsonl'), withLock: io.withLock, warn }) })
-    const docs = createDocumentRuntime({ config, cache, io, cloud, sharp, run: io.run, tmpDir, environment, speed, entry: 'mcp', logger: { warn } })
-    const web = createWebRuntime({ config, cache, io, sharp, run: io.run, tmpDir })
-    const screen = createScreen({ config, run: io.run, store: screenStore, sharp })
+    const av = createAv({ media: lens, config, environment, speed, sources: createSources({ file: join(config.dataDir, 'sources.jsonl'), withLock: io.withLock, warn, sourceHashes: io.sourceHashes }) })
+    const docs = createDocumentRuntime({ config, cache, io, cloud, loadSharp, run: io.run, tmpDir, environment, speed, entry: 'mcp', logger: { warn } })
+    const web = createWebRuntime({ config, cache, io, loadSharp, run: io.run, tmpDir })
+    const screen = createScreen({ config, run: io.run, store: screenStore, loadSharp })
     const testDelayMs = Number(process.env.MEDIA_LOOK_TEST_DELAY_MS) || 0
-    const service = createLookService({ config, guard, sharp, run: io.run, probe: probeMedia, jobs: createJobs({ keepMs: config.mcp.keepMinutes * 60000 }), tmpDir, zipDir, waitMs: config.mcp.waitSeconds * 1000, av, web, screen, docs, guardWrite: target => guard.resolveWritable(target), testDelayMs })
+    const service = createLookService({ config, guard, loadSharp, run: io.run, probe: probeMedia, jobs: createJobs({ keepMs: config.mcp.keepMinutes * 60000 }), tmpDir, zipDir, waitMs: config.mcp.waitSeconds * 1000, av, web, screen, docs, guardWrite: target => guard.resolveWritable(target), testDelayMs })
     // 到期清理在后台进行，工具不等它；单步失败（缓存被其他进程占用、下载登记损坏）只写警告，本地媒体照常能看。
     const maintenance = startMaintenance([
       { label: '下载视频清理', work: async () => { if ((await downloads.cleanup()).warnings.length) warn('部分到期视频未能清理，请检查下载目录') } },
       { label: '缓存回收', work: () => cache.prune() },
       { label: '临时目录清理', work: () => io.sweepTemp() },
       { label: '屏幕截图清理', work: () => screenStore.cleanup() },
-      { label: '解压条目清理', work: () => cleanupZipEntries(zipDir, { ttlMs: config.cache.mediaFileTtlHours * 3600000 }) },
+      { label: '解压条目清理', work: async () => cleanupZipEntries(await outputRoots.get(zipDir)(), { ttlMs: config.cache.mediaFileTtlHours * 3600000 }) },
     ], { intervalMs: config.download.cleanupIntervalSeconds * 1000, warn: message => warn('到期清理时' + message) })
     const close = async () => {
       await Promise.allSettled([maintenance.stop(), docs.close(), web.close(), lens.dispose()])

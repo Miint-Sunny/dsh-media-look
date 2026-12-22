@@ -3,6 +3,7 @@ import assert from 'node:assert/strict'
 import { MediaLens } from '../lib/service.js'
 import { resolveConfig } from '../lib/dsh-config.js'
 import { Cache } from '../lib/cache.js'
+import { tempDir } from './support/temp-dir.js'
 import { MemoryStore } from './support/memory-store.js'
 import { mapSettled } from '../lib/process.js'
 import { exportTimeline } from '../lib/timeline.js'
@@ -60,6 +61,25 @@ test('未给语言提示的英文转写仍按英文底稿导出并保留句间�
   assert.doesNotMatch(transcript, /Hello\.World\./)
 })
 
+test('look_find 能搜索平假名、片假名、长音和混合汉字，并兼容半角与组合假名', async () => {
+  const { createAv } = await import('../lib/look/av.js')
+  const { lens } = fixture()
+  const text = 'ありがとう。コーヒーをどうぞ。東京タワーとがっこうが見えます。'
+  lens.registerAsr({ id: 'moss', location: 'local', transcribe: async ({ chunk }) => ({
+    timing: 'model', segments: [{ start: 0, end: chunk.end - chunk.start, text }],
+  }) })
+  const av = createAv({ config: lens.config, media: lens, platform: 'darwin',
+    environment: { power: async () => 'ac', online: async () => false } })
+  const file = { realPath: '/work/a.wav' }, args = { target: 'a.wav', language: 'ja' }
+  for (const query of ['ありがとう', 'コーヒー', '東京タワー', 'ｺｰﾋｰ', 'か\u3099っこう']) {
+    const result = await av.find(file, query, args, { cwd: '/work' })
+    assert.ok(result.ui.hits.items.length > 0, query)
+    assert.equal(result.ui.hits.items[0].text, text)
+    assert.ok(result.next.some(call => call.startsWith('look_zoom(')))
+  }
+  assert.deepEqual((await av.find(file, 'サッカー', args, { cwd: '/work' })).ui.hits.items, [])
+})
+
 test('概览预览不抽音、不调用引擎；纯音频明确报告无画面', async () => {
   const { lens, calls } = fixture()
   const value = await lens.overview({ path: '/work/a.wav', dryRun: true }, { cwd: '/work' })
@@ -94,4 +114,130 @@ test('并发任务出错也等所有已启动任务结束才清理', async () =>
   assert.equal(settled, false)
   finish()
   await assert.rejects(work, /失败/)
+})
+
+test('复用媒体快照时路由等待不占用下一阶段的内容锁租约', async t => {
+  const { createIo } = await import('../lib/io.js')
+  const { createAv } = await import('../lib/look/av.js')
+  const { lens } = fixture()
+  const dir = await tempDir('look-content-lease-')
+  const config = resolveConfig({ cache: { dir, lockSeconds: 1 } })
+  const io = createIo(config)
+  await io.initialize()
+  lens.io.withLock = io.withLock
+  const environment = {
+    power: async () => 'battery',
+    online: async () => { await new Promise(done => setTimeout(done, 1150)); return false },
+  }
+  const av = createAv({ config, media: lens, environment, platform: 'darwin' })
+  const result = await av.find({ realPath: '/work/a.wav' }, '开场', { target: 'a.wav' }, { cwd: '/work' })
+  assert.equal(result.kind, 'media')
+  assert.equal(lens.activeMedia.size, 0)
+})
+
+for (const localOnly of [true, false]) test((localOnly ? '只用本机' : '接电离线') + '时已有局部转写再改语言也不会上传或降级到云端', async () => {
+  const { createAv } = await import('../lib/look/av.js')
+  const { lens } = fixture()
+  const config = lens.config
+  config.router.runLocation = localOnly ? 'local' : 'auto'
+  config.languageDefaults.en = 'mimo'
+  config.fallback = ['mimo']
+  const engines = []
+  for (const [id, location] of [['moss', 'local'], ['mimo', 'cloud']]) {
+    lens.registerAsr({ id, location, async transcribe({ chunk, language }) {
+      engines.push([id, language])
+      return { timing: 'model', segments: [{ start: 0, end: chunk.end - chunk.start, text: 'local text' }] }
+    } })
+  }
+  const environment = { power: async () => 'ac', online: async () => { assert.equal(localOnly, false); return false } }
+  const av = createAv({ config, media: lens, environment, platform: 'darwin' })
+  const file = { realPath: '/work/a.wav' }, target = file.realPath
+  await av.zoom(file, { kind: 'time', start: 0 }, { target, language: 'zh' }, {})
+  await av.look(file, { target, language: 'en' }, {})
+  assert.ok(engines.some(([id, language]) => id === 'moss' && language === 'en'))
+  assert.ok(engines.every(([id]) => id === 'moss'))
+  if (localOnly) {
+    await assert.rejects(lens.transcribe({ path: target, engine: 'mimo' }), /只用本机/)
+    lens.asr.delete('mimo')
+    assert.equal((await lens.transcribe({ path: target, language: 'en', force: true })).processingComplete, true)
+  }
+})
+
+test('局部转写后搜索会补齐缺口，离线暂停时说明未搜索范围', async () => {
+  const { createAv } = await import('../lib/look/av.js')
+  const { lens } = fixture()
+  lens.registerAsr({ id: 'moss', location: 'local', transcribe: async ({ chunk }) => ({
+    timing: 'model', segments: [{ start: 0, end: 10, text: chunk.start ? 'closing' : 'opening' }],
+  }) })
+  const file = { realPath: '/work/a.wav' }, args = { target: file.realPath }
+  let power = 'ac'
+  const av = createAv({ media: lens, config: lens.config, platform: 'darwin', environment: { power: async () => power, online: async () => false } })
+  await av.zoom(file, { kind: 'time', start: 0 }, args, {})
+  power = 'battery'
+  const paused = await av.find(file, 'closing', args, {})
+  assert.match(paused.lines.join(' '), /10–30 秒/)
+  assert.equal(paused.partial, true)
+  power = 'ac'
+  const found = await av.find(file, 'closing', args, {})
+  assert.ok(found.ui.hits.items.some(hit => hit.text.includes('closing')))
+})
+
+test('更换引擎后重新转写失败保留原稿、字幕和搜索依据', async () => {
+  const { lens } = fixture()
+  let files
+  lens.io.export = async (_, content) => { files = content; return {} }
+  lens.registerAsr({ id: 'moss', location: 'local', transcribe: async () => ({ timing: 'model', segments: [{ start: 0, end: 10, text: 'closing' }] }) })
+  let available = false
+  lens.registerAsr({ id: 'parakeet', location: 'local', transcribe: async () => {
+    if (!available) throw Error('不可用')
+    return { timing: 'model', segments: [{ start: 0, end: 10, text: 'recovered' }] }
+  } })
+  const path = '/work/a.wav'
+  await lens.transcribe({ path, engine: 'moss' })
+  const original = files.srt
+  for (const op of ['transcribe', 'overview']) {
+    const result = await lens[op]({ path, engine: 'parakeet' })
+    assert.equal(result.processingComplete, false)
+    assert.equal(files.srt, original)
+    assert.match(files.transcript, /closing/)
+    assert.match(result.warnings.join(' '), /parakeet.*保留/)
+    assert.ok((await lens.locate({ path, query: 'closing' })).windows.length)
+  }
+  available = true
+  const retry = await lens.transcribe({ path, engine: 'parakeet' })
+  assert.equal(retry.processingComplete, true)
+  assert.match(files.srt, /recovered/)
+  assert.doesNotMatch(retry.warnings.join(' '), /parakeet.*保留/)
+})
+
+for (const mode of ['空结果', '尾段缺失', '局部空结果', '空白文字']) test('更换引擎返回' + mode + '时保留落盘字幕、底稿和搜索依据', async () => {
+  const { createIo } = await import('../lib/io.js')
+  const { readFile } = await import('node:fs/promises')
+  const { lens } = fixture()
+  const io = createIo(resolveConfig({ cache: { dir: await tempDir('look-asr-retain-') } }))
+  await io.initialize()
+  lens.io.export = io.export
+  lens.registerAsr({ id: 'moss', location: 'local', transcribe: async () => ({
+    timing: 'model', segments: [{ start: 0, end: 10, text: 'closing' }],
+  }) })
+  let good = false
+  lens.registerAsr({ id: 'parakeet', location: 'local', transcribe: async ({ chunk }) => ({
+    timing: 'model', segments: good ? [{ start: 0, end: chunk.end - chunk.start, text: 'new speech' }]
+      : mode === '空白文字' ? [{ start: 0, end: chunk.end - chunk.start, text: '  ' }]
+      : mode === '尾段缺失' && !chunk.start ? [{ start: 0, end: 2, text: 'short' }] : [],
+  }) })
+  const path = '/work/a.wav'
+  const { files } = await lens.transcribe({ path, engine: 'moss' })
+  const original = await readFile(files.srt, 'utf8')
+  assert.match(original, /closing/)
+  const result = mode === '局部空结果' ? await lens.transcribe({ path, engine: 'parakeet', start: 0, end: 10 })
+    : await lens.overview({ path, engine: 'parakeet', detail: 'text' })
+  assert.equal(result.processingComplete, false)
+  assert.equal(await readFile(files.srt, 'utf8'), original)
+  assert.match(await readFile(files.transcript, 'utf8'), /closing/)
+  assert.ok((await lens.locate({ path, query: 'closing' })).windows.length)
+  assert.match(result.warnings.join(' '), /parakeet.*保留/)
+  good = true
+  assert.equal((await lens.transcribe({ path, engine: 'parakeet' })).processingComplete, true)
+  assert.match(await readFile(files.srt, 'utf8'), /new speech/)
 })

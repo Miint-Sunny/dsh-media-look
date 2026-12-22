@@ -47,3 +47,21 @@ test('attach 在纯文本模型、离线模式或超出图片限额时拒绝', (
   assert.throws(()=>assertAttachAllowed({inputModalities:['image']},{maxImagesPerMessage:20},1,true),/offlineOnly/)
   assert.doesNotThrow(()=>assertAttachAllowed({inputModalities:['image']},{maxImagesPerMessage:20},4,false))
 })
+
+test('DSH 保存附件期间取消时不交付成功结果', async () => {
+  const { createDshHost } = await import('../lib/dsh-host.js')
+  const controller = new AbortController()
+  const services = {
+    llm: { resolveModelInfo: async () => ({ inputModalities: ['image'] }) },
+    attachments: {
+      imageLimits: { maxImagesPerMessage: 10 },
+      async saveImages(images) {
+        controller.abort()
+        return images.map((_, index) => ({ id: String(index) }))
+      },
+    },
+  }
+  const host = createDshHost({ get: name => services[name] }, { offlineOnly: false })
+  const scope = { signal: controller.signal, agent: { session: { requestHeader: () => ({ config: { provider: 'fake', model: 'image' } }) } } }
+  await assert.rejects(host.attachImages(Array(6).fill({ base64: 'eA==' }), scope), { name: 'AbortError' })
+})

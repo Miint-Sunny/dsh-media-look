@@ -253,3 +253,11 @@ test('响应头编码优先于 meta，没有声明时 UTF-8，未知编码通知
   assert.equal(warnings.length, 1)
   assert.match(warnings[0], /UTF-8/)
 })
+
+test('完整下载收到 200 但带 Content-Range 时保留分片标记', async t => {
+  const { fetcher, url } = await fixture(t, (_req, res) => {
+    res.writeHead(200, { 'Content-Type': 'application/pdf', 'Content-Range': 'bytes 0-4/13' })
+    res.end('%PDF-')
+  })
+  assert.equal((await fetcher.get(url)).contentRange, 'bytes 0-4/13')
+})

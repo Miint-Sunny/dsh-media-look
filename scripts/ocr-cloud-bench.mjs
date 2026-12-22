@@ -7,7 +7,7 @@ import { createRequire } from 'node:module'
 import { pathToFileURL } from 'node:url'
 import Schema from '@deepseek-ai/schemastery'
 import { loadLookConfig } from '../lib/look/config.js'
-import { createKeyResolver } from '../lib/look/keys.js'
+import { fileKeys } from '../lib/look/keys.js'
 import { CloudBudget,createCloudClient } from '../lib/cloud.js'
 import { createGeminiOcr } from '../lib/look/ocr/cloud.js'
 import { createIo,FileStore,atomicWrite } from '../lib/io.js'
@@ -118,7 +118,7 @@ async function main(){
   try { if(await realpath(authorizedFile)!==authorizedFile) throw Error('基准凭据路径不能重定向') }
   catch(error){if(error.code!=='ENOENT')throw error}
   const io=createIo(config),budget=new CloudBudget({store:new FileStore(join(io.root,'usage')),now:Date.now,withLock:io.withLock,config:config.cloud})
-  const client=createCloudClient({config,budget,resolveKey:createKeyResolver(config.keysFile)})
+  const client=createCloudClient({config,budget,resolveKey:fileKeys(config.keysFile)})
   const sharp=createRequire(new URL('../mcp/package.json',import.meta.url))('sharp')
   const ocr=createGeminiOcr({config,client,sharp}),status=await ocr.available()
   if(!status.ok){console.log(JSON.stringify({status:'skipped',reason:status.reason,pages:0}));return}

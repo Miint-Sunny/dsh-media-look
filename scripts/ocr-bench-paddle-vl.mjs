@@ -5,10 +5,12 @@ import { mkdtemp, rm } from 'node:fs/promises'
 import { createInterface } from 'node:readline'
 import { randomUUID } from 'node:crypto'
 import { join } from 'node:path'
+import { fileURLToPath } from 'node:url'
+import { setTimeout as delay } from 'node:timers/promises'
 import { tmpdir } from 'node:os'
 import { paddleBlocks, truncated } from '../lib/look/ocr/paddle-vl.js'
 
-const worker=new URL('./ocr-bench-paddle-vl.py',import.meta.url).pathname
+const worker=fileURLToPath(new URL('./ocr-bench-paddle-vl.py',import.meta.url))
 const deny='(version 1)(allow default)(deny network*)'
 const loopback=port=>`(local ip "localhost:${port}")`
 
@@ -31,6 +33,7 @@ function launch(args,env,profile,log) {
 export function createPaddleVlCandidate({serverPython,python,layoutDir,modelDir,port,chart,serverLog,serverArgs=[],pipelineVersion='v1.6',layoutModel='PP-DocLayoutV3',
   timeoutSeconds=600,readySeconds=300,killGraceMs=10000}) {
   const url=`http://127.0.0.1:${port}/v1`
+  const shutdown=new AbortController()
   let state,queue=Promise.resolve(),closed=false
   async function start() {
     const scratch=await mkdtemp(join(tmpdir(),'ocr-paddle-vl-'))
@@ -42,12 +45,19 @@ export function createPaddleVlCandidate({serverPython,python,layoutDir,modelDir,
       `${deny}(allow network-bind ${loopback(port)})(allow network-inbound ${loopback(port)})`,log)
     const active={scratch,server,log,pending:null}
     state=active
-    const deadline=Date.now()+readySeconds*1000
+    const signal=AbortSignal.any([shutdown.signal,AbortSignal.timeout(Math.max(1,Math.ceil(readySeconds*1000)))])
+    const check=()=>{
+      if(closed) throw Error('候选已关闭')
+      if(signal.aborted) throw Error('mlx_vlm.server 启动超时')
+    }
     for(;;) {
       if(server.code!==undefined || server.error) throw Error('mlx_vlm.server 已退出：'+server.tail.slice(-500))
-      try {if((await fetch(`http://127.0.0.1:${port}/health`)).ok) break} catch {/* 服务还没开始监听，下一轮再试 */}
-      if(Date.now()>deadline) throw Error('mlx_vlm.server 启动超时')
-      await new Promise(ok=>setTimeout(ok,250))
+      check()
+      let ready=false
+      try {ready=(await fetch(`http://127.0.0.1:${port}/health`,{signal})).ok} catch {check()}
+      check()
+      if(ready) break
+      try {await delay(250,undefined,{signal})} catch {check()}
     }
     active.worker=launch([python,'-I',worker,layoutDir,modelDir,url,String(server.child.pid),scratch,pipelineVersion,layoutModel],
       {...base,HOME:join(scratch,'worker'),PADDLE_PDX_CACHE_HOME:join(scratch,'worker','paddlex'),PADDLE_PDX_DISABLE_MODEL_SOURCE_CHECK:'True'},
@@ -86,9 +96,9 @@ export function createPaddleVlCandidate({serverPython,python,layoutDir,modelDir,
   async function recognize(image) {
     if(closed) throw Error('候选已关闭')
     const started=state?undefined:performance.now()
-    const active=state??await start(),id=randomUUID()
     let timer
     try {
+      const active=state??await start(),id=randomUUID()
       const r=await new Promise((resolve,reject)=>{
         active.pending={id,resolve,reject}
         timer=setTimeout(()=>reject(Error('PaddleOCR-VL 解析超时')),timeoutSeconds*1000)
@@ -103,5 +113,5 @@ export function createPaddleVlCandidate({serverPython,python,layoutDir,modelDir,
     finally {clearTimeout(timer);if(state) state.pending=null}
   }
   return {recognize(image){const result=queue.then(()=>recognize(image));queue=result.catch(()=>{});return result},
-    async close(){closed=true;await queue;await stop()}}
+    async close(){closed=true;shutdown.abort();await queue;await stop()}}
 }

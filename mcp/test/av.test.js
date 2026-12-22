@@ -355,3 +355,48 @@ test('只下载音频的结果：写明只有音频，文件按音频记，下�
   assert.deepEqual(result.next, [`look(target=${JSON.stringify(url)}) 转写已下载的音频（复用缓存）`])
   assert.deepEqual(media.find('download')[1], { url, focus: 'audio', reuse: false })
 })
+
+test('混合说话人标注中无编号的句子不加前缀', async () => {
+  const segments = TEN.slice(0, 3).map((s, i) => ({ ...s, speaker: ['S1', 'S2'][i] }))
+  const media = fakeMedia({ overview: { manifest: { transcript: { chunks: CHUNK, gaps: [], segments } } } })
+  const result = await createAv({ media, config, environment: environment() }).look(file, { target: 't.mp4' }, {})
+  assert.match(result.material[1], /S1：.*\n.*S2：.*\n\[0:20-0:30\] 甲乙/)
+})
+
+test('同一秒内多句转写的续读位置逐次推进，能读到尾声', async () => {
+  const segments = [0.1, 0.8, 0.8].map((start, i) => ({ start, end: 1, text: '甲乙丙'[i].repeat(70) }))
+  segments.push({ start: 40, end: 41, text: '尾声' })
+  const transcript = { chunks: CHUNK, gaps: [], segments }
+  const media = fakeMedia({ overview: { manifest: { transcript } } })
+  media.transcribe = async () => ({ manifest: { transcript }, estimatedCostYuan: 0, destinations: ['本机'] })
+  const av = createAv({ media, config: small, environment: environment() })
+  const args = { target: 't.mp4' }
+  let result = await av.look(file, args, {})
+  for (const expected of ['乙', '丙']) {
+    result = await av.zoom(file, parseAnchor(nextCall(result.next[0]).at), args, {})
+    assert.ok(result.material[1].includes(expected.repeat(70)), result.material[1])
+  }
+  assert.match(result.material[1], /尾声/)
+  assert.ok(!result.next.some(step => step.includes('继续读取')))
+})
+
+test('画面早于音轨结束时只抽取交集帧并保留尾段音频', async () => {
+  for (const [at, start, end] of [['0:49-0:55', 49, 55], ['0:57', 57, 60]]) {
+    const media = fakeMedia({ metadata: { ...VIDEO, durationSec: 60, videoStreams: [{ ...VIDEO.videoStreams[0], durationSec: 50 }] } })
+    const result = await createAv({ media, config, environment: environment() }).zoom(file, parseAnchor(at), { target: 't.mp4' }, {})
+    assert.equal(media.find('zoom')?.[1].end, start < 50 ? 50 : undefined)
+    assert.equal(Boolean(media.find('zoom')), start < 50)
+    const audio = media.find('transcribe')[1]
+    assert.deepEqual([audio.start, audio.end], [start, end])
+    assert.match(result.lines.join(' '), /画面.*结束/)
+  }
+})
+
+test('超长音轨搜索片段在预算内保留时间与关键词', async () => {
+  const media = fakeMedia({ transcript: true, located: { windows: [{ start: 1, end: 31, text: '甲'.repeat(8000) + 'closing' }], warnings: [] } })
+  const result = await createAv({ media, config: small, environment: environment() }).find(file, 'closing', { target: 't.mp4' }, {})
+  assert.ok(result.material.join('\n').length <= 100)
+  assert.match(result.material.join(' '), /0:01-0:31.*closing/)
+  assert.equal(result.partial, true)
+  assert.match(result.lines.join(' '), /未完整/)
+})

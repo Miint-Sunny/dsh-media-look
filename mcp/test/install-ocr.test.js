@@ -2,7 +2,7 @@ import test, { beforeEach } from 'node:test'
 import assert from 'node:assert/strict'
 import { execFile } from 'node:child_process'
 import { createHash } from 'node:crypto'
-import { access, lstat, mkdir, mkdtemp, readdir, readFile, realpath, rm, truncate, writeFile } from 'node:fs/promises'
+import { access, lstat, mkdir, mkdtemp, readdir, readFile, realpath, rm, symlink, truncate, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { basename, dirname, join, relative } from 'node:path'
 import { promisify } from 'node:util'
@@ -527,4 +527,22 @@ test('PaddleOCR-VL 门槛的沙箱检查：三个地址里任一个的结果不�
     assert.deepEqual(Object.values(check.targets), results)
     assert.equal(check.passed, false, JSON.stringify(results))
   }
+})
+
+for (const script of ['install-ocr.mjs', 'ocr-smoke.mjs']) {
+  test(script + ' 经安装版 current 执行时也检查选项', async t => {
+    const { temp } = await scratch(t)
+    await symlink(new URL('../../scripts/', import.meta.url), join(temp, 'current'), 'dir')
+    await assert.rejects(exec(process.execPath, [join(temp, 'current', script), '--invalid']), error =>
+      error.code === 1 && error.stderr.includes('用法'))
+  })
+}
+
+test('验收输出目录不可用时不遗留临时目录', async t => {
+  const { temp, root } = await scratch(t)
+  const out = join(temp, 'occupied')
+  await writeFile(out, 'keep')
+  await assert.rejects(exec(process.execPath, [join(import.meta.dirname, '../../scripts/ocr-smoke.mjs'), '--line', '--root', root, '--out', out],
+    { env: { ...process.env, TMPDIR: temp } }), error => error.code === 1 && /EEXIST/.test(error.stderr))
+  assert.deepEqual(await readdir(temp), ['occupied'])
 })

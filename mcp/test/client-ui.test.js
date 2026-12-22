@@ -6,12 +6,14 @@ import { join } from 'node:path'
 import { runInNewContext } from 'node:vm'
 import Schema from '@deepseek-ai/schemastery'
 import { createSettings } from '../../lib/look/settings.js'
+import { socialCookieStatus } from '../../lib/look/web/social-sites.js'
 import { registerRoutes } from '../../lib/routes.js'
+import { resultText } from '../../lib/look/render.js'
 import { lookMeta } from '../../lib/look/meta.js'
 
 /** 最小的 React：函数组件按在树里的位置保存 hooks；DSH 组件库的组件换成带原样属性的占位节点（类型写成 ui:组件名）。
  * render 渲染到没有新的状态变化、也没有在途请求为止，返回由 {type, props, children} 和字符串组成的树。 */
-function createReact(inflight) {
+function createReact(inflight, changedState) {
   const Fragment = Symbol('Fragment')
   const instances = new Map(), effects = []
   let current, dirty = false
@@ -22,7 +24,7 @@ function createReact(inflight) {
     createElement: (type, props, ...children) => ({ type, props: { ...props, children } }),
     useState(initial) {
       const state = slot(() => ({ value: typeof initial === 'function' ? initial() : initial }))
-      state.set ??= next => { state.value = typeof next === 'function' ? next(state.value) : next; dirty = true }
+      state.set ??= next => { state.value = typeof next === 'function' ? next(state.value) : next; dirty = true; changedState?.() }
       return [state.value, state.set]
     },
     useEffect(effect, deps) {
@@ -67,13 +69,13 @@ const byClass = (tree, type, className) => nodes(tree).filter(node => node.type 
 
 /** 执行 lib/client.js 的正式注册：React 是上面的最小实现，组件库是占位节点，fetch 由调用方给出。
  * @returns {{render:Function,element:Function,slots:Map<string,Function>,translate:(locale:'zh'|'en')=>{dictionary:object,t:Function}}} */
-async function loadClient({ fetch, inflight = () => 0 } = {}) {
-  const { React, render } = createReact(inflight)
+async function loadClient({ fetch, inflight = () => 0, visibility, changedState } = {}) {
+  const { React, render } = createReact(inflight, changedState)
   const window = { localStorage: { getItem: () => null, setItem: () => {} } }
-  const document = { head: { appendChild: () => {} }, createElement: () => ({ dataset: {}, remove: () => {} }) }
+  const document = Object.assign(visibility ?? {}, { head: { appendChild: () => {} }, createElement: () => ({ dataset: {}, remove: () => {} }) })
   let loaded
   window.__ModuleLoader__ = { load: module => { loaded = module } }
-  runInNewContext(await readFile(new URL('../../lib/client.js', import.meta.url), 'utf8'), { window, document, fetch })
+  runInNewContext(await readFile(new URL('../../lib/client.js', import.meta.url), 'utf8'), { window, document, fetch, AbortController, Date, setTimeout, clearTimeout, setInterval, clearInterval })
   const ui = new Proxy({}, { get: (_, name) => (typeof name === 'string' ? 'ui:' + name : undefined) })
   const plugin = loaded.factory(name => ({ react: React, '@deepseek-ai/dsh-client-ui-primitives': ui })[name])
   const slots = new Map()
@@ -110,7 +112,7 @@ async function openPage(t, { status, cordis = {}, platform = 'darwin', arch = 'a
   const settings = createSettings({ home: dir, env: { MEDIA_LOOK_HOME: data }, Schema, cordis, platform, arch, ...(cloud ? { readCloud: async () => cloud, writeDshKeys } : {}) })
   const handlers = new Map(), warnings = []
   registerRoutes({ fetch: { register: route => { handlers.set(route.path, route.fetch); return () => handlers.delete(route.path) } } }, {
-    settings, status: async () => ({ home: dir, dataDir: data, platform, layoutIdleSeconds: 300, ...status }), progress: () => ({}), openFile: async () => {},
+    settings, status: async () => ({ home: dir, dataDir: data, platform, layoutIdleSeconds: 300, social: socialCookieStatus(status?.cookies ?? []), ...status }), progress: () => ({}), openFile: async () => {},
     saved: () => ({ dsh: 'now', keys: false }), logger: { warn: message => warnings.push(message) },
   })
   let pending = 0
@@ -124,7 +126,7 @@ async function openPage(t, { status, cordis = {}, platform = 'darwin', arch = 'a
   }
   const client = await loadClient({ fetch, inflight: () => pending })
   const { dictionary, t: tr } = client.translate(locale)
-  const element = client.element(client.slots.get('plugins.bundle.config:@miint-sunny/dsh-media-look'), { view: 'page', t: tr })
+  const element = client.element(client.slots.get('plugins.bundle.config:dsh-media-look'), { view: 'page', t: tr })
   return { render: () => client.render(element), file, data, keysFile, warnings, dictionary }
 }
 
@@ -344,7 +346,7 @@ test('「API 密钥」组在「运行位置」和「语音转写」之间，默�
   const ocr = cloudOf(tree, page.dictionary, 'ocr')
   assert.deepEqual([ocr.labels, ocr.values], [['云端提供方', '云端模型', 'API 地址'], ['https://generativelanguage.googleapis.com/v1beta']])
   assert.deepEqual(ocr.modelItems.slice(0, 4), [['label', '推荐'], ['Gemini 3.1 Flash-Lite', '每页约 ¥0.02'], ['label', 'media look 记有单价的模型'], ['gemini-flash-lite-latest', '每页约 ¥0.07']])
-  assert.deepEqual(ocr.notes, [[undefined, '使用密钥文件中的 GEMINI_API_KEY：已配置。每页约 ¥0.02；版面解析也使用这个模型。']])
+  assert.deepEqual(ocr.notes, [[undefined, '使用密钥文件中的 GEMINI_API_KEY：已配置。每页约 ¥0.02；版面解析也使用此模型。']])
 
   formOf(tree).props.onSave()
   tree = await page.render()
@@ -358,7 +360,7 @@ test('选「密钥文件」时照配置里选的文字识别模型显示；缺�
   const page = await openPage(t, { status: { engines: ALL }, keys: 'MIMO_API_KEY=tp-fixture\nGEMINI_API_KEY=fixture\n', config: { dsh: { keySource: 'file' }, router: { cloudAsr: 'openai' }, ocr: { cloud: { gemini: { model: 'gemini-3.8-flash' } } } } })
   let tree = await page.render()
   // 用密钥文件时照配置里选的文字识别模型调用，不像模型页那样换成推荐模型。
-  assert.deepEqual(cloudOf(tree, page.dictionary, 'ocr').notes, [[undefined, '使用密钥文件中的 GEMINI_API_KEY：已配置。每页约 ¥0.21；版面解析也使用这个模型。']])
+  assert.deepEqual(cloudOf(tree, page.dictionary, 'ocr').notes, [[undefined, '使用密钥文件中的 GEMINI_API_KEY：已配置。每页约 ¥0.21；版面解析也使用此模型。']])
   let asr = cloudOf(tree, page.dictionary, 'asr')
   assert.equal(asr.values.at(-1), 'https://api.openai.com/v1')
   assert.deepEqual(asr.notes, [['warn', '密钥文件中没有 OPENAI_API_KEY：云端转写不可用，只用本机。在下方「密钥文件」一组填写。']])
@@ -455,7 +457,7 @@ test('读取网页失败的卡片：找不到浏览器或浏览器未能启动�
   }
   const expected = {
     zh: { browser_missing: ['安装 Chrome 或 Edge，或在 config.json 的 web.chrome.path 中填写浏览器可执行文件的绝对路径', '在浏览器中将此页另存为 PDF 或截图，再拖入对话'],
-      browser_failed: ['确认这个浏览器能正常打开，或在 config.json 的 web.chrome.path 中改填另一个 Chrome 或 Edge 的绝对路径', '在浏览器中将此页另存为 PDF 或截图，再拖入对话'],
+      browser_failed: ['确认此浏览器可正常打开，或在 config.json 的 web.chrome.path 中改填其他 Chrome 或 Edge 的绝对路径', '在浏览器中将此页另存为 PDF 或截图，再拖入对话'],
       browser_error: ['在浏览器中将此页另存为 PDF 或截图，再拖入对话', '需要登录的网站：在 config.json 的 web.cookies 中登记该网站的 Cookie 副本'] },
     en: { browser_missing: ['Install Chrome or Edge, or enter the absolute path of the browser executable in web.chrome.path in config.json', 'Save the page as PDF or a screenshot in your browser and drop it into the conversation'],
       browser_failed: ['Check that this browser opens normally, or enter the absolute path of another Chrome or Edge in web.chrome.path in config.json', 'Save the page as PDF or a screenshot in your browser and drop it into the conversation'],
@@ -515,5 +517,160 @@ test('只下载音频的卡片：收起那一行写「已保存 音频」，不�
     const row = nodes(tree).find(node => node.type === 'ui:DisclosureRow')
     const collapsed = await client.render(row.props.collapsedContent)
     assert.equal(textOf(byClass(collapsed, 'span', 'dml-summary')[0]), expected, locale)
+  }
+})
+
+test('收起那一行按界面语言写：类型、有没有声音、页数都有英文；搜图片没有页码时不留空冒号', async () => {
+  const client = await loadClient()
+  const summaryOf = async (look, toolName, locale) => {
+    const { t } = client.translate(locale)
+    const tree = await client.render(client.element(client.slots.get('tool.call.toolview:' + toolName), {
+      toolName, callId: 'call-1', phase: 'result', block: { meta: { look }, content: [], args: { text: () => '' } },
+      useDisclosure: () => ({ expanded: false, toggle: () => {} }), t, home: '/fixture',
+    }))
+    const collapsed = await client.render(nodes(tree).find(node => node.type === 'ui:DisclosureRow').props.collapsedContent)
+    return textOf(byClass(collapsed, 'span', 'dml-summary')[0])
+  }
+  const video = lookMeta({ kind: 'media', title: '【视频】0:39｜1280×720｜有声音｜735 KB', lines: [], ui: {} }).look
+  assert.equal(await summaryOf(video, 'look', 'zh'), '视频 · 0:39 · 1280×720 · 有声音 · 735 KB')
+  assert.equal(await summaryOf(video, 'look', 'en'), 'Video · 0:39 · 1280×720 · with sound · 735 KB')
+  const pdf = lookMeta({ kind: 'doc', title: '【PDF】q3.pdf｜4 页｜244 KB', lines: [], ui: {} }).look
+  assert.equal(await summaryOf(pdf, 'look', 'en'), 'PDF · pages: 4 · 244 KB')
+  const found = { ...lookMeta({ kind: 'image', title: '【图片】receipt.jpg', lines: [], ui: {} }).look, hits: { total: 1, items: [{ anchor: '@0.2,0.6,0.4,0.1', text: 'Wi-Fi' }] } }
+  assert.equal(await summaryOf(found, 'look_find', 'zh'), '找到 1 处')
+  assert.equal(await summaryOf(found, 'look_find', 'en'), '1 found')
+})
+
+async function runningCard(t) {
+  t.mock.timers.enable({ apis: ['Date', 'setTimeout', 'setInterval'], now: 1000 })
+  const visibility = new EventTarget(), requests = [], updates = []
+  const client = await loadClient({ visibility, changedState: () => updates.push(Date.now()), fetch: () => {
+    const pending = Promise.withResolvers()
+    requests.push(stage => pending.resolve(Response.json({ ok: true, running: true, progress: { stage } })))
+    return pending.promise
+  } })
+  const card = phase => client.render(client.element(client.slots.get('tool.call.toolview:look'), {
+    toolName: 'look', phase, callId: 'fixture', block: { time: 1000, args: { text: () => '' } },
+    useDisclosure: () => ({ expanded: false }), t: client.translate('zh').t,
+  }))
+  await card('start')
+  return { requests, updates, end: () => card('result'), show(visible) {
+    visibility.hidden = !visible
+    visibility.dispatchEvent(new Event('visibilitychange'))
+  } }
+}
+
+test('卡片回到前台时立即补查，忽略在途旧响应，计时和超时重试继续', async t => {
+  const { requests, updates, show, end } = await runningCard(t)
+  assert.equal(requests.length, 1)
+  show(false)
+  t.mock.timers.tick(5000)
+  assert.equal(requests.length, 1)
+  show(true)
+  assert.equal(requests.length, 2)
+  const count = updates.length
+  requests[0]('download')
+  await new Promise(resolve => setImmediate(resolve))
+  assert.equal(updates.length, count)
+  t.mock.timers.tick(1000)
+  assert.ok(updates.length > count)
+  t.mock.timers.tick(15000)
+  assert.ok(requests.length > 2)
+  await end()
+  const finished = [requests.length, updates.length]
+  t.mock.timers.tick(30000)
+  assert.deepEqual([requests.length, updates.length], finished)
+})
+
+test('进度响应每次耗时 800 毫秒，仍逐秒刷新耗时', async t => {
+  const { requests, updates, end } = await runningCard(t)
+  for (let i = 0; i < 4; i++) {
+    t.mock.timers.tick(800)
+    requests[i]?.('download')
+    await new Promise(resolve => setImmediate(resolve))
+    t.mock.timers.tick(200)
+  }
+  for (const second of [2000, 3000, 4000, 5000]) assert.ok(updates.includes(second), updates.join(', '))
+  await end()
+})
+
+test('只有 cookies 的旧宿主仍显示两个网站和缺少副本的提示', async t => {
+  const page = await openPage(t, {
+    config: { web: { social: { enabled: true, sites: ['weibo', 'xiaohongshu'] } } },
+    status: { social: undefined, cookies: [{ hosts: ['WEIBO.CN.'], exists: true, file: '/fixture/copy' }] },
+  })
+  const tree = await page.render()
+  const rows = byClass(tree, 'div', 'dml-social-row')
+  assert.equal(rows.length, 2)
+  assert.equal(textOf(rows[0]), page.dictionary['web.socialConfigured'].replace('{host}', 'WEIBO.CN.'))
+  assert.ok(textOf(rows[1]).includes('未配置'))
+  assert.ok(tree.map(textOf).join('').includes('weibo.cn'))
+})
+
+test('宿主只返回微博时，取消微博并保存仍保留原先的小红书选择', async t => {
+  const page = await openPage(t, {
+    config: { web: { social: { enabled: true, sites: ['weibo', 'xiaohongshu'] } } },
+    status: { social: [{ site: 'weibo', state: 'Configured', host: 'weibo.cn' }] },
+  })
+  const rows = byClass(await page.render(), 'div', 'dml-social-row')
+  nodes(rows).find(node => node.type === 'ui:Checkbox' && node.props.label === '微博').props.onChange(false)
+  formOf(await page.render()).props.onSave()
+  await page.render()
+  assert.deepEqual(JSON.parse(await readFile(page.file)).web.social.sites, ['xiaohongshu'])
+})
+
+async function expandedCard(client, value, toolName = 'look_zoom', locale = 'zh') {
+  const result = { title: '测试', kind: 'doc', lines: [], next: [], images: [], elapsedMs: 10, ...value }
+  return client.render(client.element(client.slots.get('tool.call.toolview:' + toolName), {
+    toolName, phase: 'result', block: { meta: lookMeta(result), content: [{ type: 'text', text: resultText(result) }], args: { text: () => '' } },
+    useDisclosure: () => ({ expanded: true }), t: client.translate(locale).t, home: '/fixture',
+  }))
+}
+
+test('放大卡片的原始 Unicode 转义与真实尖括号都能往返', async () => {
+  const text = String.raw`raw \u003c<\u003e>\u005c</media_material>`
+  const tree = await expandedCard(await loadClient(), { material: [text] })
+  assert.equal(textOf(byClass(tree, 'pre', 'dml-pre')[0]), text)
+})
+
+test('下一步只取第一个完整调用，忽略标题括号并保留引号内的括号', async () => {
+  const calls = ['look(target="window:1")', 'look_zoom(target="a)b(c", at=\'sec1\')']
+  const tree = await expandedCard(await loadClient(), { next: calls.map(call => call + ' 截取：Editor｜memo (2)') }, 'look')
+  assert.deepEqual(byClass(tree, 'span', 'dml-code').map(textOf), calls)
+})
+
+test('本机慢任务阈值在编辑时拒绝小数与非安全整数', async t => {
+  const page = await openPage(t, { status: { engines: ALL } })
+  const input = async () => nodes(await page.render()).find(node => node.props.id === 'dml-router-slowSeconds').props
+  for (const [text, invalid] of [['1.5', true], ['9007199254740992', true], ['2', false]]) {
+    ;(await input()).onEdit(text)
+    assert.equal((await input()).invalid, invalid)
+  }
+})
+
+test('卡片耗时四舍五入跨分钟时余秒归零', async () => {
+  for (const [locale, expected] of [['zh', '2 分 0 秒'], ['en', '2 min 0 s']]) {
+    const tree = await expandedCard(await loadClient(), { elapsedMs: 119700 }, 'look', locale)
+    assert.ok(textOf(byClass(tree, 'div', 'dml-footer')[0]).includes(expected))
+  }
+})
+
+for (const restore of [false, true]) test('写后配置刷新失败显示' + (restore ? '已恢复' : '已保存') + '且不交付旧表单', async t => {
+  const dir = await mkdtemp(join(tmpdir(), 'look-config-reload-'))
+  t.after(() => rm(dir, { recursive: true, force: true }))
+  const settings = createSettings({ home: dir, env: { MEDIA_LOOK_HOME: dir }, Schema })
+  const initial = { ...await settings.read(), ok: true, readOnly: restore, hasPrevious: restore }
+  for (const locale of ['zh', 'en']) {
+    const client = await loadClient({ fetch: async url => Response.json(url.endsWith('.settings') ? initial : { ok: true, snapshotWarning: true, applied: { dsh: 'now' } }) })
+    const { dictionary, t: tr } = client.translate(locale)
+    const element = client.element(client.slots.get('plugins.bundle.config:dsh-media-look'), { view: 'page', t: tr })
+    const page = await client.render(element)
+    if (restore) nodes(page).find(n => n.type === 'ui:Button' && textOf(n) === dictionary['page.restore']).props.onClick()
+    else formOf(page).props.onSave()
+    const result = await client.render(element)
+    assert.equal(formOf(result), undefined)
+    const alert = nodes(result).find(n => n.props.role === 'alert')
+    assert.ok(textOf(alert).includes(dictionary[restore ? 'page.restored' : 'page.saved']))
+    assert.match(textOf(alert), locale === 'zh' ? /重新打开配置页/ : /Reopen the settings page/)
   }
 })

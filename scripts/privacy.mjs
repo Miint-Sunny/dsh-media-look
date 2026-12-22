@@ -2,6 +2,7 @@
 import assert from 'node:assert/strict'
 import { execFileSync } from 'node:child_process'
 import { homedir, hostname, userInfo } from 'node:os'
+import { StringDecoder } from 'node:string_decoder'
 
 /** An unavailable optional OS identity source contributes no names. */
 function optionalName(read) {
@@ -44,12 +45,47 @@ function entropy(value) {
   }, 0)
 }
 
-/** Return locations and rule names only; never repeat the matched private text. */
-export function privacyFindings(bytes, file = 'archive', { strictHomePaths = false, privateNames = [] } = {}) {
-  const text = bytes.toString('utf8')
+function identityGroups(privateNames = []) {
   const account = userInfo().username
   const literals = [account, homedir(), ...privateNames].filter(Boolean).map(value => value.toLowerCase())
   const localNames = localSystemNames()
+  return [['local-account', literals], ['local-system-name', localNames]]
+}
+
+function containsIdentity(text, lower, names, first = true, last = true) {
+  return names.some(value => {
+    if (value.length >= 5) return lower.includes(value)
+    const left = first ? '(^|[^a-z0-9_])' : '[^a-z0-9_]'
+    const right = last ? '([^a-z0-9_]|$)' : '[^a-z0-9_]'
+    return new RegExp(left + value.replace(/[.*+?^${}()|[\]\\]/g, '\\$&') + right, 'i').test(text)
+  })
+}
+
+/** Scan tar headers and contents without splitting the whole archive into lines.
+ * Keep the longest name and both word boundaries across UTF-8 chunks. */
+export function localIdentityHits(bytes) {
+  const groups = identityGroups()
+  const overlap = Math.max(...groups.flatMap(([, names]) => names.map(name => name.length))) + 2
+  const decoder = new StringDecoder('utf8')
+  const hits = new Set(), size = 64 * 1024
+  let tail = ''
+  for (let at = 0; at < bytes.length; at += size) {
+    const last = at + size >= bytes.length
+    const chunk = bytes.subarray(at, at + size)
+    const text = tail + (last ? decoder.end(chunk) : decoder.write(chunk))
+    const lower = text.toLowerCase()
+    for (const [rule, names] of groups) {
+      if (!hits.has(rule) && containsIdentity(text, lower, names, at === 0, last)) hits.add(rule)
+    }
+    tail = text.slice(-overlap)
+  }
+  return [...hits]
+}
+
+/** Return locations and rule names only; never repeat the matched private text. */
+export function privacyFindings(bytes, file = 'archive', { strictHomePaths = false, privateNames = [] } = {}) {
+  const text = bytes.toString('utf8')
+  const identities = identityGroups(privateNames)
   const privateDirectory = /(?:\.dsh\u002dlauncher\b|(?:^|[~\/\\])Whale(?:[\/\\]|$))/i
   const ownerWord = /\u4e3b\u4eba(?!公)/u
   const email = /(?<![A-Z0-9.!#$%&'*+=?^_`{|}~-])[A-Z0-9][A-Z0-9._%+-]{0,63}@[A-Z0-9](?:[A-Z0-9.-]*[A-Z0-9])?\.[A-Z]{2,24}(?![A-Z])/i
@@ -60,9 +96,7 @@ export function privacyFindings(bytes, file = 'archive', { strictHomePaths = fal
   text.split('\n').forEach((line, index) => {
     const lower = line.toLowerCase()
     const rules = []
-    const containsName = value => value.length >= 5 ? lower.includes(value) : new RegExp(`(^|[^a-z0-9_])${value.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}([^a-z0-9_]|$)`, 'i').test(line)
-    if (literals.some(containsName)) rules.push('local-account')
-    if (localNames.some(containsName)) rules.push('local-system-name')
+    for (const [rule, names] of identities) if (containsIdentity(line, lower, names)) rules.push(rule)
     if (privateDirectory.test(line)) rules.push('private-directory')
     if (ownerWord.test(line)) rules.push('private-quotation')
     if (email.test(line.replace(/\bgit@[a-z0-9.-]+(?=[:/])/gi, ''))) rules.push('email')

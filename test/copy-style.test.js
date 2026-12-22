@@ -16,10 +16,10 @@ const BANNED = [
   [/重读/, '重新识别、重新查看'],
   [/差不多|比你强|比你弱|比它强|比它弱|比主模型强/, '能力高于、相当于、低于当前模型'],
   [/难的|一般的|简单的/, '高难度、中等难度、低难度'],
-  [/才生效/, '仅影响新会话（与 App 原文一致）'],
+  [/仅影响新会话/, '修改会立即对所有会话生效（DSH 0.3.0-rc.1 原文）'],
   [/\u4e3b\u4eba/, '用户'],
   [/走云端|走本机|走本地/, '使用云端、使用本机'],
-  [/用电池|接电|接上电源|没网(?![页站址])|(?<![只没])有网(?![页站址])|断网|连不上网/, '电池供电、电源供电、在线、离线'],
+  [/用电池|接电|接上电源|没网(?![页站址])|(?<![只没])有网(?![页站址])|断网(?![页站址])|连不上网/, '电池供电、电源供电、在线、离线'],
   [/照抄/, '直接使用、可直接复制'],
   [/交出去|交出画面|交图/, '提供给模型'],
   [/还在处理/, '后台运行中'],
@@ -108,6 +108,12 @@ test('卡片、配置页和给模型的提示不用已纠正过的口语词', ()
   assert.deepEqual(found, [], '\n' + found.join('\n'))
 })
 
+test('「判断网站」不算「断网」，「断网时」照报', () => {
+  const hits = text => BANNED.filter(([pattern]) => pattern.test(text))
+  assert.deepEqual(hits('无法判断网站上的登录是否已失效'), [], '「判断网站」跨词命中「断网」分支，属于误报')
+  assert.ok(hits('断网时无法下载').length > 0, '「断网时无法下载」应照报')
+})
+
 test('验收脚本从 tool-text.js 导入等待标题，不写字面量', () => {
   // 标题在 11-04 改过一次，写死旧标题的脚本把未完成的结果当成了最终结果。
   for (const name of readdirSync(join(root, 'scripts')).filter(name => name.endsWith('.mjs'))) {
@@ -121,6 +127,7 @@ test('插件说明在 package.json、locale 和配置页里一致', () => {
   const [zh, en] = [...readFileSync(join(root, 'lib/client.js'), 'utf8').matchAll(/'plugin\.summary': '([^']*)'/g)].map(match => match[1])
   assert.equal(json('locale/zh.json').meta.description, zh, 'locale/zh.json 和 lib/client.js 中文的 plugin.summary 不一致')
   assert.equal(json('locale/en.json').meta.description, en, 'locale/en.json 和 lib/client.js 英文的 plugin.summary 不一致')
-  assert.ok(json('package.json').description.startsWith(`${zh}。`), 'package.json 的 description 应以中文的 plugin.summary 开头')
-  assert.equal(json('mcp/package.json').description, `media look 的 MCP 入口：${zh}。`, 'mcp/package.json 的 description 应为「media look 的 MCP 入口：」加中文的 plugin.summary')
+  // npm 的搜索结果和包页面显示 description，中英文各一句。
+  assert.equal(json('package.json').description, `${en}. ${zh}。`, 'package.json 的 description 应为英文加中文的 plugin.summary')
+  assert.equal(json('mcp/package.json').description, `media look for Claude Code, Codex and other MCP clients. ${en}. ${zh}。`, 'mcp/package.json 的 description 应为 MCP 的一句说明加英文、中文的 plugin.summary')
 })

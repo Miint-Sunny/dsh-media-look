@@ -5,6 +5,7 @@ import { once } from 'node:events'
 import { mkdtemp, mkdir, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
+import { fileURLToPath } from 'node:url'
 import { bytecodePython, bytecodeVenv, pycache } from './fixtures/bytecode-venv.mjs'
 
 const worker = String.raw`
@@ -97,7 +98,7 @@ test('未安装升档模型保留已有结果，缺基础模型说明安装方�
 test('文字行识别的 worker 找不到模型时说明安装要加 --install，只写模型目录名，不写路径（系统 python3 -I）',async t=>{
   const dir=await mkdtemp(join(tmpdir(),'ocr-worker-models-'))
   t.after(()=>rm(dir,{recursive:true,force:true}))
-  const script=new URL('../../lib/look/ocr/paddle_worker.py',import.meta.url).pathname
+  const script=fileURLToPath(new URL('../../lib/look/ocr/paddle_worker.py',import.meta.url))
   // 只运行 pipeline_for：它在导入 PaddleOCR 之前先查模型文件，系统 Python 不装 PaddleOCR 也能走到这一步。
   const probe=spawnSync('python3',['-I','-c','import runpy,sys\ntry:\n    runpy.run_path(sys.argv[1])["pipeline_for"]("en","small")\nexcept ValueError as error:\n    print(error)',script],
     {encoding:'utf8',env:{PATH:'/usr/bin:/bin:/opt/homebrew/bin',MEDIA_LOOK_OCR_ENGINE:'onnxruntime',PADDLE_PDX_CACHE_HOME:dir}})
@@ -147,7 +148,7 @@ test('grounding 门槛只接受有面积、在页面内的框',async()=>{
 })
 
 test('Python worker 拒绝远程输入，在逐行报错后继续响应并在 stdin 关闭时退出；报错写成「异常类型: 原文」',async()=>{
-  const child=spawn('python3',['-I',new URL('../../lib/look/ocr/paddle_worker.py',import.meta.url).pathname],{stdio:['pipe','pipe','pipe'],env:{PATH:'/usr/bin:/bin:/opt/homebrew/bin'}})
+  const child=spawn('python3',['-I',fileURLToPath(new URL('../../lib/look/ocr/paddle_worker.py',import.meta.url))],{stdio:['pipe','pipe','pipe'],env:{PATH:'/usr/bin:/bin:/opt/homebrew/bin'}})
   let output=''
   child.stdout.on('data',chunk=>{output+=chunk})
   const closed=once(child,'close')
@@ -183,4 +184,13 @@ test('文字行识别的 Python 带 -B 启动：识别过一页后 venv 里没�
   assert.ok(warnings.some(line=>line.startsWith('本地 OCR 解析出错（ImportError）：ImportError: ') && line.includes('PIL')),warnings.join('\n'))
   await ocr.close()
   assert.deepEqual(await pycache(venv.venv),[])
+})
+
+test('本机文字已识别时缓存写入失败仍交付文字，不触发备用引擎', async t => {
+  const { Cache } = await import('../../lib/cache.js')
+  const { ocr, img } = await example(t)
+  t.mock.method(Cache.prototype, 'put', async () => { throw Object.assign(Error('fixture'), { code: 'EIO' }) })
+  const result = await ocr.recognize(await img('good'), { lang: 'fr' })
+  assert.equal(result.lines[0].text, 'fr small')
+  assert.match(result.notes.join(' '), /缓存/)
 })

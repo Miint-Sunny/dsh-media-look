@@ -1,6 +1,8 @@
 #!/usr/bin/env node
-/** media-look-mcp 命令。不带参数时启动 MCP 服务器（MCP 客户端和 npx 都这样调用）；install、setup、doctor 管理安装和客户端登记，结果写 stdout，出错写 stderr。 */
+/** media-look-mcp 命令。不带参数时启动 MCP 服务器（MCP 客户端和 npx 都这样调用）；install、setup、doctor 管理安装和客户端登记，install-ocr 安装本机文字识别，结果写 stdout，出错写 stderr。 */
+import { spawnSync } from 'node:child_process'
 import { homedir } from 'node:os'
+import { fileURLToPath } from 'node:url'
 
 const USAGE = `用法：
   media-look-mcp                 启动 MCP 服务器（stdio，由 MCP 客户端调用）
@@ -8,6 +10,7 @@ const USAGE = `用法：
   media-look-mcp setup claude    在 Claude Code 里登记成用户级 MCP 服务器
   media-look-mcp setup codex     在 Codex 里登记
   media-look-mcp doctor          检查运行时、外部程序、密钥文件和两个客户端的登记
+  media-look-mcp install-ocr     核对本机文字识别的下载清单；加 --install 开始下载和安装
 `
 
 const [major, minor] = process.versions.node.split('.').map(Number)
@@ -21,6 +24,9 @@ if (!command) {
   await (await import('./server.js')).serve()
 } else if (['help', '--help', '-h'].includes(command)) {
   process.stdout.write(USAGE)
+} else if (command === 'install-ocr') {
+  const script = fileURLToPath(new URL('../scripts/install-ocr.mjs', import.meta.url))
+  process.exitCode = spawnSync(process.execPath, [script, ...rest], { stdio: 'inherit' }).status ?? 1
 } else {
   const manage = await import('./manage.js')
   const env = process.env
@@ -32,6 +38,7 @@ if (!command) {
     if (command === 'install' && rest.length === 0) {
       const done = await manage.install({ dataDir })
       const kept = done.previous && done.previous !== done.version ? `，上一个版本 ${done.previous} 留着` : ''
+      if (done.untracked.length) process.stdout.write(`无法确认旧版本 ${done.untracked.join('、')} 是否仍在使用，已保留目录。重启使用它的客户端并确认旧服务器已退出后可手动清理。\n`)
       const removed = done.removed.length ? `，删掉了 ${done.removed.join('、')}` : ''
       process.stdout.write(`已安装 ${done.version}：${done.target}，current 指向它${kept}${removed}。\n接入客户端：\n  ${next} setup claude\n  ${next} setup codex\n`)
     } else if (command === 'setup' && rest.length === 1 && rest[0] === 'claude') {

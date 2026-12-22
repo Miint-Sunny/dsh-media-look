@@ -5,12 +5,12 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { createSources } from '../../lib/look/sources.js'
 
-async function setup(t) {
+async function setup(t, sourceHashes) {
   const dir = await mkdtemp(join(tmpdir(), 'look-sources-'))
   t.after(() => rm(dir, { recursive: true, force: true }))
   const warnings = []
   let clock = Date.UTC(2026, 10, 4, 2)
-  const sources = createSources({ file: join(dir, 'sources.jsonl'), withLock: async (_key, _signal, work) => work(), warn: message => warnings.push(message), now: () => clock })
+  const sources = createSources({ sourceHashes, file: join(dir, 'sources.jsonl'), withLock: async (_key, _signal, work) => work(), warn: message => warnings.push(message), now: () => clock })
   const video = async (name, bytes) => { const path = join(dir, name); await writeFile(path, bytes); return path }
   return { dir, sources, warnings, video, tick: ms => { clock += ms } }
 }
@@ -52,4 +52,29 @@ test('写不上清单时只发警告，不抛错', async t => {
   assert.equal(warnings.length, 1)
   assert.match(warnings[0], /视频来源清单未能写入/)
   assert.equal(await sources.count(), 0)
+})
+
+for (const failure of ['get', 'set']) {
+  test('哈希缓存 ' + failure + ' 失败不影响可写的来源清单', async t => {
+    const { sources, video, warnings } = await setup(t, {
+      async get() {}, async set() {},
+      async [failure]() { throw Object.assign(Error('缓存无权限'), { code: 'EACCES' }) },
+    })
+    const path = await video('new.mp4', 'abc')
+    await sources.record({ path, url: 'https://example.com/video' })
+    assert.equal(await sources.count(), 1)
+    assert.equal((await rows(sources))[0].sha256, 'ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad')
+    assert.deepEqual(warnings, [])
+  })
+}
+
+test('哈希缓存失败不能掩盖源文件变化或取消', async t => {
+  const { fileVersionHash } = await import('../../lib/snapshot.js')
+  const { video } = await setup(t)
+  const path = await video('changed.mp4', 'before')
+  const store = { async get() { await writeFile(path, 'after'); throw Error('缓存读取失败') } }
+  await assert.rejects(fileVersionHash(path, { store }), /文件.*变化/)
+  const cancel = new AbortController()
+  store.get = async () => { cancel.abort(); throw Error('缓存读取失败') }
+  await assert.rejects(fileVersionHash(path, { store, signal: cancel.signal }), { name: 'AbortError' })
 })

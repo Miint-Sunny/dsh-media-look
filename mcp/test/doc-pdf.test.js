@@ -46,7 +46,9 @@ test('不可用文字层不进入正文；公式页只标出、正文照留，�
   let available=true
   const run=async(cmd,args)=>{
     if(!available) throw Error('cache missed')
-    const result=args[3]==='info'?{pages:3,outline:[],sizes:[[10,10],[10,10],[10,10]]}:{pages:[{page:1,text:'\uFFFD\uE000a'},{page:2,text:'Explanation\n∫α² + ∑β → ∞'},{page:3,text:code}]}
+    const info={pages:3,outline:[],sizes:[[10,10],[10,10],[10,10]]}
+    const text={pages:[{page:1,text:'\uFFFD\uE000a'},{page:2,text:'Explanation\n∫α² + ∑β → ∞'},{page:3,text:code}]}
+    const result=args[3]==='inspect'?{info,text}:args[3]==='info'?info:text
     return {stdout:JSON.stringify(result)}
   }
   const code='if (a <= b && c >= d) x = y + 1;\n| Name | Qty | Price |\nΗ γλώσσα είναι ελληνική, −40 ~ +85 °C ±0.5'
@@ -64,11 +66,44 @@ test('带内容哈希的 PDF 把文字层和目录存进持久缓存，换一个
   const path=join(dir,'input.pdf'); await writeFile(path,'a')
   const saved=new Map(), store={get:async k=>saved.get(k),put:async(k,v)=>{saved.set(k,v)}}
   let calls=0
-  const run=async(cmd,args)=>{calls++;return {stdout:JSON.stringify(args[3]==='info'?{pages:1,outline:[],sizes:[[10,10]]}:{pages:[{page:1,text:'cached text'}]})}}
+  const run=async(cmd,args)=>{
+    calls++
+    const info={pages:1,outline:[],sizes:[[10,10]]}, text={pages:[{page:1,text:'cached text'}]}
+    return {stdout:JSON.stringify(args[3]==='inspect'?{info,text}:args[3]==='info'?info:text)}
+  }
   const file={realPath:path,identity:'f'.repeat(64)}
   const first=await createPdf({config,tmpDir:dir,run,store}).open(file)
-  assert.equal(calls,2); assert.equal(saved.size,1)
+  assert.equal(calls,1); assert.equal(saved.size,1)
   const again=await createPdf({config,tmpDir:dir,run,store}).open({...file})
-  assert.equal(calls,2); assert.deepEqual(again,first)
-  await createPdf({config,tmpDir:dir,run,store}).open({...file,identity:'e'.repeat(64)}); assert.equal(calls,4)
+  assert.equal(calls,1); assert.deepEqual(again,first)
+  await createPdf({config,tmpDir:dir,run,store}).open({...file,identity:'e'.repeat(64)}); assert.equal(calls,2)
+})
+
+test('PDF 合并输出超限时分别按原上限读取，取消和禁止提取不重试', async t => {
+  const dir = await mkdtemp(join(tmpdir(), 'look-pdf-limit-'))
+  t.after(() => rm(dir, { recursive: true, force: true }))
+  const path = join(dir, 'large.pdf')
+  await writeFile(path, 'fixture')
+  const info = { pages: 1, sizes: [[10, 10]], outline: [], title: 'x'.repeat(60000) }
+  const text = { pages: [{ page: 1, text: 'y'.repeat(960000) }] }
+  const options = { ...config, process: { ...config.process, maxOutputMB: 1 } }
+  const read = async (run, signal) => createPdf({ config: options, tmpDir: dir, run, platform: 'darwin' }).open(path, { signal })
+  const limit = () => Object.assign(Error('超过上限'), { interruption: 'output_limit' })
+  const doc = await read(async (_, args, { maxBytes }) => {
+    assert.equal(maxBytes, 1000000)
+    const stdout = JSON.stringify({ inspect: { info, text }, info, text }[args[3]])
+    if (Buffer.byteLength(stdout) > maxBytes) throw limit()
+    return { stdout }
+  })
+  assert.equal(doc.parts[0].text.length, 960000)
+  const ctrl = new AbortController()
+  await assert.rejects(read(async (_, args) => {
+    assert.equal(args[3], 'inspect')
+    ctrl.abort()
+    throw limit()
+  }, ctrl.signal), { name: 'AbortError' })
+  await assert.rejects(read(async (_, args) => {
+    assert.equal(args[3], 'inspect')
+    return { stdout: JSON.stringify({ error: 'encrypted', message: '禁止提取' }) }
+  }), { code: 'encrypted' })
 })

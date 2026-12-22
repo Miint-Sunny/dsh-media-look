@@ -3,7 +3,7 @@
  * 无参数或 --preflight 只联网核对锁和远端元数据；--install 装 line、layout、paddle-vl 三组，加 --with-lighton 再装 LightOn 权重。
  */
 import { createHash, randomUUID } from 'node:crypto'
-import { createReadStream, createWriteStream } from 'node:fs'
+import { createReadStream, createWriteStream, existsSync, realpathSync } from 'node:fs'
 import { access, lstat, mkdir, mkdtemp, readFile, realpath, rename, rm, writeFile } from 'node:fs/promises'
 import { createServer } from 'node:http'
 import { DatabaseSync } from 'node:sqlite'
@@ -13,7 +13,7 @@ import { Transform, Readable } from 'node:stream'
 import { pipeline } from 'node:stream/promises'
 import { execFile } from 'node:child_process'
 import { promisify } from 'node:util'
-import { fileURLToPath, pathToFileURL } from 'node:url'
+import { fileURLToPath } from 'node:url'
 import { GATE_VERSIONS } from './ocr-smoke.mjs'
 
 const exec = promisify(execFile)
@@ -608,6 +608,7 @@ async function main() {
   const lock=JSON.parse(await readFile(catalogue))
   validateLock(lock)
   if (process.platform!=='darwin' || process.arch!=='arm64') throw Error('只支持 macOS arm64')
+  if (![python,uv].every(file=>existsSync(file))) throw Error('需要 Homebrew 的 Python 3.13 和 uv。请先运行 brew install python@3.13 uv')
   const temp=await mkdtemp(join(tmpdir(),'ocr-lock-'))
   try {
     const {stdout}=await sandbox(offline,python,['-I','-c','import platform,sys;print(str(sys.version_info[:2]),platform.machine())'],temp)
@@ -622,4 +623,4 @@ async function main() {
   } finally {await rm(temp,{recursive:true,force:true})}
 }
 
-if (process.argv[1] && import.meta.url===pathToFileURL(resolve(process.argv[1])).href) main().catch(e=>{console.error(e.message);process.exitCode=1})
+if (process.argv[1] && realpathSync(process.argv[1]) === realpathSync(import.meta.filename)) main().catch(e=>{console.error(e.message);process.exitCode=1})

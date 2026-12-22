@@ -2,56 +2,49 @@
 
 [简体中文](README.md) | English
 
-Lets the model in an MCP client such as Claude Code or Codex view images, audio and video, web pages, PDFs and Office documents directly, then zoom or search with the positions it returns. The MCP entry and the DeepSeek Harness plugin entry `@miint-sunny/dsh-media-look` share the same reading logic, budgets and data directory. Supported formats, position formats, local model installation and cloud settings are in the [repository README](../README.en.md).
+Lets the model in an MCP client such as Claude Code or Codex view images, audio and video, web pages, PDFs and Office documents directly, then zoom or search with the positions it returns.
+
+![Asking which temperature to use for light roasts; the answer comes from the narration at 0:12](https://raw.githubusercontent.com/Miint-Sunny/dsh-media-look/main/docs/media/video.en.webp)
+
+The MCP entry and the DeepSeek Harness plugin entry `dsh-media-look` share the same reading logic, budgets and data directory. Supported formats, position formats, local model installation and cloud settings are in the [repository README](../README.en.md).
 
 Inside DeepSeek Harness use the plugin entry, not this MCP server, so the same tools do not appear twice.
 
 ## Install
 
-The standalone MCP package in this release is built for macOS on Apple silicon only; on Intel Macs, local layout parsing is unavailable and other features are unverified; on Windows, use the DeepSeek Harness plugin entry (`@miint-sunny/dsh-media-look`). You need an MCP client that supports stdio and Node.js 22.19 or later. With DeepSeek Harness installed you can use the runtime bundled with the App instead of installing Node. Word, slides and spreadsheets need the LibreOffice Kit bundled with the DeepSeek Harness App.
-
-Download `media-look-mcp-<version>-darwin-arm64.tgz` and the `.sha256` file of the same name from [GitHub Releases](https://github.com/Miint-Sunny/dsh-media-look/releases). The package carries its dependencies, so installing needs no network. Check it, unpack it and install:
+Mac only for now (verified on Apple silicon). You need Node.js 22.19 or later and an MCP client that supports stdio.
 
 ```sh
-shasum -a 256 -c media-look-mcp-<version>-darwin-arm64.tgz.sha256
-tar -xzf media-look-mcp-<version>-darwin-arm64.tgz
-node media-look-mcp/mcp/cli.js install
+npm install -g media-look-mcp
+claude mcp add media-look -s user -- media-look-mcp   # Claude Code, available in every project
+codex mcp add media-look -- media-look-mcp            # Codex
 ```
 
-`install` puts the package in `app/<version>+<commit>/` under the data directory (by default under `~/.media-look/app/`) and points `current` at it. A new build of the same version still goes into a new directory. Without Node, replace `node` in the commands with the runtime bundled with the App, here and below:
+It applies to sessions and threads started afterwards. If `media-look` is already registered, run `claude mcp remove media-look -s user` or `codex mcp remove media-look` first.
 
-```sh
-ELECTRON_RUN_AS_NODE=1 "/Applications/DeepSeek Harness.app/Contents/MacOS/DeepSeek Harness" media-look-mcp/mcp/cli.js install
-```
+Other MCP clients that support stdio: set the command to `media-look-mcp` with no arguments. If the client cannot find it, use the absolute path printed by `command -v media-look-mcp`.
 
-Audio and video need FFmpeg (including ffprobe), and downloads from video sites also need yt-dlp. On macOS they are looked up in `/opt/homebrew/bin/` by default; set absolute paths in the settings to change that. For the list, sizes and install steps of the local OCR and speech models, see [Installing the local models](../README.en.md#installing-the-local-models). After installing, run `node ~/.media-look/app/current/mcp/cli.js doctor`. It checks the runtime, external programs, the keys file and the client registrations, and prints how to add anything missing.
+After installing, run `media-look-mcp doctor`. It checks the runtime, external programs, the transcription model, the keys file and the client registrations, and prints how to add anything missing. The external programs, models and keys file are optional: images, PDFs, Office documents and web pages work without them.
 
-From source: after getting the full source, run `npm ci --legacy-peer-deps --ignore-scripts` and `npm ci --prefix mcp --ignore-scripts` in the repository root. To build an install package yourself, run `node scripts/pack-mcp.mjs --out <directory> --bundle`; it also builds the npm package without dependencies.
+## Add what you need
 
-## Connect a client
+| To do this | Run | Download |
+| --- | --- | --- |
+| Watch videos, listen to recordings | `brew install ffmpeg speech`, then `speech transcribe /System/Library/Sounds/Glass.aiff --engine moss --backend mlx` to download the transcription model | About 1.1 GB |
+| Search text in scans and photos | `brew install python@3.13 uv`, then `media-look-mcp install-ocr` to check the list and `media-look-mcp install-ocr --install` to download and install | About 2.8 GB |
+| Download links from video sites | `brew install yt-dlp` | |
 
-```sh
-node ~/.media-look/app/current/mcp/cli.js setup claude
-node ~/.media-look/app/current/mcp/cli.js setup codex
-```
-
-- `setup claude` registers `media-look` as a user-level Claude Code server, available in every project, with `alwaysLoad: false`: at session start the model sees only the tool names and loads the descriptions and parameters when it needs them.
-- `setup codex` adds a table to `~/.codex/config.toml` with a 300-second tool timeout; media look returns "running in the background" within 40 seconds.
-- Both commands register the runtime that runs `setup`, and the entry goes through `current`, so later updates need no new registration. Before changing a configuration file, they copy it to `~/.media-look/app/backups/`, keeping the latest 3 copies of each.
-- When `claude` or `codex` is not on PATH, they use the command line bundled with the Claude desktop app or the ChatGPT App.
-- A registration applies to sessions and threads started afterwards. An existing registration is removed and added again.
-
-**ZCode** and other MCP clients that support stdio: set the command to `node` and the argument to the absolute path of `~/.media-look/app/current/mcp/server.js`. With the runtime bundled with the App, set the command to its path and the environment variable `ELECTRON_RUN_AS_NODE=1`.
+Programs are looked up in `/opt/homebrew/bin/` by default; set absolute paths in the settings to change that. For sources, sizes and checksums, see [Installing the local models](../README.en.md#installing-the-local-models). Text in DOCX, PPTX and XLSX files is read directly. Rendered pages of Word and slide files, and older Office formats, need the LibreOffice Kit bundled with the DeepSeek Harness App.
 
 MCP clients usually start one server process per session. At startup the server loads only the protocol, the configuration and the tool descriptions, and stays at about 85 MB while idle. The part that processes media loads on the first tool call, which takes about 0.1 seconds longer.
 
 ## Update and uninstall
 
-To update, download the new install package, unpack it as in "Install" and run `install`. The new version goes into a new directory and `current` points at it; the previous version is kept and older ones are removed. Servers that are running keep using their directory; clients switch to the new version when they start a new session.
+- Update: `npm install -g media-look-mcp@latest`. Servers that are running keep the old version; new sessions use the new one.
+- Uninstall: run `claude mcp remove media-look -s user` and `codex mcp remove media-look`, then `npm uninstall -g media-look-mcp`. The data directory `~/.media-look/` is not deleted automatically; keep it while the DSH entry still uses it.
+- If you installed 0.3.0 or earlier from a downloaded package: install the npm package above, remove the old registration and register again. You can then delete `~/.media-look/app/`.
 
-To turn on Weibo and Xiaohongshu reading (`web.social`), update to an install package that includes it before writing the settings: older versions do not recognize `web.social` and fail to start when they read it. While the installed MCP entry is still an older version, the DSH entry's settings page refuses to save these fields and says to update first.
-
-To uninstall, run `claude mcp remove media-look -s user` and `codex mcp remove media-look`, then delete `~/.media-look/app/`. The rest of the data directory `~/.media-look/` is not deleted automatically; keep it while the DSH entry still uses it.
+To turn on Weibo and Xiaohongshu reading (`web.social`), update to a version that includes it before writing the settings: older versions do not recognize `web.social` and fail to start when they read it. While the installed MCP entry is still an older version, the DSH entry's settings page refuses to save these fields and says to update first.
 
 ## Tools
 
@@ -88,7 +81,7 @@ The settings file is `config.json` in the data directory, `~/.media-look` by def
 | `web.cookies` | `[]` | For sites that need sign-in, register Netscape-format cookie copies by host; browser cookie stores are never read |
 | `download.cookiesFile` / `download.cookiesFromBrowser` | empty / empty | Cookies for video downloads, one or the other: a Netscape-format copy, or browsers (one, or several in the order to check, for example `["ego lite", "chrome", "safari", "edge"]`; these four are read by media look, macOS only, which checks them before each download, uses the first browser with a sign-in cookie and exports only the cookies of the allowed download sites; other browser names work only on their own and are read by yt-dlp) |
 | `web.archive.enabled` | `false` | When on and a page fails to load, queries the Internet Archive for an existing snapshot, at most `web.archive.maxPerDay` (20) times a day |
-| `web.social.enabled` / `web.social.sites` / `web.social.maxPerMinute` | `false` / `[]` / 6 | Reads single Weibo posts and Xiaohongshu notes: turn it on, choose `weibo` and/or `xiaohongshu` in `sites`, and register the site's cookie copy in `web.cookies` (`weibo.cn` for Weibo, `xiaohongshu.com` for Xiaohongshu); at most `maxPerMinute` reads per site per minute (1–30), and media look waits beyond that. Update the MCP install package before turning it on (see Update and uninstall). See [Web reading](../README.en.md#web-reading) in the repository README for how it works and its limits. Risk statement: Reading Weibo and Xiaohongshu uses your own account's cookies, which is programmatic access prohibited by both platforms' terms. Any account restriction, ban or other consequence is the user's own responsibility. media look does not bypass the platforms' verification or risk controls. The first read of either site in each server process also carries this statement in its result |
+| `web.social.enabled` / `web.social.sites` / `web.social.maxPerMinute` | `false` / `[]` / 6 | Reads single Weibo posts and Xiaohongshu notes: turn it on, choose `weibo` and/or `xiaohongshu` in `sites`, and register the site's cookie copy in `web.cookies` (`weibo.cn` for Weibo, `xiaohongshu.com` for Xiaohongshu); at most `maxPerMinute` reads per site per minute (1–30), and media look waits beyond that. Update before turning it on (see Update and uninstall). See [Web reading](../README.en.md#web-reading) in the repository README for how it works and its limits. Risk statement: Reading Weibo and Xiaohongshu uses your own account's cookies, which is programmatic access prohibited by both platforms' terms. Any account restriction, ban or other consequence is the user's own responsibility. media look does not bypass the platforms' verification or risk controls. The first read of either site in each server process also carries this statement in its result |
 
 Other fields are in `lib/config.js` and in [Settings](../README.en.md#settings) of the repository README.
 
@@ -100,11 +93,11 @@ Without a key file, or without the needed key, cloud engines are unavailable and
 
 ## Known limitations
 
-The standalone MCP package in this release is built for macOS on Apple silicon only; on Intel Macs, local layout parsing is unavailable and other features are unverified; on Windows, use the DeepSeek Harness plugin entry. Screen and window capture require macOS Screen Recording permission for the app that starts the MCP client. Local recognition requires separately installed models; cloud recognition requires keys and permission to upload. Local processing only restricts media look's own cloud requests; returned text and images still enter the MCP client's session. See the [repository README](../README.en.md#known-limitations) for other format and download limits.
+Mac only for now. On Intel Macs, local layout parsing is unavailable and other features are unverified; on Windows, use the DeepSeek Harness plugin entry. The tool descriptions and results sent to the model are in Chinese for now. Screen and window capture require macOS Screen Recording permission for the app that starts the MCP client. Local recognition requires separately installed models; cloud recognition requires keys and permission to upload. Local processing only restricts media look's own cloud requests; returned text and images still enter the MCP client's session. See the [repository README](../README.en.md#known-limitations) for other format and download limits.
 
 ## Get help
 
-Contact the person who provided the source. Once the public repository is available, you can also open a [GitHub Issue](https://github.com/Miint-Sunny/dsh-media-look/issues). Include the client name and version, Node.js version, media look version, macOS version and chip, steps, actual and expected results, and the exact error. For DSH entry issues, also include the DSH App version and plugin rows that are not running. Do not include keys, tokens, cookies or private conversations.
+Run `media-look-mcp doctor` first. If that does not solve it, open a [GitHub Issue](https://github.com/Miint-Sunny/dsh-media-look/issues). Include the client name and version, Node.js version, media look version, macOS version and chip, steps, actual and expected results, and the exact error. For DSH entry issues, also include the DSH App version and plugin rows that are not running. Do not include keys, tokens, cookies or private conversations.
 
 ## License
 

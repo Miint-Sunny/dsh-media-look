@@ -1,7 +1,7 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import { spawnSync } from 'node:child_process'
-import { chmod, mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises'
+import { chmod, copyFile, symlink, mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { fileURLToPath, pathToFileURL } from 'node:url'
@@ -27,7 +27,7 @@ async function within(promise, ms, message) {
 }
 
 /** 假模型目录里的 fake.json 决定假 worker 是否理会 stdin 关闭；两个假进程以可执行文件的形式代替两个 Python。 */
-async function setup(t, control = {}) {
+async function setup(t, control = {}, create = createPaddleVlCandidate) {
   const dir = await mkdtemp(join(tmpdir(), 'paddle-vl-bench-'))
   const model = join(dir, 'PaddleOCR-VL-1.8'), report = join(dir, 'report')
   for (const path of [model, report]) await mkdir(path)
@@ -38,7 +38,7 @@ async function setup(t, control = {}) {
     await chmod(file, 0o755)
     return file
   }
-  const candidate = createPaddleVlCandidate({ serverPython:await executable('bench-server'), python:await executable('bench-worker'),
+  const candidate = create({ serverPython:await executable('bench-server'), python:await executable('bench-worker'),
     layoutDir:join(dir, 'PP-DocLayoutV3'), modelDir:model, port:await freeLoopbackPort(), chart:false, killGraceMs:300, readySeconds:20, timeoutSeconds:20 })
   const events = async () => (await readFile(join(report, 'events.jsonl'), 'utf8').catch(() => '')).split('\n').filter(Boolean).map(line => JSON.parse(line))
   t.after(async () => {
@@ -78,3 +78,40 @@ test('worker 关了 stdin 仍不退出时，基准在 killGraceMs 后 SIGKILL �
   assert.ok(pids.every(gone))
   assert.deepEqual((await f.events()).filter(e => e.event === 'term').map(e => e.role), [])
 })
+
+test('含中文和空格的基准目录能找到 Python 脚本', {skip:sandboxSkip,timeout:30000}, async t => {
+  const root = await mkdtemp(join(tmpdir(), '基准 测试-'))
+  t.after(() => rm(root, { recursive:true, force:true }))
+  const dir = join(root, 'scripts')
+  await mkdir(dir)
+  await symlink(new URL('../../lib/', import.meta.url), join(root, 'lib'), 'dir')
+  for (const name of ['ocr-bench-paddle-vl.mjs', 'ocr-bench-paddle-vl.py']) {
+    await copyFile(new URL('../../scripts/' + name, import.meta.url), join(dir, name))
+  }
+  const module = await import(pathToFileURL(join(dir, 'ocr-bench-paddle-vl.mjs')))
+  const f = await setup(t, {}, module.createPaddleVlCandidate)
+  await f.candidate.recognize(f.image)
+  const worker = (await f.events()).find(e => e.role === 'worker' && e.event === 'start')
+  assert.equal(await readFile(worker.script, 'utf8'), await readFile(join(dir, 'ocr-bench-paddle-vl.py'), 'utf8'))
+})
+
+for (const close of [false, true]) {
+  test('基准健康检查受' + (close ? '关闭信号' : '启动期限') + '约束', { skip: sandboxSkip, timeout: 10000 }, async t => {
+    const started = Promise.withResolvers()
+    let aborted = false
+    t.mock.method(globalThis, 'fetch', async (_url, { signal } = {}) => {
+      started.resolve()
+      return new Promise((resolve, reject) => {
+        const timer = setTimeout(() => resolve({ ok: false }), 200)
+        signal?.addEventListener('abort', () => { aborted = true; clearTimeout(timer); reject(signal.reason) }, { once: true })
+      })
+    })
+    const f = await setup(t, {}, args => createPaddleVlCandidate({ ...args, readySeconds: close ? 0.6 : 0.04 }))
+    const task = assert.rejects(f.candidate.recognize(f.image), close ? /关闭/ : /启动超时/)
+    await started.promise
+    if (close) await f.candidate.close()
+    await task
+    assert.equal(aborted, true)
+    assert.ok((await f.events()).filter(e => e.event === 'start').every(e => gone(e.pid)))
+  })
+}

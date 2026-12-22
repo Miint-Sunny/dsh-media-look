@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 /**
- * 把 MCP 入口组成独立的 npm 包 @miint-sunny/media-look-mcp：git 跟踪的 lib/、MCP 入口的四个文件、本机 OCR 安装脚本和许可证，
+ * 把 MCP 入口组成独立的 npm 包 media-look-mcp：git 跟踪的 lib/、MCP 入口的四个文件、本机 OCR 安装脚本和许可证，
  * 依赖合并自根目录和 mcp/ 的 package.json，版本号取根目录的。不带 DSH 的 peer。
  * 用法：node scripts/pack-mcp.mjs --out <目录> [--bundle]
  * 在 <目录>/media-look-mcp/ 组好包，用 npm pack 打出发 npm 用的 tgz（不含依赖）。
@@ -9,14 +9,14 @@
 import { spawnSync } from 'node:child_process'
 import { createHash } from 'node:crypto'
 import { createReadStream, existsSync } from 'node:fs'
-import { cp, mkdir, readFile, rm, writeFile } from 'node:fs/promises'
-import { homedir, userInfo } from 'node:os'
-import { dirname, join, resolve } from 'node:path'
+import { cp, lstat, mkdir, mkdtemp, readFile, rename, rm, writeFile } from 'node:fs/promises'
+import { basename, dirname, join, resolve } from 'node:path'
 import { pipeline } from 'node:stream/promises'
 import { fileURLToPath } from 'node:url'
 import { gunzipSync } from 'node:zlib'
+import { localIdentityHits } from './privacy.mjs'
 
-export const PACKAGE_NAME = '@miint-sunny/media-look-mcp'
+export const PACKAGE_NAME = 'media-look-mcp'
 const REPOSITORY_BLOB = 'https://github.com/Miint-Sunny/dsh-media-look/blob/main/'
 const SOURCES = ['lib', 'docs/transcript-format.md', 'docs/transcript-format.en.md', 'mcp/server.js', 'mcp/runtime.js', 'mcp/cli.js', 'mcp/manage.js', 'scripts/install-ocr.mjs', 'scripts/ocr-install-lock.json', 'scripts/ocr-smoke.mjs', 'LICENSE', 'LICENSES', 'NOTICE']
 
@@ -34,6 +34,14 @@ export function mergeDependencies(...lists) {
     }
   }
   return Object.fromEntries(Object.entries(merged).sort(([a], [b]) => a.localeCompare(b)))
+}
+
+/** npm pack 不访问注册表，也不执行安装依赖的生命周期脚本。
+ * @param {string} out tgz 的输出目录。
+ * @returns {string[]} npm 参数。
+ */
+export function npmPackArguments(out) {
+  return ['pack', '--json', '--offline', '--ignore-scripts', '--pack-destination', out]
 }
 
 /**
@@ -58,7 +66,7 @@ function locate(name, dir, base) {
  * @param {Record<string,string>} dependencies 起点。
  * @returns {Promise<Map<string,{dir:string,version:string}>>} 顶层包名到目录和版本。
  */
-export async function productionPackages(base, dependencies) {
+async function productionPackages(base, dependencies) {
   const topLevel = new Map()
   const seen = new Set()
   const queue = Object.keys(dependencies).map(name => ({ name, from: base, optional: false }))
@@ -102,11 +110,50 @@ async function sha256(file) {
  * @returns {Promise<{dir:string,npmTarball:string,bundle?:{file:string,sha256:string}}>} 组好的包目录和产物路径。
  */
 export async function packMcp({ root, out, bundle }) {
+  await mkdir(out, { recursive: true })
+  const stage = await mkdtemp(join(out, '.pack-'))
+  const dir = join(out, 'media-look-mcp')
+  const marker = '.pack-output'
+  const inspect = path => lstat(path).catch(error => { if (error.code !== 'ENOENT') throw error })
+  try {
+    const built = await buildMcp({ root, out: stage, bundle })
+    const paths = [built.npmTarball, ...(built.bundle ? [built.bundle.file, built.bundle.file + '.sha256'] : []), built.dir]
+    const destination = path => join(out, basename(path))
+    const existing = await inspect(dir)
+    if (existing && (!existing.isDirectory() || await readFile(join(dir, marker), 'utf8').catch(() => '') !== PACKAGE_NAME)) {
+      throw Error(`无法确认 ${dir} 是上次打包的目录。请先移走该目录或选择其他输出位置。`)
+    }
+    await writeFile(join(built.dir, marker), PACKAGE_NAME)
+    const previous = [], published = []
+    let backup
+    try {
+      for (const path of paths) {
+        const target = destination(path)
+        if (await inspect(target)) {
+          // 旧输出可能含有用户补充的资料，保留备份。
+          backup ??= await mkdtemp(join(out, '.previous-'))
+          const saved = join(backup, basename(path))
+          await rename(target, saved)
+          previous.push([saved, target])
+        }
+        await rename(path, target)
+        published.push([target, path])
+      }
+    } catch (error) {
+      for (const [target, path] of published.reverse()) await rename(target, path)
+      for (const [saved, target] of previous.reverse()) await rename(saved, target)
+      throw error
+    }
+    return { dir, npmTarball: destination(built.npmTarball), ...(backup ? { backup } : {}),
+      ...(built.bundle ? { bundle: { ...built.bundle, file: destination(built.bundle.file) } } : {}) }
+  } finally { await rm(stage, { recursive: true, force: true }) }
+}
+
+async function buildMcp({ root, out, bundle }) {
   const rootPkg = JSON.parse(await readFile(join(root, 'package.json'), 'utf8'))
   const mcpPkg = JSON.parse(await readFile(join(root, 'mcp/package.json'), 'utf8'))
   const dependencies = mergeDependencies(rootPkg.dependencies, mcpPkg.dependencies)
   const dir = join(out, 'media-look-mcp')
-  await rm(dir, { recursive: true, force: true })
   const tracked = run('git', ['-C', root, 'ls-files', '-z', '--', ...SOURCES]).split('\0').filter(Boolean)
   for (const source of SOURCES) if (!tracked.some(file => file === source || file.startsWith(source + '/'))) throw new Error(`${source} 没有被 git 跟踪，不能打进包里`)
   for (const file of tracked) {
@@ -120,8 +167,10 @@ export async function packMcp({ root, out, bundle }) {
   const pkg = {
     name: PACKAGE_NAME,
     version: rootPkg.version,
+    mediaLookServerLease: 1,
     gitHead: head + (dirty ? '.dirty' : ''),
     description: mcpPkg.description,
+    keywords: mcpPkg.keywords,
     type: 'module',
     bin: { 'media-look-mcp': 'mcp/cli.js' },
     files: ['lib', 'docs', 'mcp', 'scripts', 'LICENSE', 'LICENSES', 'NOTICE', 'README.md', 'README.en.md'],
@@ -135,7 +184,7 @@ export async function packMcp({ root, out, bundle }) {
     publishConfig: { access: 'public' },
   }
   await writeFile(join(dir, 'package.json'), JSON.stringify(pkg, null, 2) + '\n')
-  const packed = JSON.parse(run('npm', ['pack', '--json', '--pack-destination', out], { cwd: dir, env: { ...process.env, npm_config_update_notifier: 'false' } }))
+  const packed = JSON.parse(run('npm', npmPackArguments(out), { cwd: dir, env: { ...process.env, npm_config_update_notifier: 'false' } }))
   const npmTarball = join(out, packed[0].filename)
   if (!bundle) return { dir, npmTarball }
 
@@ -148,7 +197,8 @@ export async function packMcp({ root, out, bundle }) {
     }
   }
   for (const [name, { dir: from }] of packages) await cp(from, join(dir, 'node_modules', name), { recursive: true, verbatimSymlinks: true })
-  const file = join(out, `media-look-mcp-${pkg.version}-${process.platform}-${process.arch}.tgz`)
+  const platform = process.platform === 'darwin' ? 'macos' : process.platform
+  const file = join(out, `media-look-mcp-${pkg.version}-${platform}-${process.arch}.tgz`)
   await rm(file, { force: true })
   // 系统的 tar 默认把文件属主的账号名写进每个文件头；属主一律写成 0、名字留空，安装包里才没有打包这台机器的账号名。
   run('tar', ['--uid', '0', '--gid', '0', '--uname', '', '--gname', '', '-czf', file, '-C', out, 'media-look-mcp'], { env: { ...process.env, COPYFILE_DISABLE: '1' } })
@@ -159,14 +209,13 @@ export async function packMcp({ root, out, bundle }) {
 }
 
 /**
- * 解压后的安装包里不能有打包这台机器的账号名和主目录路径（文件头、路径和文件内容都算）。有就报错，不让这个包发出去；报错里不写账号名本身。
+ * 解压后的安装包里不能有打包这台机器的账号名、主目录路径或本机名（文件头、路径和文件内容都算）。
+ * 复用 scripts/privacy.mjs 的检测规则；安装包自带第三方 node_modules，只拦本机身份两类规则，避免误报第三方文件里的示例路径。
  * @param {Buffer} tarBytes 解压后的 tar。
  */
 export function assertNoLocalAccount(tarBytes) {
-  const account = userInfo().username
-  for (const [what, value] of [['本机账号名', account], ['本机主目录路径', homedir()]]) {
-    if (value && tarBytes.includes(Buffer.from(value))) throw new Error(`安装包里有${what}，没有发出`)
-  }
+  const hits = localIdentityHits(tarBytes)
+  if (hits.length) throw new Error(`安装包里有本机账号名、主目录或本机名（${hits.join('、')}），没有发出`)
 }
 
 if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
@@ -179,6 +228,7 @@ if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.ur
   const out = resolve(args[outAt + 1])
   await mkdir(out, { recursive: true })
   const result = await packMcp({ root: resolve(dirname(fileURLToPath(import.meta.url)), '..'), out, bundle: args.includes('--bundle') })
+  if (result.backup) process.stdout.write(`旧输出备份：${result.backup}\n`)
   process.stdout.write(`包目录：${result.dir}\nnpm 包：${result.npmTarball}\n`)
   if (result.bundle) process.stdout.write(`安装包：${result.bundle.file}\nSHA-256：${result.bundle.sha256}\n`)
 }

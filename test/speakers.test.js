@@ -192,7 +192,7 @@ const SCRIPT = [
 ]
 
 /** 转写流程的脚手架：分段上限 100 秒、重叠 20 秒，假引擎标注说话人。fail 返回 true 的分段转写失败。 */
-async function flow({ durationSec = 240, fail = () => false, silence = async () => [{ start: 212, end: 240 }] } = {}) {
+async function flow({ durationSec = 240, script = SCRIPT, fail = () => false, silence = async () => [{ start: 212, end: 240 }] } = {}) {
   const { MediaLens } = await import('../lib/service.js')
   const { resolveConfig } = await import('../lib/dsh-config.js')
   const { Cache } = await import('../lib/cache.js')
@@ -213,7 +213,7 @@ async function flow({ durationSec = 240, fail = () => false, silence = async () 
     if (fail(chunk)) throw Error('提供方暂时出错')
     // 每次转写的编号顺序不同：第二次调用里 A 是 S02、B 是 S01。
     const label = call++ % 2 === 0 ? { A: 'S01', B: 'S02' } : { A: 'S02', B: 'S01' }
-    const segments = SCRIPT.filter(([start, end]) => end > chunk.start && start < chunk.end).map(([start, end, who, text]) => {
+    const segments = script.filter(([start, end]) => end > chunk.start && start < chunk.end).map(([start, end, who, text]) => {
       const cut = Math.min(end, chunk.end)
       return { start: start - chunk.start, end: cut - chunk.start, speaker: label[who], text: cut < end ? Array.from(text).slice(0, 5).join('') : text }
     })
@@ -312,4 +312,24 @@ test('feat#300 只看整份：第三个人出现在别的分段，前两段之�
   ] })
   const { alignment } = alignSpeakers(segments, leads, threeChunks)
   assert.deepEqual(alignment.boundaries, [{ at: 540, lead: true, linked: 1 }, { at: 1080, lead: true, linked: 0 }])
+})
+
+test('分段边界中点相交但文字不同的发言都保留在正文', () => {
+  const segments = [seg(535, 540, 'c0:S01', '同事说今天改期', 0), seg(534, 544, 'c1:S01', '请把会议材料发给我', 1)]
+  const result = mergeTranscript(undefined, { window: { start: 0, end: 1080 }, chunks, segments, gaps: [] }, 1080)
+  assert.deepEqual(result.segments.map(s => s.text).sort(), segments.map(s => s.text).sort())
+  assert.deepEqual(result.leads, [])
+})
+
+test('短尾段只有重叠部分的句子时标记新区间缺失，再次转写补齐', async () => {
+  const script = [[75, 80, 'A', '上一段的话']]
+  const { lens } = await flow({ durationSec: 88, script, silence: async () => [] })
+  const transcribe = () => lens.transcribe({ path: '/work/a.wav' }, { cwd: '/work' })
+  const first = await transcribe()
+  assert.equal(first.processingComplete, false)
+  assert.deepEqual(first.manifest.transcript.gaps.map(g => [g.start, g.end]), [[80, 88]])
+  script.push([81, 88, 'A', '重新识别的尾声'])
+  const second = await transcribe()
+  assert.equal(second.processingComplete, true)
+  assert.equal(second.manifest.transcript.segments.at(-1).text, '重新识别的尾声')
 })

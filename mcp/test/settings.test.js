@@ -448,3 +448,17 @@ test('Intel Mac 的配置页数据写明没有本机版面解析，文字行识�
     assert.deepEqual(capabilities, { screen: true, localAsr: true, localOcr: true, localLayout, iWork: true, pdf: true }, arch)
   }
 })
+
+for (const [path, cordis] of [
+  ['asr.openai.model', { asr: { openai: { models: { custom: { yuanPerMinute: 1 } } } } }],
+  ['ocr.cloud.openai.model', { ocr: { cloud: { openai: { prices: { custom: 1 } } } } }],
+]) {
+  test(path + ' 仅由 Cordis 提供单价时不能写入共享配置', async t => {
+    const h = await home(t)
+    const settings = createSettings({ home: h.dir, env: h.env, Schema, cordis })
+    const { version } = await settings.read()
+    await assert.rejects(settings.save({ changes: { [path]: 'custom' }, version }),
+      error => error.code === 'bad_config' && error.errors[path].code === 'invalid')
+    await assert.rejects(readFile(h.file), { code: 'ENOENT' })
+  })
+}

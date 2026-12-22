@@ -2,7 +2,21 @@
   "name": "media-look",
   "version": "0.0.1",
   "private": true,
-  "description": "media look 的 MCP 入口：为模型读取图片、视频、音频、网页、文档、文件夹和 ZIP 压缩包；macOS 上还能截取屏幕和窗口。",
+  "description": "media look for Claude Code, Codex and other MCP clients. Reads images, video, audio, web pages, documents, folders and ZIP archives for the model. On macOS it also captures the screen and windows. 为模型读取图片、视频、音频、网页、文档、文件夹和 ZIP 压缩包；macOS 上还能截取屏幕和窗口。",
+  "keywords": [
+    "mcp",
+    "mcp-server",
+    "model-context-protocol",
+    "claude-code",
+    "codex",
+    "video",
+    "audio",
+    "transcription",
+    "speech-to-text",
+    "ocr",
+    "pdf",
+    "vision"
+  ],
   "type": "module",
   "bin": {
     "media-look-mcp": "./cli.js"
@@ -17,6 +31,7 @@
     "@deepseek-ai/schemastery": "3.18.5",
     "@modelcontextprotocol/server": "2.4.0",
     "sharp": "0.35.5",
+    "smol-toml": "1.9.1",
     "zod": "4.6.7"
   },
   "repository": {

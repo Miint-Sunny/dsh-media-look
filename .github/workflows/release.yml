@@ -1,0 +1,62 @@
+# 推送 v<版本> 标签后：检查、打包，把两个包发到 npm，再建 GitHub Release。
+# npm 用 Trusted Publishing（OIDC），仓库里不存令牌。新的包要先由所有者手动发布一个测试版，
+# 再用 npm trust 把本仓库和 release.yml 登记为 trusted publisher；登记后 2 天内要由这里成功发布一次，否则作废。
+name: release
+
+on:
+  push:
+    tags: ['v*']
+
+permissions:
+  contents: write
+  id-token: write
+
+concurrency:
+  group: release
+  cancel-in-progress: false
+
+jobs:
+  release:
+    runs-on: macos-26
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 24
+          registry-url: https://registry.npmjs.org
+          package-manager-cache: false
+      - name: 标签与版本号一致，更新说明里有这一版
+        run: |
+          version="$(node -p 'require("./package.json").version')"
+          test "$GITHUB_REF_NAME" = "v$version"
+          mkdir -p out
+          awk -v head="## $version" '$0 == head { on = 1; next } /^## / { on = 0 } on' CHANGELOG.md > out/notes.md
+          test -s out/notes.md
+      - name: 安装依赖
+        run: |
+          npm ci --legacy-peer-deps --ignore-scripts
+          npm ci --prefix mcp --ignore-scripts
+      - name: 检查：打出的包内容正确，解开后能启动并查看图片
+        run: node --test test/package.test.mjs test/public-release.test.mjs test/pack-privacy.test.mjs test/install-hints.test.js mcp/test/standalone.test.js mcp/test/doctor-health.test.js
+      - name: 打包
+        run: |
+          npm pack --ignore-scripts --pack-destination out
+          node scripts/pack-mcp.mjs --out out
+      - name: 发布到 npm
+        run: |
+          version="${GITHUB_REF_NAME#v}"
+          for name in dsh-media-look media-look-mcp; do
+            if npm view "$name@$version" version > /dev/null 2>&1; then
+              echo "$name@$version 已在 npm 上，跳过"
+            else
+              npm publish "./out/$name-$version.tgz" --access public
+            fi
+          done
+      - name: 建 GitHub Release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          version="${GITHUB_REF_NAME#v}"
+          gh release create "$GITHUB_REF_NAME" --title "media look $version" --notes-file out/notes.md --verify-tag \
+            "out/dsh-media-look-$version.tgz" "out/media-look-mcp-$version.tgz"

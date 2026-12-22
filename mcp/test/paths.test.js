@@ -3,9 +3,11 @@ import { tempDir } from '../../test/support/temp-dir.js'
 import assert from 'node:assert/strict'
 import { mkdtemp, mkdir, writeFile, symlink, realpath } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
-import { join, win32 } from 'node:path'
+import { join, posix, win32 } from 'node:path'
 import Schema from '@deepseek-ai/schemastery'
+import { createConfig } from '../../lib/config.js'
 import { resolveLookConfig } from '../../lib/look/config.js'
+import { resolveMediaPath } from '../../lib/paths.js'
 import { createPathGuard } from '../../lib/look/paths.js'
 
 async function setup() {
@@ -91,6 +93,186 @@ test('禁止路径后来创建或更换链接目标时，读取、保存和目�
   assert.equal((await guard.resolve(join(a,'plain.txt'))).realPath,join(a,'plain.txt'))
 })
 
+test('默认拒绝主目录中的认证与提供方配置，像其他默认凭据一样可由 deniedPaths 覆盖', async () => {
+  const home = await realpath(await tempDir('media-look-sensitive-paths-'))
+  const paths = ['.pi/agent/auth.json', '.pi/agent/provider-profiles.json', '.config/muse/auth.json', '.codex/auth.json', '.dsh/.credentials.yaml', '.dsh/.env']
+    .map(path => join(home, path))
+  for (const path of paths) {
+    const parent = path.slice(0, path.lastIndexOf('/'))
+    await mkdir(parent, { recursive: true })
+    await writeFile(path, 'synthetic fixture')
+  }
+  const options = { Schema, home, dataDir: join(home, '.media-look'), file: 'fixture', platform: 'darwin', env: {} }
+  const guardFor = raw => {
+    const config = resolveLookConfig(raw, options)
+    return createPathGuard({ allowedRoots: [home], deniedPaths: config.deniedPaths, cwd: home, home, configFile: 'fixture', platform: 'darwin' })
+  }
+
+  const defaults = guardFor({})
+  for (const path of paths) await assert.rejects(defaults.resolve(path), { code: 'denied' }, path)
+
+  const explicitlyOverridden = guardFor({ deniedPaths: [] })
+  for (const path of paths) assert.equal((await explicitlyOverridden.resolve(path)).realPath, path)
+})
+
+test('POSIX 的公开媒体服务调用也拒绝 deniedPaths 里的文件', async () => {
+  const fs = {
+    realpath: async path => path,
+    stat: async () => ({ isFile: () => true, size: 3, mtimeMs: 1, dev: 1, ino: 2 }),
+  }
+  for (const platform of ['darwin', 'linux']) {
+    const scope = { cwd: '/work', allowedRoots: [] }
+    const options = { platform, deniedPaths: ['/work/private'], configFile: 'fixture' }
+    await assert.rejects(resolveMediaPath('/work/private/secret.wav', scope, fs, options), { code: 'denied' }, platform)
+    assert.equal(await resolveMediaPath('/work/public.wav', scope, fs, options), '/work/public.wav', platform)
+  }
+})
+
+test('默认拒绝 CODEX_HOME 与 DSH_HOME 指向的认证文件', async () => {
+  const home = '/Users/Fixture'
+  const codexHome = join(home, 'custom-codex')
+  const dshHome = join(home, 'custom-dsh')
+  const config = resolveLookConfig({}, {
+    Schema, home, dataDir: join(home, '.media-look'), file: 'fixture', platform: 'darwin',
+    env: { CODEX_HOME: codexHome, DSH_HOME: dshHome }, cwd: home,
+  })
+  const fakeFs = {
+    realpath: async path => path,
+    lstat: async () => ({ isSymbolicLink: () => false }),
+    stat: async () => ({ isFile: () => true, isDirectory: () => false, size: 1, mtimeMs: 0 }),
+  }
+  const guard = createPathGuard({ allowedRoots: [home], deniedPaths: config.deniedPaths, cwd: home, home, configFile: 'fixture', platform: 'darwin', fs: fakeFs })
+  for (const path of [join(codexHome, 'auth.json'), join(dshHome, '.env'), join(dshHome, '.credentials.yaml')]) {
+    await assert.rejects(guard.resolve(path), { code: 'denied' }, path)
+  }
+})
+
+function caseSensitiveFs(paths, insensitive) {
+  const entries = new Set(paths.map(path => posix.normalize(path)))
+  const missing = () => Object.assign(new Error('missing fixture path'), { code: 'ENOENT' })
+  const realpath = async path => {
+    const normalized = posix.normalize(path)
+    if (entries.has(normalized)) return normalized
+    if (insensitive) {
+      const found = [...entries].find(entry => entry.toLowerCase() === normalized.toLowerCase())
+      if (found) return found
+    }
+    throw missing()
+  }
+  return {
+    realpath,
+    lstat: async () => ({ isSymbolicLink: () => false }),
+    stat: async () => ({ isFile: () => false, isDirectory: () => true, size: 0, mtimeMs: 0 }),
+  }
+}
+
+test('resolveWritable 在 macOS 大小写不敏感路径上拒绝别名，但不误拒大小写敏感卷的不同文件', async () => {
+  const home = '/Users/Fixture'
+  const denied = join(home, '.pi', 'agent', 'auth.json')
+  const rootEntries = [home, join(home, '.pi'), join(home, '.pi', 'agent'), join(home, '.PI'), join(home, '.PI', 'agent')]
+  const insensitive = createPathGuard({ allowedRoots: [home], deniedPaths: [denied], cwd: home, home, configFile: 'fixture', platform: 'darwin',
+    fs: caseSensitiveFs(rootEntries.slice(0, 3), true) })
+  await assert.rejects(insensitive.resolveWritable(join(home, '.PI', 'agent', 'AUTH.JSON')), { code: 'denied' })
+
+  const sensitive = createPathGuard({ allowedRoots: [home], deniedPaths: [denied], cwd: home, home, configFile: 'fixture', platform: 'darwin',
+    fs: caseSensitiveFs(rootEntries, false) })
+  assert.equal(await sensitive.resolveWritable(join(home, '.PI', 'agent', 'AUTH.JSON')), join(home, '.PI', 'agent', 'AUTH.JSON'))
+})
+
+test('空白的 CODEX_HOME 和 DSH_HOME 不应把工作目录中的同名文件当作凭据拒绝', () => {
+  const home = '/Users/Fixture'
+  const cwd = '/work/my-project'
+  const config = resolveLookConfig({}, {
+    Schema, home, dataDir: join(home, '.media-look'), file: 'fixture', platform: 'darwin',
+    env: { CODEX_HOME: '', DSH_HOME: '' }, cwd,
+  })
+  for (const path of [join(cwd, 'auth.json'), join(cwd, '.env'), join(cwd, '.credentials.yaml')]) {
+    assert.equal(config.deniedPaths.includes(path), false, path)
+  }
+})
+
+test('CODEX_HOME 和 DSH_HOME 的波浪号主目录写法解析到用户主目录', () => {
+  const home = '/Users/Fixture'
+  const config = resolveLookConfig({}, {
+    Schema, home, dataDir: join(home, '.media-look'), file: 'fixture', platform: 'darwin',
+    env: { CODEX_HOME: '~/custom-codex', DSH_HOME: '~/custom-dsh' }, cwd: '/work/my-project',
+  })
+  for (const path of [
+    join(home, 'custom-codex', 'auth.json'),
+    join(home, 'custom-dsh', '.env'),
+    join(home, 'custom-dsh', '.credentials.yaml'),
+  ]) assert.ok(config.deniedPaths.includes(path), path)
+})
+
+test('resolveWritable 在大小写不敏感的挂载父卷下尊重大小写敏感子卷', async () => {
+  const mount = '/Volumes/CaseSensitive'
+  const home = join(mount, 'home')
+  const denied = join(home, '.pi', 'agent', 'auth.json')
+  const target = join(home, '.PI', 'agent', 'AUTH.JSON')
+  const directories = new Set([
+    '/', '/Volumes', mount, home,
+    join(home, '.pi'), join(home, '.pi', 'agent'),
+    join(home, '.PI'), join(home, '.PI', 'agent'),
+  ])
+  const files = new Set([denied])
+  const missing = path => Object.assign(new Error(`missing fixture path: ${path}`), { code: 'ENOENT' })
+  const resolveVolumePath = async input => {
+    const normalized = posix.normalize(input)
+    const parts = normalized.split('/').filter(Boolean)
+    if (parts[0]?.toLowerCase() === 'volumes') {
+      if (parts.length === 1) return '/Volumes'
+      if (parts[1]?.toLowerCase() === 'casesensitive') {
+        const canonical = posix.join(mount, ...parts.slice(2))
+        if (directories.has(canonical) || files.has(canonical)) return canonical
+      }
+    }
+    if (directories.has(normalized) || files.has(normalized)) return normalized
+    throw missing(input)
+  }
+  const fs = {
+    realpath: resolveVolumePath,
+    lstat: async path => {
+      const real = await resolveVolumePath(path)
+      return { isSymbolicLink: () => false, dev: real === '/Volumes' || real === '/' ? 1 : 2 }
+    },
+    stat: async path => {
+      const real = await resolveVolumePath(path)
+      return { isDirectory: () => directories.has(real), isFile: () => files.has(real), size: 1, mtimeMs: 0 }
+    },
+  }
+  const guard = createPathGuard({ allowedRoots: [home], deniedPaths: [denied], cwd: home, home, configFile: 'fixture', platform: 'darwin', fs })
+
+  assert.equal(await guard.resolveWritable(target), target)
+})
+
+test('POSIX 媒体服务保留 deniedPaths 内软链接的逻辑路径', async t => {
+  const root = await realpath(await tempDir('media-look-media-link-denied-'))
+  const denied = join(root, 'private')
+  const publicDir = join(root, 'public')
+  await mkdir(denied)
+  await mkdir(publicDir)
+  const target = join(publicDir, 'ok.wav')
+  await writeFile(target, 'fixture')
+  await symlink(target, join(denied, 'jump.wav'))
+  await symlink(publicDir, join(denied, 'sub'))
+  const scope = { cwd: root, allowedRoots: [root] }
+  const options = { platform: 'darwin', deniedPaths: [denied], configFile: 'fixture' }
+
+  await assert.rejects(resolveMediaPath(join(denied, 'jump.wav'), scope, undefined, options), { code: 'denied' })
+  await assert.rejects(resolveMediaPath(join(denied, 'sub', 'ok.wav'), scope, undefined, options), { code: 'denied' })
+})
+
+test('POSIX 媒体服务在 deniedPaths 非空时仍能读取带首尾空格的合法文件名', async t => {
+  const root = await realpath(await tempDir('media-look-media-spaces-'))
+  const denied = join(root, 'private')
+  await mkdir(denied)
+  const path = join(root, 'clip.wav ')
+  await writeFile(path, 'fixture')
+  const scope = { cwd: root, allowedRoots: [root] }
+
+  assert.equal(await resolveMediaPath(path, scope, undefined, { platform: 'darwin', deniedPaths: [denied], configFile: 'fixture' }), path)
+})
+
 test('Windows 拒绝凭据、SSH、浏览器数据和指向它们的别名，允许相邻路径', async () => {
   const home = 'C:\\Users\\Sample', dataDir = win32.join(home, '.media-look')
   const local = 'C:\\Redirected\\Local', roaming = 'C:\\Redirected\\Roaming', dsh = 'C:\\DSH'
@@ -173,7 +355,7 @@ test('Windows 拒绝本机链接指向的网络共享，在读取和保存前不
   const guard = createPathGuard({ allowedRoots: ['C:\\Work'], deniedPaths: [], cwd: 'C:\\Work', configFile: 'fixture', platform: 'win32', fs })
   await assert.rejects(guard.resolve('Remote\\notes.txt'), { code: 'denied' })
   await assert.rejects(guard.resolveWritable('Remote\\output.md'), { code: 'denied' })
-  assert.deepEqual(seen, ['C:\\Work'])
+  assert.deepEqual(seen, ['C:\\Work', 'C:\\Work'])
 })
 
 test('Windows 初始化工作区和禁止路径时也不跟随指向网络的链接', async () => {
@@ -189,5 +371,111 @@ test('Windows 初始化工作区和禁止路径时也不跟随指向网络的链
     cwd: linked, configFile: 'fixture', platform: 'win32', fs })
   await assert.rejects(guard.resolve('note.txt'), { code: 'denied' })
   assert.equal((await guard.resolve('C:\\Work\\note.txt')).realPath, 'C:\\Work\\note.txt')
-  assert.deepEqual(checked, ['C:\\Work', 'C:\\Work\\note.txt'])
+  assert.deepEqual(checked, ['C:\\Work', 'C:\\Work', 'C:\\Work\\note.txt'])
+})
+
+test('未挂载的额外允许目录不影响其他音视频路径，也不扩大授权', async () => {
+  const { root, allowed } = await setup()
+  const scope = { allowedRoots: [join(root, 'unmounted'), allowed] }
+  const path = join(allowed, 'audio.wav')
+  await writeFile(path, 'fixture')
+  assert.equal(await resolveMediaPath(path, scope), path)
+  await assert.rejects(resolveMediaPath(join(root, 'outside/b.png'), scope), /allowedRoots/)
+  await assert.rejects(resolveMediaPath(join(allowed, 'link.png'), scope, undefined, { deniedPaths: [join(allowed, 'private')] }), { code: 'denied' })
+})
+
+test('允许目录晚挂载或别名改指后，同一守卫按当前真实路径授权', async () => {
+  const root = await realpath(await tempDir('look-mount-'))
+  const alias = join(root, 'drive'), first = join(root, 'first'), second = join(root, 'second')
+  const guard = createPathGuard({ allowedRoots: [alias], deniedPaths: [], cwd: root, configFile: 'fixture' })
+  await assert.rejects(guard.resolve('drive/file.txt'), { code: 'not_found' })
+  for (const path of [first, second]) {
+    await mkdir(path)
+    await writeFile(join(path, 'file.txt'), 'ok')
+  }
+  await symlink(first, alias)
+  assert.equal((await guard.resolve('drive/file.txt')).realPath, join(first, 'file.txt'))
+  const { unlink } = await import('node:fs/promises')
+  await unlink(alias)
+  await symlink(second, alias)
+  await assert.rejects(guard.resolve('first/file.txt'), { code: 'outside_roots' })
+  assert.equal((await guard.resolve('drive/file.txt')).realPath, join(second, 'file.txt'))
+})
+
+for (const folder of ['cache/screens', 'downloads', 'cache/zip-entries']) {
+  test('MCP 不把替换后的自动输出目录授予读写权限：' + folder, { skip: process.platform === 'win32' }, async t => {
+    const { createRuntime } = await import('../runtime.js')
+    const { windowsZip } = await import('./fixtures/doc/windows-zip.js')
+    const { rename, unlink, readdir } = await import('node:fs/promises')
+    const home = await realpath(await tempDir('look-output-'))
+    const work = join(home, 'work'), other = join(home, 'other'), dataDir = join(home, 'data')
+    await mkdir(work)
+    await mkdir(other)
+    const input = join(work, 'file.txt'), outside = join(other, 'other.txt')
+    await writeFile(input, 'input')
+    await writeFile(outside, 'outside')
+    const config = resolveLookConfig({ offlineOnly: true, mcp: { allowedRoots: [work] } }, {
+      Schema, home, dataDir, env: {}, file: join(dataDir, 'config.json'),
+    })
+    const runtime = await createRuntime({ config, warn: () => {} })
+    t.after(() => runtime.close())
+    const { service } = runtime, root = join(dataDir, folder)
+    assert.equal((await service.look({ target: outside })).code, 'outside_roots')
+    await writeFile(join(root, 'before.txt'), 'before')
+    assert.equal((await service.look({ target: join(root, 'before.txt') })).kind, 'doc')
+    await rename(root, root + '-old')
+    await symlink(other, root, 'dir')
+    const read = await service.look({ target: outside })
+    const saveTo = join(other, 'result.md')
+    const written = await service.fetch({ target: input, saveTo })
+    assert.deepEqual([read.code, written.code], ['outside_roots', 'outside_roots'])
+    assert.deepEqual(await readdir(other), ['other.txt'])
+    assert.equal((await service.look({ target: join(root, 'other.txt') })).code, 'outside_roots')
+    if (folder === 'cache/zip-entries') {
+      const target = join(work, 'test.zip')
+      await writeFile(target, windowsZip([{ name: 'entry.txt', data: 'test', method: 0 }]))
+      assert.equal((await service.zoom({ target, at: 'item1' })).kind, 'error')
+      assert.deepEqual(await readdir(other), ['other.txt'])
+    }
+    await unlink(root)
+    await mkdir(root)
+    await writeFile(join(root, 'changed.txt'), 'changed')
+    assert.equal((await service.look({ target: join(root, 'changed.txt') })).code, 'outside_roots')
+    assert.equal((await service.fetch({ target: input, saveTo: join(root, 'copy.md') })).code, 'outside_roots')
+    assert.equal((await service.look({ target: input })).kind, 'doc')
+    const allowedCopy = join(work, 'copy.md')
+    assert.notEqual((await service.fetch({ target: input, saveTo: allowedCopy })).kind, 'error')
+    assert.ok((await readdir(work)).includes('copy.md'))
+  })
+}
+
+test('截图和下载存储不向改指的自动目录创建子目录，也不清理换入的文件', { skip: process.platform === 'win32' }, async () => {
+  const { createScreenStore } = await import('../../lib/look/screen.js')
+  const { createDownloadIo } = await import('../../lib/download-io.js')
+  const { rename, readdir } = await import('node:fs/promises')
+  const home = await realpath(await tempDir('look-output-store-'))
+  const other = join(home, 'other')
+  await mkdir(other)
+  const screen = createScreenStore({ dir: join(home, 'screens'), ttlMs: 1 })
+  await screen.path()
+  const config = createConfig(Schema).resolveConfig({ download: { dir: join(home, 'downloads') } })
+  const download = createDownloadIo(config, { run: () => assert.fail('不应执行下载器') })
+  await download.initialize()
+  for (const dir of [screen.dir, download.root]) {
+    await rename(dir, dir + '-old')
+    await symlink(other, dir)
+  }
+  const results = await Promise.allSettled([screen.path(), download.download({ id: 'sample', url: 'https://b23.tv/fixture' }, 720)])
+  assert.deepEqual(results.map(result => result.reason?.code), ['outside_roots', 'outside_roots'])
+  const saved = join(other, '1730000000000-00000000-0000-4000-8000-000000000000')
+  const { utimes, readFile } = await import('node:fs/promises')
+  await mkdir(saved)
+  const file = join(saved, 'screenshot.png')
+  await writeFile(file, 'keep')
+  await utimes(file, 1, 1)
+  await utimes(saved, 1, 1)
+  await screen.cleanup()
+  assert.equal(await readFile(file, 'utf8'), 'keep')
+  await assert.rejects(download.removeIncomplete({ id: 'sample' }), { code: 'outside_roots' })
+  assert.deepEqual(await readdir(other), ['1730000000000-00000000-0000-4000-8000-000000000000'])
 })

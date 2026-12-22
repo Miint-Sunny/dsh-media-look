@@ -56,6 +56,40 @@ test('用电池有网：先云端，本地作备用，并提示耗电', async ()
   assert.match(route.notes.join('\n'), /耗电/)
 })
 
+test('日语自动路由跳过 MiMo，沿用本机或配置过的兼容云端备用', async () => {
+  for (const language of ['ja', 'ja-JP']) {
+    for (const router of [{}, { runLocation: 'cloud' }]) {
+      const config = configOf({ router, fallback: ['mimo'] })
+      for (const power of ['battery', 'ac']) {
+        const route = await routeAsr({ config, language, platform: 'darwin',
+          environment: fakeEnvironment({ power }), durationSeconds: 120,
+          speed: { estimate: async () => ({ seconds: 90, notes: [] }) } })
+        assert.equal(route.args.prefer, 'moss')
+        assert.equal(route.args.fallback.includes('mimo'), false)
+        assert.equal(route.args.adaptiveCloud, undefined)
+      }
+    }
+  }
+  const config = configOf({ fallback: ['mimo', 'gemini'] })
+  const route = await routeAsr({ config, language: 'ja', platform: 'darwin', environment: fakeEnvironment({ power: 'battery' }) })
+  assert.equal(route.args.prefer, 'gemini')
+  assert.deepEqual(route.args.fallback, ['moss'])
+})
+
+test('日语显式指定兼容引擎可用，指定 MiMo 时在探测网络之前给出修正方法', async () => {
+  const config = configOf({})
+  const environment = { power: async () => 'ac', online: async () => assert.fail('不应探测网络') }
+  await assert.rejects(routeAsr({ config, language: 'ja', engine: 'mimo', environment, platform: 'darwin' }),
+    error => error.code === 'unsupported' && /moss|openai|gemini/.test(error.message))
+  for (const engine of ['moss', 'openai', 'gemini']) {
+    const route = await routeAsr({ config, language: 'ja', engine, platform: 'darwin', environment: fakeEnvironment() })
+    assert.equal(route.args.engine, engine)
+  }
+  const windows = await routeAsr({ config, language: 'ja', platform: 'win32', environment: fakeEnvironment({ power: 'battery' }) })
+  assert.equal(windows.transcribe, false)
+  assert.equal(windows.args.prefer, undefined)
+})
+
 test('接电没网：只用本地，fallback 去掉云端', async () => {
   const config = configOf({ fallback: ['openai', 'parakeet'] })
   const route = await routeAsr({ config, environment: fakeEnvironment({ online: false }), language: 'zh' })

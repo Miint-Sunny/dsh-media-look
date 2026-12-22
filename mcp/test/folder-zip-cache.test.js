@@ -163,3 +163,15 @@ test('解压条目最后一次使用超过保留期后清理，期间再次使�
   await cleanupZipEntries(root, { ttlMs: 3600_000 })
   assert.deepEqual(await outputs(), [], '超过保留期的条目删除')
 })
+
+test('等长改写解压副本后重新查看原 ZIP，不覆盖修改稿', async t => {
+  const { service, target, tmpDir, outputs } = await setup(t)
+  const read = () => service.zoom({ target, at: 'item1' })
+  await read()
+  const modified = join(zipEntriesDir(tmpDir), (await outputs())[0])
+  await fs.writeFile(modified, 'bravo')
+  assert.match((await read()).material.join(' '), /alpha/)
+  assert.equal(await fs.readFile(modified, 'utf8'), 'bravo')
+  assert.match((await read()).material.join(' '), /alpha/)
+  assert.equal((await outputs()).length, 2)
+})

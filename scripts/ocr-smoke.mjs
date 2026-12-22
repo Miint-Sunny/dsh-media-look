@@ -6,6 +6,7 @@ import { createRequire } from 'node:module'
 import { createServer } from 'node:net'
 import { homedir, tmpdir } from 'node:os'
 import { dirname, join, resolve } from 'node:path'
+import { realpathSync } from 'node:fs'
 import { pathToFileURL } from 'node:url'
 import { promisify } from 'node:util'
 import { createConfig } from '../lib/config.js'
@@ -144,20 +145,10 @@ async function run() {
   }
   const root=option('--root')??join(homedir(),'.media-look','ocr'), dir=option('--out')??join(root,'bench','installation-smoke')
   if (args.length!==1 || !modes.includes(args[0])) throw Error(usage)
-  const mode=args[0].slice(2), temp=await mkdtemp(join(tmpdir(),'ocr-smoke-'))
+  const mode=args[0].slice(2)
   await mkdir(dir,{recursive:true,mode:0o700})
   const report=[]
   let ocr, paddle, paddleSettings
-  if (mode==='line') ocr=createLocalOcr({config:{cache:{dir:join(temp,'cache'),maxGB:0.5},ocr:{minScore:0.6,lowScoreRatio:0.3,maxInputPixels:16000000,
-    local:{python:join(root,'venv','bin','python'),modelsDir:join(root,'paddlex'),engine:'onnxruntime',model:'small',retryModel:'small',idleSeconds:300,timeoutSeconds:120}}},
-    logger:{warn:message=>console.error(message)}})
-  if (mode==='paddle-vl') {
-    // 门槛和插件用同一组默认值：从配置定义里取，只把四个路径换到 --root 下。
-    const defaults=createConfig(loadPeer('@deepseek-ai/schemastery')).resolveConfig({})
-    paddleSettings={...defaults.ocr.layout['paddle-vl'],python:join(root,'paddle-vl','venv','bin','python'),serverPython:join(root,'vlm-venv','bin','python'),
-      modelDir:join(root,'paddle-vl','models','PaddleOCR-VL-1.8'),layoutModelDir:join(root,'paddle-vl','models','PP-DocLayoutV3')}
-    paddle=createPaddleVl({settings:paddleSettings,killGraceMs:defaults.process.killGraceMs,tmpDir:join(temp,'paddle-vl'),logger:{warn:message=>console.error(message)}})
-  }
   async function record(row, failure) {
     report.push(row)
     await writeFile(join(dir,mode+'-results.json'),JSON.stringify(report,null,2)+'\n',{mode:0o600})
@@ -183,7 +174,18 @@ async function run() {
       blocks:r.blocks.length,calls:r.calls,passed:normalize(r.text).includes(normalize(expected)) && boxed && calls},
     'paddle-vl '+lang+' 门槛未通过：预期「'+expected+'」，识别「'+r.text+'」，块 '+r.blocks.length+' 个，块请求 '+JSON.stringify(r.calls))
   }
+  const temp=await mkdtemp(join(tmpdir(),'ocr-smoke-'))
   try {
+    if (mode==='line') ocr=createLocalOcr({config:{cache:{dir:join(temp,'cache'),maxGB:0.5},ocr:{minScore:0.6,lowScoreRatio:0.3,maxInputPixels:16000000,
+      local:{python:join(root,'venv','bin','python'),modelsDir:join(root,'paddlex'),engine:'onnxruntime',model:'small',retryModel:'small',idleSeconds:300,timeoutSeconds:120}}},
+      logger:{warn:message=>console.error(message)}})
+    if (mode==='paddle-vl') {
+      // 门槛和插件用同一组默认值：从配置定义里取，只把四个路径换到 --root 下。
+      const defaults=createConfig(loadPeer('@deepseek-ai/schemastery')).resolveConfig({})
+      paddleSettings={...defaults.ocr.layout['paddle-vl'],python:join(root,'paddle-vl','venv','bin','python'),serverPython:join(root,'vlm-venv','bin','python'),
+        modelDir:join(root,'paddle-vl','models','PaddleOCR-VL-1.8'),layoutModelDir:join(root,'paddle-vl','models','PP-DocLayoutV3')}
+      paddle=createPaddleVl({settings:paddleSettings,killGraceMs:defaults.process.killGraceMs,tmpDir:join(temp,'paddle-vl'),logger:{warn:message=>console.error(message)}})
+    }
     if (paddle) {
       const check=await paddle.available()
       if (!check.ok) throw Error(check.reason)
@@ -209,7 +211,13 @@ async function run() {
       const check=await checkWorkerRule(paddleSettings.python,temp)
       await record({group:'sandbox',...check},'PaddleOCR-VL worker 的沙箱规则门槛未通过：'+JSON.stringify(check.targets))
     }
-  } finally {await ocr?.close();await paddle?.close();await rm(temp,{force:true,recursive:true})}
+  } finally {
+    try { await ocr?.close() }
+    finally {
+      try { await paddle?.close() }
+      finally { await rm(temp,{force:true,recursive:true}) }
+    }
+  }
   console.log(JSON.stringify(report,null,2))
 }
-if (process.argv[1] && import.meta.url===pathToFileURL(resolve(process.argv[1])).href) run().catch(e=>{console.error(e.message);process.exitCode=1})
+if (process.argv[1] && realpathSync(process.argv[1]) === realpathSync(import.meta.filename)) run().catch(e=>{console.error(e.message);process.exitCode=1})

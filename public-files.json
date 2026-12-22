@@ -11,6 +11,7 @@
     "ui-guard.json",
     "docs/installation.md",
     "docs/installation.en.md",
+    "docs/media",
     "scripts/ocr-bench.mjs",
     "scripts/ocr-bench-synthetic.mjs",
     "scripts/ocr-bench-paddle-vl.mjs",
@@ -24,7 +25,8 @@
     "scripts/pack-mcp.mjs",
     "scripts/test.mjs",
     "scripts/privacy.mjs",
-    "public-files.json"
+    "public-files.json",
+    "CHANGELOG.md"
   ],
   "packageFiles": {
     ".": [
