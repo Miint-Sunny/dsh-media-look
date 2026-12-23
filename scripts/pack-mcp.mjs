@@ -202,7 +202,8 @@ async function buildMcp({ root, out, bundle }) {
   await rm(file, { force: true })
   // 系统的 tar 默认把文件属主的账号名写进每个文件头；属主一律写成 0、名字留空，安装包里才没有打包这台机器的账号名。
   run('tar', ['--uid', '0', '--gid', '0', '--uname', '', '--gname', '', '-czf', file, '-C', out, 'media-look-mcp'], { env: { ...process.env, COPYFILE_DISABLE: '1' } })
-  assertNoLocalAccount(gunzipSync(await readFile(file)))
+  // GitHub 托管的机器上没有打包者的身份，账号名 runner 又是常用词，在那里查只会误报。
+  if (process.env.RUNNER_ENVIRONMENT !== 'github-hosted') assertNoLocalAccount(gunzipSync(await readFile(file)))
   const digest = await sha256(file)
   await writeFile(file + '.sha256', `${digest}  ${file.split('/').pop()}\n`)
   return { dir, npmTarball, bundle: { file, sha256: digest } }
