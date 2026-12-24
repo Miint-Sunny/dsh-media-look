@@ -27,7 +27,9 @@ Reopen the App and check the installation on the Plugins page.
 
 ### Update
 
-Open the media look details on the Plugins page and click **Update**.
+Open the media look details on the Plugins page and click **Update**. If you also installed the MCP server, run `npm install -g media-look-mcp@latest`.
+
+If you use the DSH plugin and the MCP server, update both to the same version. If you use only one, update just that one. Restart any sessions still running after the update. Version 0.4.0 can overwrite the “Not transcribed” markers in exported transcripts and subtitles. If you used both versions, reopen the recording or video with the new version and check the exported files.
 
 Versions up to 0.3.0 that you installed from a `.tgz` link are named `@miint-sunny/dsh-media-look`. Uninstall that one first, then install `dsh-media-look` as described above. Your settings and cache in `~/.media-look/` are not affected.
 

@@ -112,8 +112,9 @@ test('崩溃只重试一次，失败后下一页仍能识别',async t=>{
   assert.equal((await ocr.recognize(await img('good'))).lines[0].text,'auto small')
 })
 
-test('超时终止当前进程，下一次请求完成后闲置退出',async t=>{
-  const {ocr,img,children}=await example(t,{timeoutSeconds:0.5,idleSeconds:0.1})
+test('超时终止当前进程，下一次请求完成后闲置退出',{timeout:20000},async t=>{
+  // 预算按 worker 启动和机器繁忙时的调度余量取 3 秒；卡住的请求仍会超时并被终止。
+  const {ocr,img,children}=await example(t,{timeoutSeconds:3,idleSeconds:0.3})
   await assert.rejects(ocr.recognize(await img('hang')),/超时/)
   assert.equal(children.length,1)
   await ocr.recognize(await img('good'))

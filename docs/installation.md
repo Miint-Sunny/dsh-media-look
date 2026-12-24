@@ -27,7 +27,9 @@ dsh plugin --profile desktop add dsh-media-look
 
 ### 更新
 
-在「插件」页打开 media look 的详情，点「更新」。
+在「插件」页打开 media look 的详情，点「更新」。如果还安装了 MCP 入口，请运行 `npm install -g media-look-mcp@latest`。
+
+同时使用 DSH 插件和 MCP 入口时，请将两者都更新到同一版本。只安装了一个入口时，更新该入口即可。更新后，请重启仍在运行的会话。0.4.0 重新导出底稿和字幕时会覆盖“未转写”标记。如果混用过两个版本，请用新版重新查看该录音或视频，再核对导出的文件。
 
 0.3.0 以前用 `.tgz` 链接装的版本叫 `@miint-sunny/dsh-media-look`：先卸载它，再按上面的步骤安装 `dsh-media-look`。设置和缓存在 `~/.media-look/`，不受影响。
 

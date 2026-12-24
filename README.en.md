@@ -28,7 +28,9 @@ speech transcribe /System/Library/Sounds/Glass.aiff --engine moss --backend mlx
 
 Searching text in scans and photos needs [local text recognition](#local-ocr-and-layout-parsing), about 2.8 GB. You can also skip these until you need them: when something is missing, the tool gives the model the exact command to run, and the model asks you first.
 
-**Does it upload anything?** Not without a cloud key. In DeepSeek Harness it uses the keys you already have under Settings → Models by default: on battery power, or when the local model is missing or too slow, audio goes to Xiaomi (MiMo) for transcription and page images go to Google (Gemini) for text recognition, up to about ¥10 a day. Results say where the data went and the estimated cost. To keep everything on your computer, turn on **Local-only processing** in the media look settings. The images and text the tools read go to the model you are using.
+**Does it upload anything?** In Auto mode, media look may send audio or page images to Google (Gemini) for paid processing when online and running on battery, or when local processing fails or takes too long. With keys from the DeepSeek Harness Models page, it asks before the first upload to each recipient. A dedicated key file requires no prompt. To disable cloud processing, online page loads, archive lookups and video downloads, turn on **Local-only processing**. You can still read cached page text until it expires. Tool results, including images and text, still go to your session model.
+
+**Updating**  If you use the DSH plugin and the MCP server, update both to the same version. If you use only one, update just that one. Restart any sessions still running after the update. Version 0.4.0 can overwrite the “Not transcribed” markers in exported transcripts and subtitles. If you used both versions, reopen the recording or video with the new version and check the exported files.
 
 In DeepSeek Harness, install only the plugin. Do not also connect the MCP server, or the same tools appear twice. For updates, uninstalling and troubleshooting, see the [installation guide](https://github.com/Miint-Sunny/dsh-media-look/blob/main/docs/installation.en.md).
 
@@ -60,7 +62,7 @@ The video, report and receipt were made for this demo. The images, transcripts a
 
 ## Requirements
 
-- **DeepSeek Harness**: `>=0.3.0-rc.1 <0.4.0-0` (see `engines.dsh` in `package.json`; versions outside this range do not load the plugin). Verified on 0.3.0-rc.4. The plugin uses the App's runtime.
+- **DeepSeek Harness**: `>=0.3.0-rc.1 <0.4.0-0` (see `engines.dsh` in `package.json`; versions outside this range do not load the plugin). Verified on 0.3.0-rc.5. The plugin uses the App's runtime.
 - **MCP entry**: Mac only for now.
 - **System**: verified on Apple silicon Macs. Intel Macs do not support local layout parsing and other features are unverified. On Windows, use the DeepSeek Harness plugin; transcription and text recognition go to the cloud. What has and has not been verified is under [Known limitations](#known-limitations).
 - **Web pages**: fetched directly. Browser rendering uses a local Chrome or Edge installation.
@@ -103,13 +105,25 @@ Video download is limited to the sites in `download.allowedHosts`; the default i
 
 Each result contains the type and basic information, the extracted text, images, next calls you can copy, and the elapsed time. For long tasks such as long-video transcription or downloads, the MCP entry returns "running in the background" after 40 seconds; call again with the same arguments to get the result. The DSH entry waits for the task to finish.
 
-When a transcript exceeds `look.budget.textChars` (6,000 characters by default), the result says up to which time it was returned, and the first next step is the `look_zoom` call that continues from there. With engines that label speakers (MOSS, MOSS Pro, Gemini), each transcription chunk also transcribes the last 60 seconds of the previous chunk (`audio.speakerOverlapSeconds`; 0 turns this off), and speaker numbers are unified as S1, S2… from the sentences both chunks transcribed. A speaker who says nothing in an overlap may get a new number in the next chunk; the result says so. When every chunk has at most two speakers (a two-person conversation) and only one of them matches across a boundary, the other is taken to be the same speaker by elimination, and the result says this was inferred; a third speaker in any chunk turns this off. When a download exceeds the duration or size limit, the error gives the video's duration or estimated size, the limit and its setting (`download.maxDurationMinutes`, `download.maxFileMB`).
+When a transcript exceeds `look.budget.textChars` (6,000 characters by default), the result says up to which time it was returned, and the first next step is the `look_zoom` call that continues from there. Each call keeps the original end time. If a single sentence exceeds the limit, read the full sentence in the transcript file.
+
+With engines that label speakers (MOSS, MOSS Pro, Gemini), each transcription chunk also transcribes the last 60 seconds of the previous chunk (`audio.speakerOverlapSeconds`; 0 turns this off), and speaker numbers are unified as S1, S2… from the sentences both chunks transcribed. A speaker who says nothing in an overlap may get a new number in the next chunk; the result says so. When every chunk has at most two speakers (a two-person conversation) and only one of them matches across a boundary, the other is taken to be the same speaker by elimination, and the result says this was inferred; a third speaker in any chunk turns this off. When a download exceeds the duration or size limit, the error gives the video's duration or estimated size, the limit and its setting (`download.maxDurationMinutes`, `download.maxFileMB`).
+
+When you switch engines in `look_zoom`, media look transcribes only the parts that need another pass within the requested range. If either boundary falls inside a sentence, the result flags two versions and shows the new one. As long as the recording and settings stay the same, the suggested `look_zoom` call continues that version without transcribing or uploading the audio again. If you replace the recording, view the new file again instead of reusing an earlier call, which counts as a new request and can upload the new audio. The transcript file, subtitles and subsequent searches keep the original.
+
+If transcription is incomplete, `look`, `look_zoom` and `look_find` list the missing times, the cause and what to do next. Searches cover only the available material. If there is no dialogue to search, the result explains why.
+
+For a timestamp such as `1:20`, `look_find` uses the media duration to locate the time range without transcribing or uploading audio. Follow the `look_zoom` step to review dialogue and frames. Keyword searches can transcribe missing audio according to your settings. Cloud engines upload audio and incur charges.
+
+Audio and video searches report the total number of matches and list up to four time ranges by default (`locate.maxWindows`). If there are more matches, the next step gives a time range to review them.
+
+An incomplete `transcript.md` starts with a notice. Both the transcript and `transcript.srt` mark missing passages at their original times and explain why they are missing. Check the “Not transcribed” markers before treating a transcript as complete. Keep the notice and timestamps in both verbatim and edited transcripts until the gaps are filled. Silence does not count as a gap.
 
 Both entries carry a usage guide for the model (`lib/look/guide.js`): the DSH entry registers it as the skill `media-look`, which the model reads when needed; the MCP entry sends it to the client as server instructions on connect. It covers looking first and then following the next steps, handing video-site links to media look for download, handling limits as the error says, reading long transcripts range by range, choosing a transcription engine, and how speaker numbers are unified and where they may not be.
 
 ## Screen and windows
 
-`look(target="screen")` captures the main display and `screen:2` the second one. `look(target="window")` lists visible windows and `window:3` captures the third. It uses the system `screencapture` (macOS only). The screenshot is returned to the current session's model and kept in the cache for 24 hours; it is not sent to any other service.
+`look(target="screen")` captures the main display and `screen:2` the second one. `look(target="window")` lists visible windows and `window:3` captures the third. It uses the system `screencapture` (macOS only). The session model receives the screenshot, which stays in the cache for 24 hours by default. On that cached path, `look_find` searches text locally. Recognition of the whole image or a region also stays local, even in Cloud first mode. Uploading the screenshot or region for paid analysis requires an explicit `assist="cloud"` and permission to upload. Recognized text is cached for `cache.ttlDays` (14 days by default).
 
 macOS Screen Recording permission is required. In System Settings → Privacy & Security → Screen & System Audio Recording, enable it for the app that runs media look (DeepSeek Harness for the DSH entry; for the MCP entry, the app that starts the MCP client, such as Terminal), then reopen that app. The setting "Allow viewing the screen and windows" (`look.screen.enabled`) is on by default.
 
@@ -118,8 +132,8 @@ macOS Screen Recording permission is required. In System Settings → Privacy & 
 The session model first looks at page images and any existing text. To search text or read formulas, tables or figures, request help with the `assist` argument:
 
 - `assist="ocr"`: extracts text. The local PaddleOCR returns text per line with line boxes. `look_find` does this automatically for scanned pages.
-- `assist="layout"`: parses formulas, tables and figures with positions. Local layout engines are tried in the order of `ocr.layout.engines`: PaddleOCR-VL-1.8 first by default, then LightOnOCR-3 when it is not installed or fails. The cloud is used when no local engine returns a result.
-- `assist="cloud"`: re-reads the page using the cloud only, for when the local result is wrong.
+- `assist="layout"`: parses formulas, tables and figures with positions. Local layout engines are tried in the order of `ocr.layout.engines`: PaddleOCR-VL-1.8 first by default, then LightOnOCR-3 when it is not installed or fails. If both fail, cloud fallback requires your settings and upload permission to allow it.
+- `assist="cloud"`: requests cloud analysis when the local result is wrong. This parameter cannot grant upload permission.
 
 ```text
 look(target="/docs/paper.pdf")
@@ -128,7 +142,7 @@ look_zoom(target="/docs/paper.pdf", at="p3@0,0.4,1,0.35", assist="layout")
 look_find(target="/docs/paper.pdf", query="deadline")
 ```
 
-When the session model does not accept image input, viewing a single page runs layout parsing automatically. One active search recognises at most 50 more pages (`ocr.maxPagesPerCall`); if pages remain, the result gives a call to continue. Local text recognition and local layout parsing are macOS only (layout parsing requires Apple silicon); Windows uses cloud engines. Pages, Keynote and Numbers are macOS only and are exported through the matching app; the first use may ask for permission in System Settings → Privacy & Security → Automation.
+When the session model does not accept image input, viewing a single page runs layout parsing automatically. One active search recognises at most 50 more pages (`ocr.maxPagesPerCall`); if pages remain, the suggested follow-up call keeps the language you specified. Local text recognition and local layout parsing are macOS only (layout parsing requires Apple silicon); Windows uses cloud engines. Pages, Keynote and Numbers are macOS only and are exported through the matching app; the first use may ask for permission in System Settings → Privacy & Security → Automation.
 
 ## Installing the local models
 
@@ -189,14 +203,14 @@ The interpreter and model paths default to `ocr/` in the data directory (the Pad
 
 ## Settings
 
-DSH entry: Plugins → media look, with three tabs: "Local and cloud", "Quota" and "Web". Settings are stored in `config.json` in the data directory and shared by both entries. Every field is validated before saving, and if one fails nothing is written. The previous file is kept as `config.json.prev`, and a damaged config can be restored from the page. The DSH entry reloads with the new settings when no call or background task is running; the MCP entry reads them at its next start.
+DSH entry: Plugins → media look, with three tabs: "Local and cloud", "Quota" and "Web". Settings are stored in `config.json` in the data directory and shared by both entries. Every field is validated before saving, and if one fails nothing is written. The previous file is kept as `config.json.prev`, and you can restore it on this page if the config is damaged. If either file changes while the page is open, reload the page before restoring. The DSH entry reloads with the new settings when no call or background task is running; the MCP entry reads them at its next start.
 
 The data directory is `~/.media-look` by default; the environment variable `MEDIA_LOOK_HOME` changes it. It holds `config.json`, `cache/` (caches and the cost ledger), `private/` (cookie copies and the MCP key file; never read as media), `sources.jsonl` (list of downloaded video sources), `ocr/` (local OCR) and `web-social/` (stop records and rate counts of Weibo and Xiaohongshu reading).
 
 | Setting | Default | Notes |
 | --- | --- | --- |
 | Run location (`router.runLocation`, `ocr.runLocation`, `ocr.layout.runLocation`) for transcription, text recognition and layout parsing | Auto | "Local only" never sends cloud requests; "Cloud first" uses the cloud when online, and falls back to local on platforms with local engines when offline, without a key, or over the daily limit; on Windows, transcription, text recognition and layout parsing use cloud engines |
-| Local processing only (`offlineOnly`) | Off | Refuses all cloud requests (transcription, text recognition, web archive); overrides the item above. On Windows, turning this on disables cloud transcription and text recognition, LibreOffice conversion and PDF page images; PDF text reading is verified, and modern Office formats (DOCX, XLSX, PPTX) have a direct text-reading path (untested on Windows) |
+| Local processing only (`offlineOnly`) | Off | Overrides run locations. Disables cloud transcription, cloud text recognition and layout analysis, online page loads, archive lookups and video downloads. You can still read cached page text until it expires. On Windows, turning this on disables cloud transcription and text recognition, LibreOffice conversion and PDF page images; PDF text reading is verified, and modern Office formats (DOCX, XLSX, PPTX) have a direct text-reading path (untested on Windows) |
 | Key source (`dsh.keySource`) | DSH Models page | DSH entry only: `models` uses the API keys and base URLs on the DSH Models page; `file` uses the key file shared with media look in Claude Code and Codex; see Cloud engines below |
 | Preferred layout engine (`ocr.layout.engines`) | PaddleOCR-VL-1.8 | Shown only when both local layout engines are installed; the chosen engine is tried first, and the other one is used when it is not installed or fails. With one engine listed in the config file, only that one is used |
 | Layout engine idle release (`ocr.layout.idleSeconds`) | 300 seconds | A local layout engine exits after being idle this long and frees its memory (PaddleOCR-VL uses about 5 GB while running); the note on the settings page shows this value |
@@ -204,10 +218,11 @@ The data directory is `~/.media-look` by default; the environment variable `MEDI
 | Daily cloud cost limit (`cloud.maxCostPerDay`) | 10 CNY / day | An estimate; the provider's bill is authoritative |
 | Daily upload minutes (`cloud.maxMinutesPerDay`) | 30 minutes | Audio/video length uploaded for cloud transcription |
 | Time zone (`cloud.timeZone`) | System time zone | Resets at 00:00 |
-| Cloud transcription engine (`router.cloudAsr`) | MiMo | Preferred in Auto mode on battery while online |
+| Cloud transcription engine (`router.cloudAsr`) | Gemini | Used for cloud-first transcription and cloud fallback in Auto mode |
 | Local slow-task threshold (`router.slowSeconds`) | 40 seconds | On power, tasks estimated to take longer may use the cloud |
-| Readable folders (`allowedRoots`, `mcp.allowedRoots`) | DSH workspace; home folder for MCP | Other places are unreadable; folders the plugin writes (screenshots, downloads, extracted entries) are always readable |
-| Never-read paths (`deniedPaths`) | `~/.ssh`, `~/.dsh/.credentials.yaml`, `~/Library/Cookies`, etc. | Never read, including symlinks pointing there |
+| Readable folders (`allowedRoots`, `mcp.allowedRoots`) | DSH workspace; home folder for MCP | Other places are unreadable; the restrictions below also apply to automatically allowed screenshot, download and extraction folders |
+| `deniedPaths` | `[]` | Adds paths to the default list, which includes `~/.ssh` and `~/.aws`. The restrictions also apply to symbolic links. |
+| `defaultDeniedPathExceptions` | `[]` | Removes exact entries from the default list. Explicit denials, private data, temporary files and active credentials stay protected. Update the entry points you use before adding this setting by hand. |
 | Max folder items listed (`look.folder.maxItems`) | 200 | Beyond that the result says how many remain |
 | Max pages / page image DPI / spreadsheet preview rows (`doc.maxPages`, `doc.renderDpi`, `doc.sheetPreviewRows`) | 1000 / 144 / 30 | |
 | Images returned (`look.budget.lookImages`, `look.budget.zoomImages`) | 4 / 6 | Per `look` / `look_zoom` call |
@@ -217,10 +232,31 @@ The data directory is `~/.media-look` by default; the environment variable `MEDI
 | Cookie copies (`web.cookies`, `download.cookiesFile`) | Empty | For sites that need sign-in, register a Netscape-format cookie copy; browser cookie stores are never read |
 | Browser cookies for downloads (`download.cookiesFromBrowser`) | Empty | Uses a browser's cookies when downloading videos; use either this or `download.cookiesFile`. Give one browser, or several in the order to check, for example `["ego lite", "chrome", "safari", "edge"]`: `ego lite`, `chrome`, `edge` and `safari` are read by media look (macOS only), which checks them in order before each download for a sign-in cookie of the allowed download sites (only the names and expiry times of local cookies; SESSDATA for Bilibili) and uses the first browser that has one, or no cookies when none has. Only the cookies of the allowed download sites are exported, into a private temporary file handed to yt-dlp and deleted when the download ends. `ego lite`, `chrome` and `edge` take a profile name as in `chrome:<profile name>`, otherwise the most recently used profile; the first read asks for keychain access to that browser's item (such as "Chrome Safe Storage"), and choosing "Always Allow" stops further prompts; `safari` needs Full Disk Access for the app that runs media look. Other browser names (such as `firefox`) work only on their own and are read by yt-dlp. "Cookies for video downloads" under Web on the settings page shows each browser's result and the one downloads use |
 | Allow Fake IP (`web.allowFakeIpRange`) | On | Allows DNS answers in 198.18.0.0/15. Such an answer is the only address connected to: IPv6 fake addresses returned with it are neither checked nor connected to, so the IPv6 ranges of Clash, sing-box, Xray and other proxies (such as `2001:2::/48`, `fc00::/18` and `fdfe:dcba:9876::/64`) do not affect reading. An answer with IPv6 addresses only is allowed in 2001:2::/48. Private, loopback and other reserved addresses and Fake IP literals are refused. |
-| Web archive (`web.archive.enabled`) | Off | When on and a page fails to load, only queries the Internet Archive for an existing snapshot, up to 20 times a day; nothing is submitted for archiving |
+| Web archive (`web.archive.enabled`) | Off | After a 5xx response or timeout on an eligible public HTTPS URL, queries the Internet Archive for an existing snapshot, up to 20 times a day; nothing is submitted for archiving |
 | Weibo and Xiaohongshu reading (`web.social.enabled`, `web.social.sites`, `web.social.maxPerMinute`) | Off / none / 6 per minute | When on, with the site chosen and a cookie copy registered for it, reads single Weibo posts and Xiaohongshu notes with your own account's cookies; `web.social.maxPerMinute` caps the reads per site per minute (1–30), and media look waits beyond it. If you use the MCP entry in Claude Code or Codex, update `media-look-mcp` before turning it on: older versions fail to start when they read these fields. See Web reading below. Risk statement: Reading Weibo and Xiaohongshu uses your own account's cookies, which is programmatic access prohibited by both platforms' terms. Any account restriction, ban or other consequence is the user's own responsibility. media look does not bypass the platforms' verification or risk controls. |
 
-Other fields (engine addresses, timeouts, concurrency) are defined in `lib/config.js`. A wrong field or type makes startup fail with the field name.
+By default, only images, audio, video and PDFs are readable in hidden items directly under the home folder and in `~/Library/Application Support`, `~/Library/Containers` and `~/Library/Group Containers`. This includes their subfolders. To read other file types, explicitly list the folder in `allowedRoots` (DSH) or `mcp.allowedRoots` (MCP). Denied paths still take precedence.
+
+**Saving files.** By default, MCP accepts `saveTo` in `~/Downloads`, `~/Documents`, `~/Desktop`, `~/Movies`, `~/Music`, `~/Pictures` and the server’s startup folder, excluding the home folder and filesystem root as startup folders. Setting `mcp.allowedRoots` replaces those defaults for both reading and saving. DSH uses the workspace and `allowedRoots`.
+
+Both entry points check symbolic links. Names below an allowed folder cannot start with a dot. Hidden items in the home folder and `~/Library` are off limits, except for `~/Library/Mobile Documents` and `~/Library/CloudStorage`. Within the media look data folder, only downloads and media exports can qualify, and all other restrictions still apply.
+
+Other fields (engine addresses, timeouts, concurrency) are defined in `lib/config.js`.
+
+Dots in setting names indicate levels in a nested object. For example, to run transcription locally and set your Documents folder as the MCP allowed root, use these settings in `config.json`.
+
+```json
+{
+  "router": { "runLocation": "local" },
+  "mcp": { "allowedRoots": ["~/Documents"] }
+}
+```
+
+If `config.json` is invalid at startup, both entry points still load. All four tools return a configuration error until you fix the file or restore the backup on the DSH settings page. The next call retries with the corrected settings. An entry point that already loaded valid settings keeps them until it reloads.
+
+Unrecognized settings are ignored. Their names appear in the first tool result, in `media-look-mcp doctor` and on the DSH settings page. A name within one or two edits of a setting in the same group counts as a spelling error and stops processing.
+
+Update the entry points you use before adding new fields by hand. Version 0.4.0 cannot start with unrecognized fields. Saving other settings preserves existing fields. If a backup contains newer settings, update the entry points you use before restoring the file manually.
 
 ## Cloud and keys
 
@@ -228,12 +264,16 @@ The cloud is optional and covers speech transcription, text recognition and layo
 
 | Use | Provider | Default model |
 | --- | --- | --- |
-| Speech transcription | MiMo, OpenAI, Gemini, MOSS Pro | MiMo is the default cloud engine |
+| Speech transcription | Gemini, OpenAI, MiMo, MOSS Pro | `gemini-3.5-transcribe` (Gemini). Other providers require an explicit setting or tool argument |
 | Text recognition, layout parsing | Gemini (default), OpenAI (set `ocr.cloud.provider` to `openai`) | `gemini-3.1-flash-lite`, `gpt-6.1-terra` |
 
-- **The DSH entry** takes keys from Key source (`dsh.keySource`) in the API keys group of the settings page. By default (DSH Models page, `models`) it follows Settings → Models directly for MiMo (listed as Xiaomi), OpenAI, and Gemini across both speech transcription and text recognition: on every request it reads the configured API key and base URL (including MiMo Token Plan routes or custom URLs) from the Models page, without reading a key file or the removed `dsh.keys` field. If a provider is not added on the Models page, it is unavailable and local processing is used; providers connected through OAuth sign-in (such as `openai-codex`) are not supported. MOSS Pro is not on the Models page, so the DSH entry reads it from the DSH credential store via `asr['moss-pro'].apiKeyEnv` (default `MOSS_API_KEY`), editable directly on media look's settings page.
+When using keys from the DSH Models page, media look asks before the first upload to each recipient. The prompt shows the recipient, type of content, estimated charge for this request and daily limits. **Allow** and **Local only** apply to both audio and page images. Change your choice under **API keys → Upload permission** in media look settings. The provider, protocol, host and port identify the recipient. If no interface is available, you dismiss the prompt or the wait times out, the operation stays local and no decision is saved.
+
+The DSH **Key file** option and the MCP entry use dedicated keys. They skip this prompt and the permissions for the Models page. Both key sources respect run locations, Local-only processing and daily limits. The default limits are 30 minutes of audio and ¥10 in estimated charges per day. MiMo and MOSS Pro require an explicit configuration or tool argument.
+
+- **The DSH entry** takes keys from Key source (`dsh.keySource`) in the API keys group of the settings page. With the default DSH Models page option (`models`), cloud transcription and text recognition use Gemini unless you select another provider. Both support OpenAI. For transcription you can also select MiMo (listed as Xiaomi). Each request reads the selected provider’s API key and base URL (including MiMo Token Plan routes or custom URLs) from the Models page, without reading a key file or the removed `dsh.keys` field. If a provider is not added on the Models page, it is unavailable and local processing is used; providers connected through OAuth sign-in (such as `openai-codex`) are not supported. MOSS Pro is not on the Models page, so the DSH entry reads it from the DSH credential store via `asr['moss-pro'].apiKeyEnv` (default `MOSS_API_KEY`), editable directly on media look's settings page.
 - With Key source set to Key file (`file`), the DSH entry works exactly like the MCP entry: it reads all four providers' keys (MOSS Pro included) from the key file by the credential names in the configuration and takes base URLs and models from `config.json`, without reading the Models page. DSH, Claude Code, and Codex then share one set of keys. The settings page adds a read-only Base URL row, and keys are entered in the Key file group at the bottom; after switching, press Save and DSH reloads media look with the new settings.
-- **The MCP entry** always reads `private/keys.env` in the data directory (change it with the top-level `keysFile`), one `KEY=VALUE` per line, `#` for comments, permission 600 recommended, and uses the configured base URL `baseURL`. Common names: `MIMO_API_KEY`, `OPENAI_API_KEY`, `GEMINI_API_KEY`, `MOSS_API_KEY`. Edits take effect on the next call, and values are never written to logs or results.
+- **The MCP entry** always reads `private/keys.env` in the data directory (change it with the top-level `keysFile`), one `KEY=VALUE` per line, `#` for comments, permission 600 recommended, and uses the configured base URL `baseURL`. The default provider, Gemini, uses `GEMINI_API_KEY`. Other providers use `OPENAI_API_KEY`, `MIMO_API_KEY` or `MOSS_API_KEY`. Edits take effect on the next call, and values are never written to logs or results.
 - For Gemini, use a paid-tier key with billing enabled: content uploaded on the free tier is used to improve the model.
 - MiMo supports pay-as-you-go keys and Token Plan keys: following the Models page, the DSH entry uses the Xiaomi route or custom base URL selected there; with the key file (the MCP entry, and the DSH entry with Key file selected), a Token Plan key (starting with `tp-`) needs `asr.mimo.baseURL` set to `https://token-plan-cn.xiaomimimo.com/v1`, and the settings page points this out.
 - Transcription and text recognition share `cloud.maxCostPerDay`: transcription deducts by the selected model's per-minute rate in `asr.<engine>.models`, and text recognition deducts by the selected model's per-page estimate in `ocr.cloud.<provider>.prices` (e.g., 0.02 CNY for `gemini-3.1-flash-lite` and 0.15 CNY for `gpt-6.1-terra`). When the DSH entry follows the Models page and the selected text-recognition model is removed from the Models page or no longer accepts images, it automatically falls back to the recommended model and uses its rate; with the key file it calls the model selected in the configuration, and the settings page's model menu lists the recommended model and the models in the price table.
@@ -242,12 +282,13 @@ The cloud is optional and covers speech transcription, text recognition and layo
 
 In Auto mode the engine depends on power and network:
 
-- On power and online: speech transcription runs locally (MOSS for Chinese, English, Japanese and Korean; Parakeet for other European languages).
-- On battery and online: the cloud (MiMo by default), with local as the fallback.
+- On power and online: speech transcription runs locally first (MOSS for Chinese, English, Japanese and Korean; Parakeet for other European languages) and can use the cloud if the local estimate exceeds `router.slowSeconds` (40 seconds by default) or transcription fails. When you resume, media look keeps the existing text and estimates processing time for the remaining audio, including any overlap needed to match speakers. It selects an engine using the language you specify or, if you omit it, the language of the existing transcript.
+- On battery and online: the cloud (Gemini) runs first by default, with local as the fallback. Turning off cloud priority puts the local engine first.
+- On power, turning off `router.pluggedCloudWhenSlow` disables automatic audio uploads. Turning off `ocr.pluggedCloudWhenSlow` keeps text recognition and layout analysis local in Auto mode. An explicit `assist="cloud"` can still request cloud layout analysis.
 - On power and offline: local only.
-- On battery and offline: no transcription; only frames are returned.
+- On battery and offline, transcription pauses. You can still view frames, read existing dialogue by time or search the available transcript.
 
-On macOS on battery, frame extraction and silence detection run ffmpeg at utility QoS by default, which saves energy and is slower. The MCP client still receives tool results, so page images and text enter the client's session; "Local processing only" restricts only the cloud requests media look makes itself. Windows has no local speech transcription, text-recognition or layout-parsing engines, so those use cloud engines; Cloud-only mode and system time zone were verified through the config interface, while the Windows desktop settings page is not yet verified.
+On macOS on battery, frame extraction and silence detection run ffmpeg at utility QoS by default, which saves energy and is slower. DSH and MCP still pass text and images to the session model if it supports those inputs. Local-only processing restricts the network requests media look makes itself. Windows has no local speech transcription, text-recognition or layout-parsing engines, so those use cloud engines; Cloud-only mode and system time zone were verified through the config interface, while the Windows desktop settings page is not yet verified.
 
 ## Web reading
 
@@ -263,7 +304,7 @@ Web requests use HTTP(S) on ports 80 and 443 by default. The address guard refus
 
 Off by default. To read a single Weibo post or Xiaohongshu note:
 
-1. If you use the MCP entry in Claude Code or Codex, first update `media-look-mcp` to a version that includes this feature (see Update and uninstall in [mcp/README.en.md](mcp/README.en.md)): older versions do not recognize `web.social` and fail to start when they read it. While the installed MCP entry is still an older version, the DSH settings page refuses to save these fields and says to update first.
+1. If you use the MCP entry in Claude Code or Codex, first update `media-look-mcp` to a version that includes this feature (see Update and uninstall in [mcp/README.en.md](mcp/README.en.md)): older versions do not recognize `web.social` and fail to start when they read it. If the data folder contains a legacy MCP server without this feature, DSH blocks saving or restoring these settings.
 2. Sign in to Weibo's mobile site (m.weibo.cn) or the Xiaohongshu website in your own browser, export that site's cookies as a Netscape-format file, put it under `~/.media-look/private/` and set its permission to 600.
 3. Register the file in `web.cookies` in `config.json`: `weibo.cn` for Weibo, `xiaohongshu.com` for Xiaohongshu, for example `{ "hosts": ["weibo.cn"], "file": "~/.media-look/private/weibo.cookies.txt" }`.
 4. Turn on `web.social.enabled` and choose `weibo` and/or `xiaohongshu` in `web.social.sites`.

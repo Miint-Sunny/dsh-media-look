@@ -73,17 +73,17 @@ for (const separate of [false, true]) {
     assert.deepEqual(JSON.parse(await readFile(h.file + '.prev', 'utf8')), h.initial)
   })
 
-  test(name + '保存与恢复上一版串行完成，主文件和上一版保持对应', { timeout: 15000 }, async t => {
+  test(name + '保存后拒绝来自旧页面的恢复，主文件和上一版保持对应', { timeout: 15000 }, async t => {
     const h = await fixture(t), first = await peer(t, h.dir, separate, true), second = await peer(t, h.dir, separate)
     const a = first.invoke('save', { version: h.version, changes: { offlineOnly: true } })
     await first.holding
-    const b = second.invoke('restore')
+    const b = second.invoke('restore', { version: h.version })
     await Promise.race([b, delay(200)])
     first.release()
     assert.equal((await a).ok, true)
-    assert.equal((await b).ok, true)
-    assert.deepEqual(JSON.parse(await readFile(h.file, 'utf8')), h.initial)
-    assert.deepEqual(JSON.parse(await readFile(h.file + '.prev', 'utf8')), { ...h.initial, offlineOnly: true })
+    assert.deepEqual(await b, { ok: false, code: 'conflict' })
+    assert.deepEqual(JSON.parse(await readFile(h.file, 'utf8')), { ...h.initial, offlineOnly: true })
+    assert.deepEqual(JSON.parse(await readFile(h.file + '.prev', 'utf8')), h.initial)
   })
 }
 
@@ -119,11 +119,11 @@ test('恢复时当前文件发布失败，磁盘仍保留可再次恢复的上�
     if (fail && to === file) throw Object.assign(Error('提交失败'), { code: 'EIO' })
     return rename(from, to)
   })
-  await assert.rejects(settings.restore(), { code: 'EIO' })
+  await assert.rejects(settings.restore({ version: (await settings.read()).version }), { code: 'EIO' })
   assert.equal(JSON.parse(await readFile(file)).cloud.maxCostPerDay, 1)
   assert.equal(JSON.parse(await readFile(file + '.prev')).cloud.maxCostPerDay, 9)
   fail = false
-  assert.equal((await settings.restore()).values['cloud.maxCostPerDay'], 9)
+  assert.equal((await settings.restore({ version: (await settings.read()).version })).values['cloud.maxCostPerDay'], 9)
 })
 
 test('备份暂存写入中断时保留两版配置并移除残片', async t => {
@@ -138,7 +138,7 @@ test('备份暂存写入中断时保留两版配置并移除残片', async t => 
     }
     return write(path, data, ...args)
   })
-  await assert.rejects(settings.restore(), { code: 'ENOSPC' })
+  await assert.rejects(settings.restore({ version: (await settings.read()).version }), { code: 'ENOSPC' })
   assert.deepEqual(await readFile(file), current)
   assert.deepEqual(await readFile(file + '.prev'), previous)
   assert.deepEqual((await fs.readdir(dir)).filter(name => name.startsWith('config.json.')), ['config.json.prev'])
@@ -157,7 +157,7 @@ for (const op of ['restore', 'save']) test(op + ' 读取当前配置失败时保
   fail = false
   assert.deepEqual(await Promise.all([file, file + '.prev'].map(path => readFile(path))), originals)
   assert.equal(result.code, 'EIO')
-  assert.equal((await settings.restore()).values['cloud.maxCostPerDay'], 9)
+  assert.equal((await settings.restore({ version: (await settings.read()).version })).values['cloud.maxCostPerDay'], 9)
 })
 
 test('恢复能读取的坏 JSON 包括空文件时备份原文，缺失时保留原备份', async t => {
@@ -168,7 +168,7 @@ test('恢复能读取的坏 JSON 包括空文件时备份原文，缺失时保�
     await writeFile(file + '.prev', valid)
     if (raw === undefined) await fs.unlink(file)
     else await writeFile(file, raw)
-    assert.equal((await settings.restore()).values['cloud.maxCostPerDay'], 9)
+    assert.equal((await settings.restore({ version: (await settings.read()).version })).values['cloud.maxCostPerDay'], 9)
     assert.equal(await readFile(file + '.prev', 'utf8'), raw ?? valid)
   }
 })

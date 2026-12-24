@@ -41,10 +41,10 @@ test('相对裁剪坐标和放大窗口拒绝越界及非有限数值', () => {
   assert.throws(()=>zoomTimes({start:0,frames:100},20,9),/帧/)
 })
 
-test('attach 在纯文本模型、离线模式或超出图片限额时拒绝', () => {
+test('附图检查模型能力和图片上限，开启仅本地处理后仍可附图', () => {
   assert.throws(()=>assertAttachAllowed({inputModalities:['text']},{maxImagesPerMessage:20},1,false),/图片/)
   assert.throws(()=>assertAttachAllowed({inputModalities:['text','image']},{maxImagesPerMessage:20},21,false),/上限/)
-  assert.throws(()=>assertAttachAllowed({inputModalities:['image']},{maxImagesPerMessage:20},1,true),/offlineOnly/)
+  assert.doesNotThrow(()=>assertAttachAllowed({inputModalities:['image']},{maxImagesPerMessage:20},1,true))
   assert.doesNotThrow(()=>assertAttachAllowed({inputModalities:['image']},{maxImagesPerMessage:20},4,false))
 })
 

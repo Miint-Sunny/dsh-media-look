@@ -81,7 +81,7 @@ test('Windows 自动选用云端转写和 OCR，本机专用请求有明确提�
   const config = configAt(await scratch(t), { fallback: ['moss', 'openai'] })
   const environment = { online: async () => true, power: async () => 'ac' }
   const asr = await routeAsr({ config, environment, platform })
-  assert.equal(asr.args.prefer, 'mimo')
+  assert.equal(asr.args.prefer, 'gemini')
   assert.deepEqual(asr.args.fallback, ['openai'])
   await assert.rejects(routeAsr({ config, environment, platform, engine: 'parakeet' }),
     { name: 'LookError', code: 'unsupported', message: /Windows.*本机语音转写/ })

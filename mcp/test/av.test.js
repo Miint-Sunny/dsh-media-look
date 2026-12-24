@@ -72,15 +72,15 @@ test('用电池有网：概览先走云端，并写明', async () => {
   const media = fakeMedia()
   const result = await createAv({ media, config, environment: environment({ power: 'battery' }) }).look(file, { target: 't.mp4' }, {})
   const [, args] = media.find('overview')
-  assert.equal(args.prefer, 'mimo')
+  assert.equal(args.prefer, 'gemini')
   assert.ok(args.fallback.includes('moss'))
   assert.ok(result.lines.some(line => line.includes('电池供电')))
 })
 
-test('云端没成功退回本地时写明会耗电', async () => {
+test('引擎与当前首选项不一致时不推断曾经转写失败', async () => {
   const media = fakeMedia()
   const result = await createAv({ media, config, environment: environment({ power: 'battery' }) }).look(file, { target: 't.mp4' }, {})
-  assert.ok(result.lines.some(line => line.includes('mimo 未成功，已改用') && line.includes('耗电')))
+  assert.doesNotMatch(result.lines.join(' '), /未成功，已改用/)
 })
 
 test('用电池没网：只做画面，不转写，并说明原因', async () => {
@@ -158,6 +158,38 @@ test('look_zoom 超过时长或写的不是时间时报错', async () => {
   await assert.rejects(av.zoom(file, parseAnchor('p3'), { target: 't.mp4' }, {}), { code: 'bad_anchor' })
 })
 
+test('look_find 按时间定位只探测时长，不选择引擎、不转写也不上传', async () => {
+  for (const transcript of [false, true]) {
+    const media = fakeMedia({ transcript })
+    const unexpected = async () => { throw Error('时间定位不需要选择引擎') }
+    const av = createAv({ media, config, environment: { power: unexpected, online: unexpected }, resolveBaseURL: unexpected })
+    for (const [query, at] of [['1:20', '1:20-1:30'], ['０：０１：２０', '1:20-1:30'], ['1 : 2', '1:02-1:12'], ['第2分钟', '1:00-2:00'],
+      ['2分1秒', '2:01-2:05'], ['20 seconds', '0:15-0:25'], ['1 min', '1:00-2:00']]) {
+      const result = await av.find(file, query, { target: 't.mp4', engine: 'mimo', language: 'zh' }, {})
+      assert.deepEqual(result.ui.hits.items, [{ anchor: at, text: '' }])
+      assert.ok(result.material.join(' ').includes(at))
+      assert.deepEqual(nextCall(result.next[0]), { name: 'look_zoom', target: 't.mp4', at })
+      assert.match(result.lines.join(' '), /未转写.*未上传/)
+      assert.equal(result.ui.cost, undefined)
+      assert.equal(result.ui.coverage, undefined)
+    }
+    const outside = await av.find(file, '2:05', { target: 't.mp4' }, {})
+    assert.match(outside.lines.join(' '), /超出时长/)
+    assert.equal(outside.next.length, 0)
+    await assert.rejects(av.find(file, '第0分钟', { target: 't.mp4' }, {}), /分钟序数/)
+    await assert.rejects(av.find(file, '1:62:05', { target: 't.mp4' }, {}), /时间格式/)
+    assert.ok(media.calls.every(([name]) => name === 'probe'))
+  }
+})
+
+test('时间定位适用于无音轨、未知时长和当前平台不支持的转写引擎', async () => {
+  const media = fakeMedia({ metadata: { ...VIDEO, durationSec: null, hasAudio: false } })
+  const av = createAv({ media, config, platform: 'win32', environment: environment() })
+  const result = await av.find(file, '1:02:03', { target: 't.mp4', engine: 'moss' }, {})
+  assert.equal(result.ui.hits.items[0].anchor, '1:02:03-1:02:13')
+  assert.ok(media.calls.every(([name]) => name === 'probe'))
+})
+
 test('look_find 没有转写时先转写再找，已有转写时不重转', async () => {
   const located = { windows: [{ start: 61, end: 70, text: '延期到下周', kind: 'heard' }], warnings: [] }
   const fresh = fakeMedia({ located })
@@ -228,13 +260,44 @@ const TEN = Array.from({ length: 10 }, (_, index) => ({ start: index * 10, end: 
 const CHUNK = [{ start: 0, end: 125, status: 'ok', engine: 'moss', destination: '本机' }]
 const small = createConfig(Schema).resolveConfig({ look: { budget: { textChars: 100 } } })
 
+test('按下一步逐段读取能到达原终点，保留最后不足一秒的多句对白和每次抽帧上限', async () => {
+  const durationSec = 600.5
+  const segments = Array.from({ length: 60 }, (_, index) => ({ start: index * 10, end: (index + 1) * 10, text: '发言内容' + index + '结束' }))
+  segments.push(...[600.1, 600.3].map((start, i) => ({ start, end: start + 0.1, text: (i ? '乙' : '甲').repeat(65) })))
+  const transcript = { chunks: [{ ...CHUNK[0], end: durationSec }], gaps: [], segments }
+  const media = fakeMedia({ metadata: { ...VIDEO, durationSec }, overview: { manifest: { transcript } } })
+  media.transcribe = async () => ({ manifest: { transcript } })
+  const av = createAv({ media, config: small, environment: environment() })
+  const args = { target: 't.mp4' }
+  for (const at of [undefined, '1:00-7:00']) {
+    let page = at ? await av.zoom(file, parseAnchor(at), args, {}) : await av.look(file, args, {})
+    const seen = new Set(), pages = []
+    for (;;) {
+      pages.push(page.material[1])
+      const step = page.next.find(line => line.includes('继续读取'))
+      if (!step) break
+      const next = nextCall(step).at
+      assert.ok(!seen.has(next) && seen.size < segments.length, next)
+      seen.add(next)
+      page = await av.zoom(file, parseAnchor(next), args, {})
+    }
+    const text = pages.join('\n')
+    for (const s of segments) assert.equal(text.includes(s.text), !at || (s.start >= 60 && s.start < 420), s.text)
+    assert.ok(seen.size > 3)
+  }
+  for (const [, zoom] of media.calls.filter(([op]) => op === 'zoom')) {
+    assert.ok((zoom.frames ?? 1) <= Math.min(small.look.budget.zoomImages, small.frames.maxZoomFrames))
+    assert.doesNotThrow(() => zoomTimes(zoom, durationSec, small.frames.maxZoomFrames))
+  }
+})
+
 test('转写超过字数上限时写明读到哪里，下一步先给接着读的 look_zoom', async () => {
   const media = fakeMedia({ overview: { manifest: { transcript: { chunks: CHUNK, gaps: [], segments: TEN }, warnings: [] } } })
   const result = await createAv({ media, config: small, environment: environment() }).look(file, { target: 't.mp4' }, {})
-  // 前四行连换行共 92 字，第五行放不完整，从它的开始 0:40 接着读；下一段和已返回的一样长，至少 1 分钟。
+  // 前四行连换行共 92 字，第五行放不完整，从它的开始 0:40 继续读取到媒体末尾。
   assert.ok(result.lines.includes('转写文字超过 100 字，已返回 0:00 到 0:40 的部分，还有 129 字未返回'), result.lines.join('\n'))
   assert.ok(!result.lines.some(line => line.startsWith('文字过长')))
-  assert.equal(result.next[0], `look_zoom(target="t.mp4", at='0:40-1:40') 继续读取 0:40 之后的转写`)
+  assert.equal(result.next[0], `look_zoom(target="t.mp4", at='0:40-2:05') 继续读取 0:40 之后的转写`)
 })
 
 test('媒体时长带小数时续读范围不超过时长并能用于取帧', async () => {
@@ -291,7 +354,7 @@ test('有一行自己就超过字数上限时不给继续读取的位置，写�
   media.transcribe = async () => ({ manifest: { transcript }, estimatedCostYuan: 0, destinations: ['本机'], processingComplete: true })
   const av = createAv({ media, config: small, environment: environment() })
   // 第一页照常从放不下的那一行的开始继续读取。
-  assert.equal((await av.look(file, { target: 't.mp4' }, {})).next[0], `look_zoom(target="t.mp4", at='0:40-1:40') 继续读取 0:40 之后的转写`)
+  assert.equal((await av.look(file, { target: 't.mp4' }, {})).next[0], `look_zoom(target="t.mp4", at='0:40-2:05') 继续读取 0:40 之后的转写`)
   const zoom = await av.zoom(file, parseAnchor('0:40-1:40'), { target: 't.mp4' }, {})
   assert.deepEqual(zoom.lines.filter(line => /^(转写文字超过|文字过长)/.test(line)), ['文字过长，只返回了前面部分，还有 262 字未返回'])
   // 再给同一个位置就是原地打转：这一行之后的内容改读时间轴文件。
@@ -306,7 +369,7 @@ test('跨进窗口的上一句挤掉了新的一行时不再重复上一句，�
   media.transcribe = async () => ({ manifest: { transcript }, estimatedCostYuan: 0, destinations: ['本机'], processingComplete: true })
   const av = createAv({ media, config: small, environment: environment() })
   const look = await av.look(file, { target: 't.mp4' }, {})
-  assert.equal(look.next[0], `look_zoom(target="t.mp4", at='0:45-1:45') 继续读取 0:45 之后的转写`)
+  assert.equal(look.next[0], `look_zoom(target="t.mp4", at='0:45-2:05') 继续读取 0:45 之后的转写`)
   assert.equal(look.material[1], `[0:39-0:46] ${'甲'.repeat(80)}\n[0:45-0`)
   const zoom = await av.zoom(file, parseAnchor('0:45-1:45'), { target: 't.mp4' }, {})
   // 上一句已经返回过，这一页从新的一行开始；再下一行放不下（末尾照旧按字截断），从 0:50 继续读到这一段的末尾 1:45。

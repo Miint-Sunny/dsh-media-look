@@ -1,6 +1,6 @@
 {
   "name": "dsh-media-look",
-  "version": "0.4.0",
+  "version": "0.4.1",
   "license": "MIT",
   "publishConfig": {
     "access": "public"
@@ -53,7 +53,8 @@
     "test": "node scripts/test.mjs js mjs",
     "export:public": "node scripts/public-release.mjs export",
     "public:check": "node scripts/public-release.mjs check",
-    "public:sync": "node scripts/public-release.mjs sync"
+    "public:sync": "node scripts/public-release.mjs sync",
+    "public:sync-to": "node scripts/public-release.mjs sync-to"
   },
   "dsh": {
     "bundle": {

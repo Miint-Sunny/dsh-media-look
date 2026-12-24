@@ -57,7 +57,7 @@ test('代理按需启动，close之前没渲染就不启动', async t => {
   assert.equal(f.starts, 0)
   await assert.rejects(f.instance.render('https://article.test/'), { code:'fetch_failed' })
 })
-test('真的Chrome：主文档已返回403时，后续超时保留拒绝状态', { skip:!chromeAvailable }, async t => {
+test('真的Chrome：主文档已返回403时，后续超时保留拒绝状态', { skip:!chromeAvailable, timeout:30000 }, async t => {
   const port = await serve(t, (req,res) => {
     if (req.url === '/pending.png') return
     res.writeHead(403, { 'Content-Type':'text/html' })
@@ -69,13 +69,13 @@ test('真的Chrome：主文档已返回403时，后续超时保留拒绝状态',
     page.goto = async (url, options) => {
       const response = await goto(url, { ...options, waitUntil:'domcontentloaded' })
       mainStatus = response.status()
-      // 图片请求保持打开，从主响应到达后开始计算等待 load 的时间。
-      await page.waitForFunction(() => document.readyState === 'complete', { timeout:100 })
-      return response
+      // 图片请求保持打开时网络空闲不会到来：挂起导航 Promise，由渲染自身的总预算中止。
+      return new Promise(() => {})
     }
   })
-  const f = await fixture(t, { allowedPorts:[port], lookup:localLookup, launch })
-  await assert.rejects(f.instance.render(`http://article.test:${port}/`), { code:'fetch_failed', webReason:'timeout', httpStatus:403 })
+  // 与无响应页面的测试一样，总超时要给浏览器冷启动和收到主文档留出时间。
+  const f = await fixture(t, { allowedPorts:[port], lookup:localLookup, chrome:{ pageTimeoutSeconds:10 }, launch })
+  await assert.rejects(f.instance.render(`http://article.test:${port}/`), { code:'fetch_failed', webReason:'timeout', responded:true, httpStatus:403 })
   assert.equal(mainStatus, 403)
 })
 
@@ -164,15 +164,17 @@ test('真的Chrome：顶层私有地址拒绝为blocked_url而非网页403', { s
   assert.deepEqual(await readdir(f.tmpRoot), [])
 })
 
-test('真的Chrome：页面超时后进程与临时配置目录都已清理', { skip:!chromeAvailable }, async t => {
-  const reached = deferred()
-  const port = await serve(t, () => reached.resolve())
+test('真的Chrome：页面超时后进程与临时配置目录都已清理', { skip:!chromeAvailable, timeout:30000 }, async t => {
+  let reachedServer = false
+  const port = await serve(t, () => { reachedServer = true })
   const records = []
-  const f = await fixture(t, { allowedPorts:[port], lookup:localLookup, chrome:{ pageTimeoutSeconds:2 }, launch:recordingLaunch(records) })
+  // 预算同时覆盖冷启动浏览器和导航，避免机器忙时启动超时先于页面超时触发；挂起的响应仍应触发总超时。
+  const f = await fixture(t, { allowedPorts:[port], lookup:localLookup, chrome:{ pageTimeoutSeconds:10 }, launch:recordingLaunch(records) })
   const result = f.instance.render(`http://article.test:${port}/hang`)
   // 网站一直没有应答：报错写明主框架没有收到过响应。
   const rejected = assert.rejects(result, error => error.code === 'fetch_failed' && error.webReason === 'timeout' && /超时/.test(error.message) && error.responded === false)
   await rejected
+  assert.ok(reachedServer, '应在服务器收到页面请求后进入页面超时，而不是在启动浏览器阶段超时')
   assert.equal(records.length, 1)
   dead(records[0].process)
   assert.deepEqual(await readdir(f.tmpRoot), [])

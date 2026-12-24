@@ -7,18 +7,18 @@ import { MemoryStore } from '../../test/support/memory-store.js'
 const source = 'https://example.com/article?topic=science'
 const timestamp = '20240102123456'
 const clock = Date.UTC(2026, 10, 2, 16)
-const failures = [{ rung: 'direct', ok: false, reason: 'http_404', ms: 5 }]
+const failures = [{ rung: 'direct', ok: false, reason: 'http_503', ms: 5 }]
 const json = value => ({ status: 200, contentType: 'application/json', body: Buffer.from(JSON.stringify(value)) })
 const missing = () => json({ archived_snapshots: {} })
 const found = (closest = {}) => json({ archived_snapshots: { closest: { available: true, url: 'http://web.archive.org/web/20130919044612/http://untrusted.example/', timestamp, status: '200', ...closest } } })
 const html = '<html><head><title>旧文章</title></head><body><p>存档内容。</p></body></html>'
 const snapshot = () => ({ status: 200, contentType: 'text/html', charset: 'utf-8', body: Buffer.from(html) })
 
-function setup({ archive, cookies = [], sites = [], offlineOnly = false, now = () => clock, store = new MemoryStore(), withLock, respond = () => missing(), log } = {}) {
+function setup({ lookup = (_host,_options,done)=>done(null,[{address:"93.184.216.34",family:4}]), archive, cookies = [], sites = [], offlineOnly = false, now = () => clock, store = new MemoryStore(), withLock, respond = () => missing(), log } = {}) {
   const config = { offlineOnly, cloud: { timeZone: 'Asia/Shanghai' }, web: { allowedPorts: [80, 443], maxPageMB: 10, archive: { enabled: true, maxPerDay: 20, timeoutSeconds: 15, ...archive }, cookies, ego: { sites } } }
   const calls = [], logs = []
   const fetcher = { async get(url, options) { calls.push({ url, options }); return respond(url, options, calls.length) } }
-  const reader = createArchive({ config, fetcher, store, now, withLock, log: log ?? (entry => logs.push(entry)) })
+  const reader = createArchive({ config, lookup, fetcher, store, now, withLock, log: log ?? (entry => logs.push(entry)) })
   return { config, calls, logs, store, reader }
 }
 const reason = value => error => error.code === 'fetch_failed' && error.archiveReason === value
@@ -47,14 +47,14 @@ test('存档默认关闭；直接调用 read 也不会扣额或请求', async ()
   assert.equal(s.reader.usable(source, failures).ok, false)
 })
 
-test('仅接受404、410、5xx、超时或明确网络错误，跳过和成功类型探测不冒充正文成功', () => {
+test('仅接受 5xx 和超时，跳过和成功类型探测不冒充正文成功', () => {
   const { reader } = setup()
-  for (const why of ['http_404', 'http_410', 'http_500', 'http_503', 'http_599', 'timeout', 'network_error']) {
+  for (const why of ['http_500', 'http_503', 'http_599', 'timeout']) {
     assert.deepEqual(reader.usable(source, [{ rung: 'direct', ok: true, purpose: 'type' }, { rung: 'cookie', skipped: true, ok: false, reason: 'no_cookie' }, { rung: 'chrome', ok: false, reason: why }]), { ok: true }, why)
   }
   for (const attempts of [[], [{ skipped: true, ok: false, reason: 'no_cookie' }], [{ purpose: 'type', ok: true }]]) assert.deepEqual(reader.usable(source, attempts), { ok: false, reason: 'no_failure' })
   assert.deepEqual(reader.usable(source, [...failures, { rung: 'chrome', ok: true }]), { ok: false, reason: 'already_read' })
-  for (const why of ['too_short', 'request_failed', 'http_400', 'http_600', 'invalid_response']) assert.deepEqual(reader.usable(source, [...failures, { ok: false, reason: why }]), { ok: false, reason: 'unsupported_failure' })
+  for (const why of ['http_404', 'http_410', 'network_error', 'too_short', 'request_failed', 'http_400', 'http_600', 'invalid_response']) assert.deepEqual(reader.usable(source, [...failures, { ok: false, reason: why }]), { ok: false, reason: 'unsupported_failure' })
 })
 
 test('任一实际登录、限流、拒绝访问或付费墙都阻止存档', () => {
@@ -79,7 +79,7 @@ test('只允许公开HTTPS；私有IP、localhost、单标签和内部后缀不�
 
 test('查询参数按解码后的名字检查敏感片段；fragment丢弃，普通查询可保留', async () => {
   const s = setup()
-  for (const key of ['token', 'apiKey', 'SIGnature', 'session_id', 'code', 'AUTH', 'password', '%74oken']) {
+  for (const key of ['token', 'apiKey', 'SIGnature', 'session_id', 'code', 'AUTH', 'password', '%74oken', 'sid', 'credential', 'x-amz-security-token', 'ticket', 'user', 'pass', 'access', 'custom_field']) {
     const url = `https://example.com/?${key}=secret-marker`
     assert.deepEqual(s.reader.usable(url, failures), { ok: false, reason: 'sensitive_url' }, key)
     await assert.rejects(s.reader.read(url), error => reason('sensitive_url')(error) && !error.message.includes('secret-marker'))
@@ -243,7 +243,7 @@ test('两个接口各自遇到429立即停止且不重试，额度保留', async
 
 test('每次外发只记时间、原主机、阶段和结果，不写路径、查询串或API快照地址', async () => {
   const s = setup({ respond: (url, options, count) => count === 1 ? found({ url: 'https://attacker.example/secret-marker' }) : snapshot() })
-  await s.reader.read('https://example.com/private-path?topic=secret-marker#private-fragment')
+  await s.reader.read('https://example.com/private-path/secret-marker?topic=science#private-fragment')
   assert.deepEqual(s.logs, [
     { time: '2026-11-02T16:00:00.000Z', host: 'example.com', stage: 'available', outcome: 'http_200' },
     { time: '2026-11-02T16:00:00.000Z', host: 'example.com', stage: 'snapshot', outcome: 'http_200' },
@@ -256,8 +256,8 @@ test('默认日志写stderr并使用中文前缀，stdout仍可专供MCP协议',
     import {createArchive} from './lib/look/web/archive.js'
     import {MemoryStore} from './test/support/memory-store.js'
     const config={cloud:{timeZone:'UTC'},web:{allowedPorts:[443],maxPageMB:1,archive:{enabled:true,maxPerDay:1,timeoutSeconds:1},cookies:[],ego:{sites:[]}}}
-    const archive=createArchive({config,store:new MemoryStore(),now:()=>${clock},fetcher:{get:async()=>({status:200,body:Buffer.from(JSON.stringify({archived_snapshots:{}}))})}})
-    await archive.read('https://example.com/private-path?topic=secret-marker')
+    const archive=createArchive({config,lookup:(_host,_options,done)=>done(null,[{address:"93.184.216.34",family:4}]),store:new MemoryStore(),now:()=>${clock},fetcher:{get:async()=>({status:200,body:Buffer.from(JSON.stringify({archived_snapshots:{}}))})}})
+    await archive.read('https://example.com/private-path/secret-marker?topic=science')
     process.stdout.write('protocol-only')
   `
   const result = spawnSync(process.execPath, ['--input-type=module', '-e', code], { cwd: new URL('../../', import.meta.url), encoding: 'utf8' })
@@ -290,4 +290,14 @@ test('整次read超时覆盖两个请求，取消传递且预先取消不扣额'
   await assert.rejects(fresh.reader.read(source, { signal: controller.signal }), error => error.name === 'AbortError')
   assert.equal(fresh.calls.length, 0)
   assert.equal(fresh.store.rows.size, 0)
+})
+
+test('发送存档请求之前确认原站域名解析为公网地址，失败时不扣额',async()=>{
+ for(const answers of [null,[],['10.0.0.1'],['198.18.0.10'],['93.184.216.34','127.0.0.1']]){
+  const s=setup({lookup:(_host,_options,done)=>done(answers?null:Error('域名解析失败'),answers?.map(address=>({address,family:4})))})
+  assert.equal(s.reader.usable(source,failures).ok,true)
+  await assert.rejects(s.reader.read(source),reason('ineligible_url'))
+  assert.equal(s.calls.length,0)
+  assert.equal(s.store.rows.size,0)
+ }
 })

@@ -16,9 +16,9 @@ const server = join(dirname(fileURLToPath(import.meta.url)), '..', 'server.js')
 const modulePreload = fileURLToPath(new URL('./fixtures/module-log-preload.mjs', import.meta.url))
 
 /** keep 为 true 时停止后保留数据目录，dir 给出时沿用这个数据目录（模拟同一用户重启入口）；nodeArgs 放在 server.js 前面传给 node。 */
-async function start({ allowedRoots = dir => [dir], dir: existing, keep = false, config = {}, env = {}, nodeArgs = [] } = {}) {
+async function start({ allowedRoots = dir => [dir], dir: existing, keep = false, config = {}, configText, env = {}, nodeArgs = [] } = {}) {
   const dir = existing ?? await realpath(await mkdtemp(join(tmpdir(), 'media-look-e2e-')))
-  await writeFile(join(dir, 'config.json'), JSON.stringify({ mcp: { allowedRoots: allowedRoots(dir) }, deniedPaths: [], ...config }))
+  await writeFile(join(dir, 'config.json'), configText ?? JSON.stringify({ mcp: { allowedRoots: allowedRoots(dir) }, deniedPaths: [], ...config }))
   await writeFile(join(dir, 'a.png'), await sharp({ create: { width: 640, height: 480, channels: 3, background: '#4477aa' } }).png().toBuffer())
   const child = spawn(process.execPath, [...nodeArgs, server], { cwd: dir, env: { ...process.env, MEDIA_LOOK_HOME: dir, ...env }, stdio: ['pipe', 'pipe', 'pipe'] })
   const lines = []
@@ -96,15 +96,28 @@ test('MCP 入口：列工具、看图、放大，坏位置报错，stdout 只有
   for (const line of mcp.lines) assert.equal(JSON.parse(line).jsonrpc, '2.0')
 })
 
-test('配置写错时启动就报错退出', async () => {
-  const dir = await realpath(await tempDir('media-look-badcfg-'))
-  await writeFile(join(dir, 'config.json'), JSON.stringify({ mcp: { waitSecond: 40 } }))
-  const child = spawn(process.execPath, [server], { cwd: dir, env: { ...process.env, MEDIA_LOOK_HOME: dir }, stdio: ['pipe', 'pipe', 'pipe'] })
-  let stderr = ''
-  child.stderr.on('data', chunk => { stderr += chunk })
-  const code = await new Promise(resolve => child.on('exit', resolve))
-  assert.equal(code, 1)
-  assert.match(stderr, /waitSecond/)
+test('MCP 配置无效时仍可列出四个工具，工具说明修复方法，改好后同一进程可查看图片', async t => {
+  const mcp = await start({ configText: '{' })
+  t.after(mcp.stop)
+  await mcp.request('initialize', { protocolVersion: '2025-06-18', capabilities: {}, clientInfo: { name: 'config', version: '1' } })
+  mcp.notify('notifications/initialized')
+  const call = (name, args = {}) => mcp.request('tools/call', { name, arguments: { target: 'a.png', ...args } })
+  assert.equal((await mcp.request('tools/list', {})).result.tools.length, 4)
+  for (const text of ['{', '{"mcp":{"waitSecond":40}}', '{"router":{"runLocation":"invalid"}}', '{"router.runLocation":"local","mcp.allowedRoots":["~/Documents"]}']) {
+    await writeFile(join(mcp.dir, 'config.json'), text)
+    const replies = await Promise.all([call('look'), call('look_zoom', { at: 'p1' }), call('look_find', { query: 'x' }), call('look_fetch')])
+    const messages = replies.map(({ result }) => {
+      assert.equal(result.isError, true)
+      return result.content[0].text
+    })
+    assert.equal(new Set(messages).size, 1)
+    assert.match(messages[0], /config\.json.*[\s\S]*修复/)
+    if (text.includes('router.runLocation')) assert.match(messages[0], /router\.runLocation.*mcp\.allowedRoots.*嵌套/)
+    assert.equal(existsSync(join(mcp.dir, 'cache')), false)
+  }
+  await writeFile(join(mcp.dir, 'config.json'), JSON.stringify({ mcp: { allowedRoots: [mcp.dir] } }))
+  assert.match((await call('look')).result.content[0].text, /640×480/)
+  assert.equal(await mcp.stop(), 0)
 })
 
 test('MCP 入口：只列工具时不加载处理媒体的部分、不建临时目录，第一次调用才加载，退出时删掉临时目录', async t => {
@@ -339,3 +352,35 @@ function runFfmpeg(args) {
     child.on('exit', code => code === 0 ? resolve() : reject(Error(`ffmpeg 退出码 ${code}`)))
   })
 }
+
+test('MCP 首次工具结果提示忽略的字段，不重复提示或显示字段值', async t => {
+  const mcp = await start({ config: { web: { newerKey: 'fixture-hidden-value' } } })
+  t.after(mcp.stop)
+  await mcp.request('initialize', { protocolVersion: '2025-06-18', capabilities: {}, clientInfo: { name: 'config', version: '1' } })
+  mcp.notify('notifications/initialized')
+  const run = async () => (await mcp.request('tools/call', { name: 'look', arguments: { target: 'a.png' } })).result
+  const first = await run()
+  assert.notEqual(first.isError, true)
+  assert.match(first.content[0].text, /忽略.*web\.newerKey/)
+  assert.doesNotMatch(first.content[0].text, /fixture-hidden-value/)
+  assert.doesNotMatch((await run()).content[0].text, /newerKey/)
+})
+
+test('MCP 即使获准访问数据目录也不能读取或改写上传许可',async t=>{
+  const mcp=await start({config:{offlineOnly:true}})
+  t.after(mcp.stop)
+  const target=join(mcp.dir,'private','upload-consent.json'),source=join(mcp.dir,'sample.txt')
+  await mkdir(dirname(target),{recursive:true})
+  const record=JSON.stringify({version:1,choices:{'gemini https://fixture.example':'local'}})
+  await writeFile(target,record)
+  await writeFile(source,'fixture')
+  await mcp.request('initialize',{protocolVersion:'2025-06-18',capabilities:{},clientInfo:{name:'fixture',version:'1'}})
+  mcp.notify('notifications/initialized')
+  for(const [name,args] of [['look',{target}],['look_zoom',{target,at:'sec1'}],['look_find',{target,query:'local'}],['look_fetch',{target:source,saveTo:target}]]){
+    const {result}=await mcp.request('tools/call',{name,arguments:args})
+    assert.equal(result.isError,true,name)
+    assert.match(result.content[0].text,/deniedPaths/,name)
+    assert.doesNotMatch(result.content[0].text,/fixture\.example/)
+  }
+  assert.equal(await readFile(target,'utf8'),record)
+})

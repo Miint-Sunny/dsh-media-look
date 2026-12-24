@@ -93,7 +93,7 @@ test('禁止路径后来创建或更换链接目标时，读取、保存和目�
   assert.equal((await guard.resolve(join(a,'plain.txt'))).realPath,join(a,'plain.txt'))
 })
 
-test('默认拒绝主目录中的认证与提供方配置，像其他默认凭据一样可由 deniedPaths 覆盖', async () => {
+test('追加或清空 deniedPaths 都保留默认禁止路径，例外只取消指定的默认项', async () => {
   const home = await realpath(await tempDir('media-look-sensitive-paths-'))
   const paths = ['.pi/agent/auth.json', '.pi/agent/provider-profiles.json', '.config/muse/auth.json', '.codex/auth.json', '.dsh/.credentials.yaml', '.dsh/.env']
     .map(path => join(home, path))
@@ -105,14 +105,19 @@ test('默认拒绝主目录中的认证与提供方配置，像其他默认凭�
   const options = { Schema, home, dataDir: join(home, '.media-look'), file: 'fixture', platform: 'darwin', env: {} }
   const guardFor = raw => {
     const config = resolveLookConfig(raw, options)
-    return createPathGuard({ allowedRoots: [home], deniedPaths: config.deniedPaths, cwd: home, home, configFile: 'fixture', platform: 'darwin' })
+    return createPathGuard({ allowedRoots: [home], defaultMcpRoots: false, deniedPaths: config.deniedPaths, cwd: home, home, configFile: 'fixture', platform: 'darwin' })
   }
 
   const defaults = guardFor({})
   for (const path of paths) await assert.rejects(defaults.resolve(path), { code: 'denied' }, path)
 
-  const explicitlyOverridden = guardFor({ deniedPaths: [] })
-  for (const path of paths) assert.equal((await explicitlyOverridden.resolve(path)).realPath, path)
+  for (const deniedPaths of [[], ['~/Documents/private']]) {
+    const guard = guardFor({ deniedPaths })
+    for (const path of paths) await assert.rejects(guard.resolve(path), { code: 'denied' })
+  }
+  const except = guardFor({ defaultDeniedPathExceptions: [paths[0]] })
+  assert.equal((await except.resolve(paths[0])).realPath, paths[0])
+  await assert.rejects(except.resolve(paths[1]), { code: 'denied' })
 })
 
 test('POSIX 的公开媒体服务调用也拒绝 deniedPaths 里的文件', async () => {
@@ -168,15 +173,15 @@ function caseSensitiveFs(paths, insensitive) {
 
 test('resolveWritable 在 macOS 大小写不敏感路径上拒绝别名，但不误拒大小写敏感卷的不同文件', async () => {
   const home = '/Users/Fixture'
-  const denied = join(home, '.pi', 'agent', 'auth.json')
-  const rootEntries = [home, join(home, '.pi'), join(home, '.pi', 'agent'), join(home, '.PI'), join(home, '.PI', 'agent')]
-  const insensitive = createPathGuard({ allowedRoots: [home], deniedPaths: [denied], cwd: home, home, configFile: 'fixture', platform: 'darwin',
+  const denied = join(home, 'profile', 'agent', 'auth.json')
+  const rootEntries = [home, join(home, 'profile'), join(home, 'profile', 'agent'), join(home, 'PROFILE'), join(home, 'PROFILE', 'agent')]
+  const insensitive = createPathGuard({ allowedRoots: [home], defaultMcpRoots: false, deniedPaths: [denied], cwd: home, home, configFile: 'fixture', platform: 'darwin',
     fs: caseSensitiveFs(rootEntries.slice(0, 3), true) })
-  await assert.rejects(insensitive.resolveWritable(join(home, '.PI', 'agent', 'AUTH.JSON')), { code: 'denied' })
+  await assert.rejects(insensitive.resolveWritable(join(home, 'PROFILE', 'agent', 'AUTH.JSON')), { code: 'denied' })
 
-  const sensitive = createPathGuard({ allowedRoots: [home], deniedPaths: [denied], cwd: home, home, configFile: 'fixture', platform: 'darwin',
+  const sensitive = createPathGuard({ allowedRoots: [home], defaultMcpRoots: false, deniedPaths: [denied], cwd: home, home, configFile: 'fixture', platform: 'darwin',
     fs: caseSensitiveFs(rootEntries, false) })
-  assert.equal(await sensitive.resolveWritable(join(home, '.PI', 'agent', 'AUTH.JSON')), join(home, '.PI', 'agent', 'AUTH.JSON'))
+  assert.equal(await sensitive.resolveWritable(join(home, 'PROFILE', 'agent', 'AUTH.JSON')), join(home, 'PROFILE', 'agent', 'AUTH.JSON'))
 })
 
 test('空白的 CODEX_HOME 和 DSH_HOME 不应把工作目录中的同名文件当作凭据拒绝', () => {
@@ -207,12 +212,12 @@ test('CODEX_HOME 和 DSH_HOME 的波浪号主目录写法解析到用户主目�
 test('resolveWritable 在大小写不敏感的挂载父卷下尊重大小写敏感子卷', async () => {
   const mount = '/Volumes/CaseSensitive'
   const home = join(mount, 'home')
-  const denied = join(home, '.pi', 'agent', 'auth.json')
-  const target = join(home, '.PI', 'agent', 'AUTH.JSON')
+  const denied = join(home, 'profile', 'agent', 'auth.json')
+  const target = join(home, 'PROFILE', 'agent', 'AUTH.JSON')
   const directories = new Set([
     '/', '/Volumes', mount, home,
-    join(home, '.pi'), join(home, '.pi', 'agent'),
-    join(home, '.PI'), join(home, '.PI', 'agent'),
+    join(home, 'profile'), join(home, 'profile', 'agent'),
+    join(home, 'PROFILE'), join(home, 'PROFILE', 'agent'),
   ])
   const files = new Set([denied])
   const missing = path => Object.assign(new Error(`missing fixture path: ${path}`), { code: 'ENOENT' })
@@ -240,7 +245,7 @@ test('resolveWritable 在大小写不敏感的挂载父卷下尊重大小写敏�
       return { isDirectory: () => directories.has(real), isFile: () => files.has(real), size: 1, mtimeMs: 0 }
     },
   }
-  const guard = createPathGuard({ allowedRoots: [home], deniedPaths: [denied], cwd: home, home, configFile: 'fixture', platform: 'darwin', fs })
+  const guard = createPathGuard({ allowedRoots: [home], defaultMcpRoots: false, deniedPaths: [denied], cwd: home, home, configFile: 'fixture', platform: 'darwin', fs })
 
   assert.equal(await guard.resolveWritable(target), target)
 })
@@ -478,4 +483,153 @@ test('截图和下载存储不向改指的自动目录创建子目录，也不�
   assert.equal(await readFile(file, 'utf8'), 'keep')
   await assert.rejects(download.removeIncomplete({ id: 'sample' }), { code: 'outside_roots' })
   assert.deepEqual(await readdir(other), ['1730000000000-00000000-0000-4000-8000-000000000000'])
+})
+
+test('MCP 默认只向六个常用目录和启动工作目录保存，主目录和根目录不能作为默认工作目录', async () => {
+  const home = await realpath(await tempDir('look-write-home-'))
+  const work = await realpath(await tempDir('look-write-work-'))
+  const dirs = ['Downloads', 'Documents', 'Desktop', 'Movies', 'Music', 'Pictures']
+  for (const dir of [...dirs, 'Other', 'Library/LaunchAgents', '.media-look']) await mkdir(join(home, dir), { recursive: true })
+  const guard = cwd => createPathGuard({ allowedRoots: [home], deniedPaths: [], home, cwd, configFile: 'fixture' })
+  for (const dir of dirs) assert.equal(await guard(work).resolveWritable('~/' + dir + '/ok.md'), join(home, dir, 'ok.md'))
+  assert.equal(await guard(work).resolveWritable('ok.md'), join(work, 'ok.md'))
+  for (const cwd of [work, home, '/']) {
+    for (const path of ['~/other.md', '~/Other/note.md']) {
+      await assert.rejects(guard(cwd).resolveWritable(path), e => e.code === 'outside_roots' && /Downloads/.test(e.message))
+    }
+    for (const path of ['~/.hidden', '~/.media-look/config.json', '~/Library/LaunchAgents/a.plist']) {
+      await assert.rejects(guard(cwd).resolveWritable(path), e => e.code === 'denied' && /Downloads/.test(e.message))
+    }
+  }
+  await symlink(home, join(work, 'alias'))
+  await assert.rejects(guard(join(work, 'alias')).resolveWritable('other.md'), { code: 'outside_roots' })
+})
+
+test('明确允许目录后仍保护隐藏路径、资源库和数据目录，允许云盘和普通导出目录', async () => {
+  const home = await realpath(await tempDir('look-write-explicit-'))
+  const dataDir = join(home, 'data'), work = join(home, 'work')
+  for (const dir of ['.profile', 'work/.hidden', 'work/ordinary', 'Library/LaunchAgents', 'Library/Mobile Documents',
+    'Library/CloudStorage', 'Library/CloudStorageOld', 'data/downloads/state', 'data/cache/media', 'data/cache/entries']) {
+    await mkdir(join(home, dir), { recursive: true })
+  }
+  await symlink(dataDir, join(work, 'data-link'))
+  await symlink(join(home, 'Library/LaunchAgents'), join(work, 'library-link'))
+  await symlink(join(work, '.hidden'), join(work, 'hidden-link'))
+  await symlink(join(work, 'ordinary'), join(work, '.alias'))
+  await symlink(join(dataDir, 'config.json'), join(work, 'file-link'))
+  const guard = createPathGuard({ allowedRoots: [home], defaultMcpRoots: false, deniedPaths: [], home, cwd: work,
+    configFile: join(dataDir, 'config.json'), dataDir })
+  for (const dest of ['.name', 'file-link', '.hidden/a', 'hidden-link/a', '.alias/a', 'library-link/a', 'data-link/config.json', '~/.profile/a',
+    '~/Library/CloudStorageOld/note', '~/data/config.json', '~/data/downloads/state/index', '~/data/cache/entries/a']) {
+    await assert.rejects(guard.resolveWritable(dest), { code: 'denied' }, dest)
+  }
+  for (const path of ['Library/Mobile Documents/a', 'Library/CloudStorage/a', 'work/ordinary/a', 'data/downloads/a', 'data/cache/media/a', 'a']) {
+    assert.equal(await guard.resolveWritable('~/' + path), join(home, path))
+  }
+})
+
+test('MCP 入口区分默认主目录和手动配置的主目录，配置后不额外授予工作目录', async t => {
+  const { createRuntime } = await import('../runtime.js')
+  const home = await realpath(await tempDir('look-save-home-')), cwd = await realpath(await tempDir('look-save-cwd-'))
+  const dataDir = join(home, 'data'), target = join(home, 'sample.txt')
+  await writeFile(target, 'example')
+  for (const explicit of [false, true]) {
+    const config = resolveLookConfig({ offlineOnly: true, mcp: explicit ? { allowedRoots: ['~'] } : {} },
+      { Schema, home, cwd, dataDir, env: {}, file: join(dataDir, 'config.json') })
+    const runtime = await createRuntime({ config, warn() {} })
+    t.after(() => runtime.close())
+    const save = saveTo => runtime.service.fetch({ target, saveTo })
+    assert.equal((await save(join(home, 'sample.md'))).code, explicit ? undefined : 'outside_roots')
+    assert.equal((await save(join(cwd, 'sample.md'))).code, explicit ? 'outside_roots' : undefined)
+    assert.equal((await save(join(dataDir, 'new.json'))).code, explicit ? 'denied' : 'outside_roots')
+  }
+})
+
+test('保存时在不区分大小写的卷上识别资源库、云盘和数据目录', async () => {
+  const home = '/Users/Sample', dataDir = join(home, 'data')
+  const fs = caseSensitiveFs([home, dataDir, join(home, 'Library'), join(home, 'Library/CloudStorage')], true)
+  const guard = createPathGuard({ home, dataDir, cwd: home, allowedRoots: [home], defaultMcpRoots: false,
+    deniedPaths: [], configFile: 'fixture', fs, platform: 'darwin' })
+  for (const path of ['library/item.txt', 'DATA/item.json']) await assert.rejects(guard.resolveWritable(path), { code: 'denied' })
+  assert.equal(await guard.resolveWritable('library/cloudstorage/ok.txt'), join(home, 'Library/CloudStorage/ok.txt'))
+})
+
+test('默认允许的主目录和 DSH 工作区对隐藏项和应用数据只开放媒体与 PDF', async () => {
+  const home = await realpath(await tempDir('look-private-home-'))
+  const config = resolveLookConfig({}, { Schema, home, dataDir: join(home, '.media-look'), env: {}, file: 'fixture' })
+  const guardFor = options => createPathGuard({ allowedRoots: [home], deniedPaths: config.deniedPaths, cwd: home, home, configFile: 'fixture', ...options })
+  const defaults = guardFor({}), workspace = guardFor({ defaultMcpRoots: false, explicitRoots: [] })
+  const configured = guardFor({ defaultMcpRoots: false })
+  const dirs = ['.example', 'Library/Application Support', 'Library/Containers', 'Library/Group Containers']
+  for (const dir of dirs) {
+    await mkdir(join(home, dir), { recursive: true })
+    for (const name of ['note.txt', 'data.json', 'book.xlsx', 'bundle.zip', 'unknown', 'a.PDF', 'b.Jpeg', 'c.mp3', 'd.mp4']) {
+      const file = join(home, dir, name)
+      await writeFile(file, 'synthetic')
+      for (const guard of [defaults, workspace]) {
+        const restricted = !/^[abcd]\./.test(name)
+        assert.equal(await guard.isDenied(file), restricted)
+        if (restricted) {
+          await assert.rejects(guard.resolve(file), { code: 'denied' })
+          await assert.rejects(guard.resolveEntry(file), { code: 'denied' })
+        } else assert.equal((await guard.resolve(file)).realPath, file)
+      }
+      assert.equal((await configured.resolve(file)).realPath, file)
+    }
+  }
+  for (const name of ['.example.json', '.example/alt.txt']) {
+    await writeFile(join(home, name), 'synthetic')
+    await assert.rejects(defaults.resolve('~/' + name), { code: 'denied' })
+  }
+  await symlink(join(home, '.example/data.json'), join(home, 'alias.png'))
+  await assert.rejects(defaults.resolve('alias.png'), { code: 'denied' })
+  await mkdir(join(home, '.example/folder.png'))
+  await assert.rejects(defaults.resolveEntry('.example/folder.png'), { code: 'denied' })
+  await mkdir(join(home, 'Library/ContainersOld'))
+  await writeFile(join(home, 'Library/ContainersOld/file.json'), 'public')
+  assert.equal((await defaults.resolve('Library/ContainersOld/file.json')).size, 6)
+  await mkdir(join(home, '.ssh'))
+  await writeFile(join(home, '.ssh/file.pdf'), 'fixture')
+  await assert.rejects(configured.resolve('.ssh/file.pdf'), { code: 'denied' })
+  const partial = guardFor({ allowedRoots: [home, join(home, '.example')], explicitRoots: [join(home, '.example')] })
+  assert.equal((await partial.resolve('.example/data.json')).size, 9)
+  await assert.rejects(partial.resolve('Library/Containers/data.json'), { code: 'denied' })
+})
+
+test('MCP 入口只对明确配置的允许目录取消文件类型限制', async t => {
+  const { createRuntime } = await import('../runtime.js')
+  const home = await realpath(await tempDir('look-read-home-')), dataDir = join(home, '.media-look')
+  const target = join(home, '.notes', 'file.json')
+  await mkdir(join(home, '.notes'))
+  await writeFile(target, '{"sample":42}')
+  for (const mcp of [{}, { allowedRoots: ['~'] }, { allowedRoots: ['~/.notes'] }]) {
+    const config = resolveLookConfig({ offlineOnly: true, mcp }, { Schema, home, dataDir, env: {}, file: join(dataDir, 'config.json') })
+    const runtime = await createRuntime({ config, warn() {} })
+    t.after(() => runtime.close())
+    const result = await runtime.service.look({ target })
+    if (mcp.allowedRoots) assert.equal(result.kind, 'doc')
+    else assert.equal(result.code, 'denied')
+  }
+})
+
+test('应用数据目录为符号链接时，真实路径和别名都执行读取限制', async () => {
+  const home = await realpath(await tempDir('look-app-data-'))
+  await mkdir(join(home, 'Library'))
+  await mkdir(join(home, 'storage'))
+  await symlink(join(home, 'storage'), join(home, 'Library/Containers'))
+  await writeFile(join(home, 'storage/note.txt'), 'fixture')
+  const guard = createPathGuard({ home, cwd: home, allowedRoots: [home], deniedPaths: [], configFile: 'fixture' })
+  for (const path of ['Library/Containers/note.txt', 'storage/note.txt']) {
+    await assert.rejects(guard.resolve(path), { code: 'denied' })
+  }
+})
+
+test('禁止保存的文件尚不存在时，仍按父目录的真实路径核对', async () => {
+  const home = await realpath(await tempDir('look-write-parent-'))
+  const output = join(home, 'Documents'), alias = join(home, 'alias')
+  await mkdir(output)
+  await symlink(output, alias)
+  const guard = createPathGuard({ allowedRoots: [home], deniedPaths: [join(alias, 'reserved.txt')], home, cwd: home, configFile: 'fixture' })
+  await assert.rejects(guard.resolveWritable('Documents/reserved.txt'), { code: 'denied' })
+  assert.equal(await guard.resolveWritable('Documents/note.txt'), join(output, 'note.txt'))
 })

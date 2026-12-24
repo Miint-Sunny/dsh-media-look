@@ -40,17 +40,19 @@ MCP 客户端一般给每个会话各起一个服务器进程。服务器启动�
 
 ## 更新和卸载
 
+同时使用 DSH 插件和 MCP 入口时，请将两者都更新到同一版本。只安装了一个入口时，更新该入口即可。更新后，请重启仍在运行的会话。0.4.0 重新导出底稿和字幕时会覆盖“未转写”标记。如果混用过两个版本，请用新版重新查看该录音或视频，再核对导出的文件。
+
 - 更新：`npm install -g media-look-mcp@latest`。正在运行的服务器继续用旧版，新开的会话换成新版。
 - 卸载：运行 `claude mcp remove media-look -s user` 和 `codex mcp remove media-look`，再运行 `npm uninstall -g media-look-mcp`。数据目录 `~/.media-look/` 不会自动删除；DSH 入口仍在使用时请保留。
 - 0.3.0 以前用安装包装的：先装上面的 npm 包，移除原来的登记再重新登记，然后可以删除 `~/.media-look/app/`。
 
-要开启微博、小红书读取（`web.social`），先更新到带这项功能的版本，再写配置：旧版本不支持 `web.social`，读到这一组会无法启动。DSH 入口的配置页在已装的 MCP 入口还是旧版时，拒绝保存这几项并提示先更新。
+要开启微博、小红书读取（`web.social`），先更新到带这项功能的版本，再写配置：旧版本不支持 `web.social`，读到这一组会无法启动。数据目录内的旧版 MCP 入口不支持这组设置时，DSH 配置页会拒绝保存或恢复这组设置。
 
 ## 工具
 
 - `look(target, about?, dryRun?, language?, engine?, assist?)`：查看媒体。`target` 是本机路径、公开网页或允许视频网站的链接，也可以是 `screen`、`screen:2`、`window`、`window:3`（屏幕截图需要 macOS 的「屏幕录制」权限，授予运行本服务器的客户端，如终端）。`about` 写想找什么；`dryRun` 只探测大小、时长、预计耗时和费用。
 - `look_zoom(target, at, language?, engine?, assist?)`：按位置查看细节。`at` 的写法：页 `p3`，章节 `sec2.1`，图片 `img3`，选区 `@x,y,w,h`（四个数是 0 到 1 的相对坐标，左上角是 `0,0`），时间 `1:20-1:45`，表格 `Sheet1!A1:F20`，文件夹和压缩包条目 `item3`。
-- `look_find(target, query, language?, engine?)`：搜索文档、图片、网页或音视频，返回页、框、小节、单元格或时间段。文件夹和 ZIP 压缩包只按文件名搜索。
+- `look_find(target, query, language?, engine?)`：搜索文档、图片、网页或音视频，返回页、框、小节、单元格或时间段。按时间点定位时不转写也不上传音频。查词时会按转写设置补齐缺失的部分。文件夹和 ZIP 压缩包只按文件名搜索。
 - `look_fetch(target, saveTo?, focus?)`：本机文档导出 Markdown；网页导出 Markdown 和截图；也可下载视频或保存文件直链（直链必须给 `saveTo`，不覆盖已有文件）。`focus` 取 `auto`、`speech`（低清晰度）、`visual`（高清晰度）或 `audio`（只下载音频，时长上限单独设置，见 `download.maxAudioMinutes`；下载后对同一个链接调用 `look` 即可转写）。
 
 `engine` 选择音视频转写引擎，省略时按电源和网络决定；云端引擎会上传音频并计费。`assist` 取 `ocr`、`layout`、`cloud`，说明见[文档和辅助识别](../README.md#文档和辅助识别)。
@@ -61,39 +63,65 @@ MCP 客户端一般给每个会话各起一个服务器进程。服务器启动�
 
 ## 配置
 
-配置文件是数据目录里的 `config.json`，数据目录默认 `~/.media-look`，环境变量 `MEDIA_LOOK_HOME` 可以换。没有文件就用默认值；写错字段或类型时启动报错并写明字段。字段和 DSH 入口共用，常调的有：
+配置文件是数据目录里的 `config.json`，数据目录默认 `~/.media-look`，环境变量 `MEDIA_LOOK_HOME` 可以换。没有文件时使用默认值。两个入口共用以下配置项。
+
+配置项名称中的点表示层级。编辑 `config.json` 时，请写成嵌套对象。例如，以下设置让语音转写只用本机，并将 MCP 入口允许读取的目录设为“文稿”文件夹。
+
+```json
+{
+  "router": { "runLocation": "local" },
+  "mcp": { "allowedRoots": ["~/Documents"] }
+}
+```
+
+启动时如果 `config.json` 无效，两个入口仍能启动，四个工具都会返回配置错误和修复方法。请修复文件，或在 DSH 配置页恢复上一版。下次调用时，工具会重新读取配置。已经加载有效配置的入口会继续使用原设置，直到重新加载。
+
+无法识别的配置项会被忽略，名称会显示在首次工具结果、`media-look-mcp doctor` 和 DSH 配置页中。与同组已有名称只差一两个字符时，按拼写错误处理，工具暂停处理请求。
+
+手动添加新配置项前，请先更新已安装的入口。0.4.0 遇到无法识别的配置项会启动失败。配置页保存其他设置时保留文件中已有的字段。如果备份含有新版专用字段，请先更新已安装的入口，再手动恢复文件。
 
 | 字段 | 默认 | 说明 |
 | --- | --- | --- |
 | `mcp.allowedRoots` | `["~"]` | 允许读的目录 |
-| `deniedPaths` | `~/.ssh`、`~/.dsh/.credentials.yaml`、`~/Library/Cookies` 等 | 一律不读，包括指向这些位置的软链接；数据目录的 `private/` 总在里面 |
+| `deniedPaths` | `[]` | 在默认清单（含 `~/.ssh`、`~/.aws` 等）之外禁止读写的路径，指向这些位置的符号链接同样受限 |
+| `defaultDeniedPathExceptions` | `[]` | 按完整路径移除默认项。明确禁止的路径、私有目录、暂存目录和使用中的凭据仍受保护。手动添加此项前，请先更新已安装的入口。 |
 | `mcp.waitSeconds` | 40 | 每次调用最长等待秒数，超时未完成就先返回「后台运行中」 |
 | `mcp.keepMinutes` | 10 | 已完成结果在内存中的保留时间（分钟） |
 | `keysFile` | `private/keys.env` | 云端 API 密钥文件，见下 |
-| `offlineOnly` | `false` | 开启后 media look 不发起云端转写和识别；工具返回的内容仍交给 MCP 客户端 |
+| `offlineOnly` | `false` | 开启后停用云端转写与识别、联网读取网页、网页存档和视频下载。已缓存的网页正文仍可查看，直至缓存过期。工具返回的内容仍交给 MCP 客户端 |
 | `cloud.maxCostPerDay` / `cloud.maxMinutesPerDay` | 10 / 30 | 每日云端费用（人民币估算）和上传分钟数上限 |
 | `router.power` | `auto` | 读取 macOS 的系统电源状态。可以固定为 `ac` 或 `battery` |
-| `router.cloudAsr` | `mimo` | 电池供电且在线时优先使用的云端转写引擎 |
+| `router.cloudAsr` | `gemini` | 电池供电且在线时优先使用的云端转写引擎 |
 | `ocr.cloud.provider` | `gemini` | 文字识别和版面解析的云端提供方，可设为 `openai` |
 | `look.screen.enabled` | `true` | 允许查看屏幕和窗口 |
 | `look.detail` | `brief` | 视频宫格的密度：`brief`、`standard`、`dense` |
 | `look.budget.lookImages` / `look.budget.zoomImages` | 4 / 6 | 每次返回的图片数上限 |
 | `web.cookies` | `[]` | 需要登录的网站，按主机登记 Netscape 格式的 cookie 副本；不读浏览器的 cookie 库 |
 | `download.cookiesFile` / `download.cookiesFromBrowser` | 空 / 空 | 下载视频用的 Cookie，两者只能选一个：Netscape 格式的副本文件，或浏览器（一个，或按检测顺序写几个，例如 `["ego lite", "chrome", "safari", "edge"]`；这四个由 media look 读取，仅 macOS，下载前依次检查，使用第一个有登录 Cookie 的浏览器，只导出允许下载的网站的 Cookie；其他浏览器名只能单独写，交给 yt-dlp 读取） |
-| `web.archive.enabled` | `false` | 开启后，网页读取失败时向 Internet Archive 查询已有快照，每天最多 `web.archive.maxPerDay`（20）次 |
+| `web.archive.enabled` | `false` | 仅当公开 HTTPS 网页返回 5xx 或读取超时且网址通过检查时，向 Internet Archive 查询已有快照，每天最多 `web.archive.maxPerDay`（20）次 |
 | `web.social.enabled` / `web.social.sites` / `web.social.maxPerMinute` | `false` / `[]` / 6 | 读取单条微博和小红书笔记：开启，在 `sites` 中选择 `weibo`、`xiaohongshu`，并在 `web.cookies` 中为该网站登记 Cookie 副本（微博登记 `weibo.cn`，小红书登记 `xiaohongshu.com`）；同一网站每分钟最多读取 `maxPerMinute` 次（1–30），超过时等待。先更新再开启（见「更新和卸载」）。做法和限制见[仓库 README 的「网页读取」](../README.md#网页读取)。风险声明：读取微博、小红书时使用用户本人账号的 Cookie，属于两个平台条款禁止的程序访问。账号被限制、封禁或产生其他后果，由用户自行承担。media look 不绕过平台的验证和风控。每个服务进程第一次读取这两个网站时，结果里也带这段声明 |
+
+主目录下以点开头的文件和文件夹，以及 `~/Library/Application Support`、`~/Library/Containers`、`~/Library/Group Containers` 和它们的子目录，默认只允许读取图片、音频、视频和 PDF。要读取其他类型，请在 `allowedRoots`（DSH）或 `mcp.allowedRoots`（MCP）中明确列出所在目录。禁止清单仍然优先。
+
+**保存位置**
+
+MCP 默认允许将 `saveTo` 指定在 `~/Downloads`、`~/Documents`、`~/Desktop`、`~/Movies`、`~/Music`、`~/Pictures` 和启动时的工作目录中。工作目录是主目录或根目录时不计入。手动设置 `mcp.allowedRoots` 后，按指定的目录读取和保存。DSH 使用工作区和 `allowedRoots`。
+
+两个入口都会检查符号链接指向的实际位置。允许目录下的各级名称不能以点开头。主目录下以点开头的文件和文件夹以及 `~/Library` 禁止保存，云盘目录 `~/Library/Mobile Documents` 和 `~/Library/CloudStorage` 除外。数据目录中只有下载和媒体导出位置可用于保存，仍须符合上述规则。
 
 其余字段见 `lib/config.js` 和[仓库 README 的「设置」](../README.md#设置)。
 
 ## 云端密钥
 
-MCP 入口从 `keysFile` 指定的文件取密钥，默认 `~/.media-look/private/keys.env`，一行一个 `KEY=VALUE`，`#` 开头是注释，建议权限 600。常用名称：`MIMO_API_KEY`、`OPENAI_API_KEY`、`GEMINI_API_KEY`、`MOSS_API_KEY`。修改、替换或删除文件，下次调用就生效，值不会写进日志、结果和报错。DSH 插件入口在配置页「API 密钥」一组把「密钥来源」选成「密钥文件」时也读这个文件，三处共用一份密钥。
+MCP 使用专为 media look 配置的密钥，上传前不另行询问。电池供电且在线或电源供电时本机过慢、不可用，默认可向 Gemini 上传音频或页面图并计费。MiMo、MOSS Pro 仅按配置或调用中的明确选择使用。截图缓存中的图片默认只在本机识别，使用云端须明确指定 `assist="cloud"`。
 
-没有密钥文件或缺少所需的密钥时，云端引擎不可用，报「未配置凭据：MIMO_API_KEY」这类错误。自动选择引擎时（例如电池供电时优先使用云端），转写会退回本机并写明原因；明确指定云端引擎时，只有配置了 `fallback` 才会退回。
+MCP 入口从 `keysFile` 指定的文件取密钥，默认 `~/.media-look/private/keys.env`，一行一个 `KEY=VALUE`，`#` 开头是注释，建议权限 600。默认的 Gemini 使用 `GEMINI_API_KEY`。其他提供方使用 `OPENAI_API_KEY`、`MIMO_API_KEY` 或 `MOSS_API_KEY`。修改、替换或删除文件，下次调用就生效，值不会写进日志、结果和报错。DSH 插件入口在配置页「API 密钥」一组把「密钥来源」选成「密钥文件」时也读这个文件，三处共用一份密钥。
+
+没有密钥文件或缺少所需的密钥时，云端引擎不可用，报「未配置凭据：GEMINI_API_KEY」这类错误。自动选择引擎时（例如电池供电时优先使用云端），转写会退回本机并写明原因；明确指定云端引擎时，只有配置了 `fallback` 才会退回。
 
 ## 已知限制
 
-目前只支持 Mac。Intel Mac 的本机版面解析不可用，其余功能未验证；Windows 使用 DeepSeek Harness 插件入口。给模型的工具说明和结果目前只有中文。屏幕和窗口需要为启动 MCP 客户端的应用授予 macOS 屏幕录制权限。本机识别需要另外安装模型；云端识别需要配置密钥并允许上传。「仅本地处理」只限制 media look 自己的云端请求，返回的文字和图片仍进入 MCP 客户端的会话。其他格式和下载限制见[仓库 README](../README.md#已知限制)。
+目前只支持 Mac。Intel Mac 的本机版面解析不可用，其余功能未验证；Windows 使用 DeepSeek Harness 插件入口。给模型的工具说明和结果目前只有中文。屏幕和窗口需要为启动 MCP 客户端的应用授予 macOS 屏幕录制权限。本机识别需要另外安装模型；云端识别需要配置密钥并允许上传。「仅本地处理」只限制 media look 自己发起的联网请求，返回的文字和图片仍进入 MCP 客户端的会话。其他格式和下载限制见[仓库 README](../README.md#已知限制)。
 
 ## 遇到问题
 

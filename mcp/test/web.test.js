@@ -209,6 +209,21 @@ test('网页缓存按原始 URL 键保存，60 分钟内复用，过期重读', 
   assert.equal(calls.ladder.length, 2)
 })
 
+test('仅本地处理仍能查看未过期的网页正文，缓存过期后不联网', async t => {
+  const { web, config, args, calls, tick } = await setup(t)
+  const initial = await web.look(url, args)
+  config.offlineOnly = true
+  tick(1000)
+  const hit = await web.look(url, args)
+  assert.equal(hit.ui.cache.hit, true)
+  assert.match(material(hit), /记录海风/)
+  assert.equal(material(hit), material(initial))
+  tick(config.web.cacheMinutes * 60000)
+  await assert.rejects(web.look(url, args), { code: 'blocked_url' })
+  assert.equal(calls.ladder.length, 1)
+  assert.equal(calls.chrome.length + calls.fetch.length, 0)
+})
+
 test('dryRun 不触发网页请求、图片下载或浏览器', async t => {
   const { web, args, calls } = await setup(t)
   const result = await web.look(url, { ...args, dryRun: true })

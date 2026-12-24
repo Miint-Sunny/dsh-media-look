@@ -17,7 +17,7 @@ async function home(t) {
 test('没有配置文件时按默认值显示，密钥都未配置，没有上一版', async t => {
   const h = await home(t)
   const page = await createSettings({ home: h.dir, env: h.env, Schema }).read()
-  assert.equal(page.values['router.cloudAsr'], 'mimo'); assert.equal(page.values['ocr.cloud.provider'], 'gemini'); assert.equal(page.values.offlineOnly, false)
+  assert.equal(page.values['router.cloudAsr'], 'gemini'); assert.equal(page.values['ocr.cloud.provider'], 'gemini'); assert.equal(page.values.offlineOnly, false)
   assert.equal(page.readOnly, false); assert.equal(page.hasPrevious, false); assert.deepEqual(page.overridden, [])
   assert.deepEqual(page.keys.map(k => [k.name, k.configured]), [['MIMO_API_KEY', false], ['OPENAI_API_KEY', false], ['GEMINI_API_KEY', false], ['MOSS_API_KEY', false]])
   assert.deepEqual(page.keys.find(k => k.name === 'GEMINI_API_KEY').uses, ['asr', 'ocr'])
@@ -36,7 +36,7 @@ test('保存只改给出的字段并留上一版；版本过期时拒绝覆盖�
   const forced = await settings.save({ changes: { offlineOnly: true }, version: before.version, force: true })
   assert.equal(forced.values.offlineOnly, true)
   await assert.rejects(settings.save({ changes: { keysFile: '/tmp/x' }, version: forced.version }), e => e.code === 'bad_config' && e.errors.keysFile.code === 'not_editable')
-  const restored = await settings.restore()
+  const restored = await settings.restore({ version: forced.version })
   assert.equal(restored.values.offlineOnly, false); assert.equal(restored.values['router.cloudAsr'], 'gemini')
 })
 
@@ -60,6 +60,7 @@ test('数据目录里装着的 MCP 入口还不认识 web.social 时，配置页
   const settings = createSettings({ home: h.dir, env: h.env, Schema })
   const current = join(h.data, 'app', 'current')
   await mkdir(join(current, 'mcp'), { recursive: true })
+  await writeFile(join(current, 'mcp/server.js'), '')
   const before = await settings.read()
   await assert.rejects(settings.save({ changes: { 'web.social.enabled': true, 'web.social.sites': ['weibo'], 'cloud.maxCostPerDay': 5 }, version: before.version }), e => {
     assert.equal(e.code, 'bad_config')
@@ -182,9 +183,9 @@ test('选「密钥文件」时的云端状态 fileCloud：按配置里的凭据�
   const page = await createSettings({ home: h.dir, env: h.env, Schema }).read()
   assert.equal('keysError' in page, false)
   assert.deepEqual(page.fileCloud.asr.map(row => [row.engine, row.kind, row.credential, row.state, row.baseURL, row.problem]), [
-    ['mimo', 'file', 'MIMO_API_KEY', 'configured', 'https://api.xiaomimimo.com/v1', 'endpoint_mismatch'],
-    ['openai', 'file', 'OPENAI_API_KEY', 'unset', 'https://api.openai.com/v1', undefined],
     ['gemini', 'file', 'MY_GEMINI', 'configured', 'https://generativelanguage.googleapis.com/v1beta', undefined],
+    ['openai', 'file', 'OPENAI_API_KEY', 'unset', 'https://api.openai.com/v1', undefined],
+    ['mimo', 'file', 'MIMO_API_KEY', 'configured', 'https://api.xiaomimimo.com/v1', 'endpoint_mismatch'],
     ['moss-pro', 'file', 'MOSS_API_KEY', 'unset', 'https://api.mosi.cn/v1', undefined],
   ])
   assert.deepEqual(page.fileCloud.asr[1].models, [{ id: 'gpt-transcribe', yuanPerHour: 2.16 }, { id: 'gpt-4o-transcribe-diarize', yuanPerHour: 2.88, retires: '2027-02-26' }])
@@ -197,7 +198,7 @@ test('选「密钥文件」时的云端状态 fileCloud：按配置里的凭据�
   assert.deepEqual([openai.state, openai.baseURL, openai.effective, openai.models.map(model => model.id)], ['unset', 'https://proxy.example/v1', 'gpt-6.1-terra', ['gpt-6.1-terra', 'gpt-6-luna', 'gpt-5.4-mini', 'gpt-6.1-sol']])
   assert.equal(JSON.stringify(page).includes('fixture'), false)
   await writeFile(h.file, JSON.stringify({ asr: { mimo: { baseURL: 'https://token-plan-sgp.xiaomimimo.com/v1' } } }))
-  assert.equal('problem' in (await createSettings({ home: h.dir, env: h.env, Schema }).read()).fileCloud.asr[0], false)
+  assert.equal('problem' in (await createSettings({ home: h.dir, env: h.env, Schema }).read()).fileCloud.asr.find(row=>row.engine==='mimo'), false)
 })
 
 test('密钥文件无法读取时配置页照常打开：写明错误码，各家无法读取，不能保存密钥，别的设置照常保存', async t => {
@@ -221,12 +222,12 @@ test('密钥文件无法读取时配置页照常打开：写明错误码，各�
 test('配置文件无效时页面只读，保存被拒，可以恢复上一版', async t => {
   const h = await home(t)
   await writeFile(h.file + '.prev', JSON.stringify({ cloud: { maxCostPerDay: 3 } }))
-  await writeFile(h.file, JSON.stringify({ web: { typo: 1 } }))
+  await writeFile(h.file, JSON.stringify({ web: { cacheMinute: 1 } }))
   const settings = createSettings({ home: h.dir, env: h.env, Schema })
   const page = await settings.read()
-  assert.equal(page.readOnly, true); assert.match(page.invalid, /web\.typo/)
+  assert.equal(page.readOnly, true); assert.match(page.invalid, /web\.cacheMinute/)
   await assert.rejects(settings.save({ changes: { offlineOnly: true }, version: page.version }), { code: 'bad_config' })
-  const restored = await settings.restore()
+  const restored = await settings.restore({ version: page.version })
   assert.equal(restored.readOnly, false); assert.equal(restored.values['cloud.maxCostPerDay'], 3)
 })
 
@@ -462,3 +463,75 @@ for (const [path, cordis] of [
     await assert.rejects(readFile(h.file), { code: 'ENOENT' })
   })
 }
+
+test('恢复要求页面版本，主文件或备份已更改时保留两个文件', async t => {
+  const h = await home(t)
+  const settings = createSettings({ home: h.dir, env: h.env, Schema })
+  for (const change of ['missing', 'current', 'previous']) {
+    await writeFile(h.file, '{')
+    await writeFile(h.file + '.prev', '{"offlineOnly":false}')
+    const page = await settings.read()
+    if (change === 'current') await writeFile(h.file, '{"offlineOnly":true,"cloud":{"maxCostPerDay":1}}')
+    if (change === 'previous') await writeFile(h.file + '.prev', '{"offlineOnly":true}')
+    const both = () => Promise.all([h.file, h.file + '.prev'].map(path => readFile(path, 'utf8')))
+    const before = await both()
+    await assert.rejects(settings.restore(change === 'missing' ? {} : { version: page.version, force: true }), { code: 'conflict' })
+    assert.deepEqual(await both(), before)
+  }
+})
+
+test('恢复与保存都检查旧版 MCP 支持的配置，失败时保留主文件和备份', async t => {
+  const h = await home(t), current = join(h.data, 'app/current')
+  await mkdir(join(current, 'mcp'), { recursive: true })
+  await writeFile(join(current, 'mcp/server.js'), '')
+  await writeFile(h.file, '{')
+  const settings = createSettings({ home: h.dir, env: h.env, Schema })
+  const previous = '{"web":{"social":{"enabled":false,"sites":["weibo"]}}}'
+  await writeFile(h.file + '.prev', previous)
+  const { version } = await settings.read()
+  await assert.rejects(settings.restore({ version }), { code: 'mcp_outdated' })
+  assert.equal(await readFile(h.file, 'utf8'), '{')
+  assert.equal(await readFile(h.file + '.prev', 'utf8'), previous)
+  await mkdir(join(current, 'lib/look/web'), { recursive: true })
+  await writeFile(join(current, 'lib/look/web/social.js'), '')
+  assert.deepEqual((await settings.restore({ version })).values['web.social.sites'], ['weibo'])
+  assert.equal(await readFile(h.file + '.prev', 'utf8'), '{')
+})
+
+test('恢复前拒绝顶层不是对象的备份', async t => {
+  const h = await home(t)
+  await writeFile(h.file, '{')
+  const settings = createSettings({ home: h.dir, env: h.env, Schema })
+  for (const previous of ['null', '[]', 'false']) {
+    await writeFile(h.file + '.prev', previous)
+    await assert.rejects(settings.restore(await settings.read()), { code: 'bad_config' })
+    assert.equal(await readFile(h.file, 'utf8'), '{')
+  }
+})
+
+test('配置页保留原有未知字段，不向共用文件添加新版专用字段', async t => {
+  const h = await home(t)
+  const settings = createSettings({ home: h.dir, env: h.env, Schema })
+  const raw = { web: { futureSetting: { mode: 1 } } }
+  await writeFile(h.file, JSON.stringify(raw))
+  const page = await settings.read()
+  assert.deepEqual(page.ignoredFields, ['web.futureSetting'])
+  assert.equal(page.readOnly, false)
+  const saved = await settings.save({ version: page.version, changes: { offlineOnly: true } })
+  assert.deepEqual(JSON.parse(await readFile(h.file, 'utf8')), { ...raw, offlineOnly: true })
+  await assert.rejects(settings.save({ version: saved.version, changes: { defaultDeniedPathExceptions: [] } }), { code: 'bad_config' })
+  for (const unsupported of [{ defaultDeniedPathExceptions: [] }, { futureGroup: 1 }]) {
+    await writeFile(h.file + '.prev', JSON.stringify(unsupported))
+    const { version } = await settings.read()
+    await assert.rejects(settings.restore({ version }), { code: 'manual_config' })
+    assert.deepEqual(JSON.parse(await readFile(h.file, 'utf8')), { ...raw, offlineOnly: true })
+  }
+})
+
+test('残留的安装目录没有 MCP 入口时不阻止保存已有设置', async t => {
+  const h = await home(t)
+  await mkdir(join(h.data, 'app/current/lib/look/web'), { recursive: true })
+  const settings = createSettings({ home: h.dir, env: h.env, Schema })
+  await settings.save({ version: (await settings.read()).version, changes: { 'web.social.enabled': true } })
+  assert.deepEqual(JSON.parse(await readFile(h.file, 'utf8')), { web: { social: { enabled: true } } })
+})

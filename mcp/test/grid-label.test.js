@@ -27,19 +27,24 @@ const jpeg = await renderGrid(sample, config, sharp)
 process.stdout.write(JSON.stringify({ ms: performance.now() - started, bytes: jpeg.length }))
 `
 
-test('旧配置里的 frames.font 两个入口都能加载；拼错的 frames 字段仍报错', () => {
+test('兼容已移除的 frames.font，提示未知字段并拒绝与现有字段近似的拼写', () => {
   const { Config, resolveConfig } = createConfig(Schema)
   // schemastery 对多出来的键原样保留、不报错；所以要靠 upgradeLegacyConfig 丢掉 frames.font。
   assert.equal(Config({ frames: { font: 'x' } }).frames.font, 'x')
-  // DSH 入口走 resolveConfig，MCP 入口走 resolveLookConfig（会拒绝未知字段）。
+  const resolve = raw => resolveLookConfig(raw, { Schema, home: '/fixture', dataDir: '/fixture/data', file: '/fixture/config.json' })
   const legacy = { frames: { font: '/System/Library/Fonts/Supplemental/Arial.ttf', labelFontSize: 18 } }
   assert.equal(resolveConfig(legacy).frames.labelFontSize, 18)
   assert.equal(Object.hasOwn(resolveConfig(legacy).frames, 'font'), false)
-  const mcp = resolveLookConfig(legacy, { Schema, home: '/fixture', dataDir: '/fixture/data', file: '/fixture/config.json' })
+  const mcp = resolve(legacy)
   assert.equal(mcp.frames.labelFontSize, 18)
   assert.equal(Object.hasOwn(mcp.frames, 'font'), false)
-  assert.throws(() => resolveLookConfig({ frames: { fonts: 'x' } }, { Schema, home: '/fixture', dataDir: '/fixture/data', file: '/fixture/config.json' }),
-    error => error.code === 'bad_config' && error.message.includes('frames.fonts'))
+  assert.deepEqual(mcp.ignoredFields, [])
+  // font 在检查拼写前已移除。近似字段按当前配置中的 labelFontSize 判断。
+  const unknown = resolve({ frames: { fonts: 'x' } })
+  assert.deepEqual(unknown.ignoredFields, ['frames.fonts'])
+  assert.equal(Object.hasOwn(unknown.frames, 'fonts'), false)
+  assert.throws(() => resolve({ frames: { labelFontSizes: 18 } }),
+    error => error.code === 'bad_config' && error.message.includes('frames.labelFontSizes'))
 })
 
 async function listFiles(dir) {

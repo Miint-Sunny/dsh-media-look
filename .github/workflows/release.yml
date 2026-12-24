@@ -37,8 +37,13 @@ jobs:
         run: |
           npm ci --legacy-peer-deps --ignore-scripts
           npm ci --prefix mcp --ignore-scripts
-      - name: 检查：打出的包内容正确，解开后能启动并查看图片
-        run: node --test test/package.test.mjs test/public-release.test.mjs test/pack-privacy.test.mjs test/install-hints.test.js mcp/test/standalone.test.js mcp/test/doctor-health.test.js
+      - name: 安装 ffmpeg
+        run: brew list --versions ffmpeg > /dev/null 2>&1 || brew install ffmpeg
+      - name: 完整测试（根目录）
+        run: npm test -- --test-concurrency=4
+      - name: 完整测试（MCP 入口）
+        working-directory: mcp
+        run: npm test -- --test-concurrency=4
       - name: 打包
         run: |
           npm pack --ignore-scripts --pack-destination out

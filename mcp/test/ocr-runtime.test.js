@@ -754,3 +754,51 @@ for (const stage of ['进度回调', '可用性检查']) test('版面排队前�
   await within(idle.promise, 1000, '未回收')
   assert.deepEqual(engine.calls, [1])
 })
+
+test('电源供电时关闭改用云端，文字识别和版面解析在本机不可用时都不提交页面图',async t=>{
+ const f=await fixture(t,{localOk:false})
+ f.options.config.ocr.pluggedCloudWhenSlow=false
+ for(const [kind,image] of [['lines',f.a],['layout',f.b]]){
+  const page=await f.runtime.readPage(image,{kind})
+  assert.deepEqual(f.seen,[])
+  assert.equal(page.complete,false)
+  assert.equal(page.pageImage,image)
+  assert.deepEqual(page.receipts,[])
+ }
+ await f.runtime.readPage(f.b,{kind:'layout',cloud:true})
+ assert.deepEqual(f.seen,['gemini'])
+})
+
+test('截图的搜索、自动解析、区域识别默认留在本机，明确要求云端时才提交',async t=>{
+ const {createDocumentRuntime}=await import('../../lib/look/doc/runtime.js')
+ const {createScreenStore}=await import('../../lib/look/screen.js')
+ const {realpath}=await import('node:fs/promises')
+ const {parseAnchor}=await import('../../lib/look/anchor.js')
+ const f=await fixture(t,{power:'battery'})
+ const root=await realpath(f.dir)
+ const config=f.options.config
+ config.ocr.runLocation=config.ocr.layout.runLocation='cloud'
+ config.ocr.local.python=join(root,'missing')
+ config.ocr.local.modelsDir=join(root,'missing-models')
+ const docs=createDocumentRuntime({...f.options,entry:'mcp',makeLocal:undefined,io:{...f.options.io,root}})
+ t.after(()=>docs.close())
+ for (const dir of [root,join(root,'previous')]) {
+   const screen=createScreenStore({dir:join(dir,'screens'),ttlMs:3600000})
+   const target=await screen.path()
+   await copyFile(f.a,target)
+   const file={realPath:target}
+   const result=await docs.imageFind(file,'关键词',{target})
+   assert.deepEqual(f.seen,[])
+   assert.match(result.lines.join(' '),/install-ocr\.mjs --install/)
+   await docs.look(file,{target,images:false})
+   await docs.zoom(file,parseAnchor('@0,0,0.5,0.5'),{target,assist:'ocr'})
+   await docs.look(file,{target,assist:'layout'})
+   assert.deepEqual(f.seen,[])
+   if (dir!==root) await docs.look(file,{target,assist:'cloud'})
+ }
+ assert.deepEqual(f.seen,['gemini'])
+ const ordinary=join(root,'screenshot.png')
+ await copyFile(f.b,ordinary)
+ await docs.imageFind({realPath:ordinary},'关键词',{})
+ assert.deepEqual(f.seen,['gemini','gemini'])
+})

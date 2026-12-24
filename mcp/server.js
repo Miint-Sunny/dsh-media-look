@@ -10,7 +10,7 @@ import { McpServer } from '@modelcontextprotocol/server'
 import { serveStdio } from '@modelcontextprotocol/server/stdio'
 import Schema from '@deepseek-ai/schemastery'
 import { z } from 'zod'
-import { loadLookConfig } from '../lib/look/config.js'
+import { configurationFailure, loadLookConfig } from '../lib/look/config.js'
 import { toMcpContent } from '../lib/look/render.js'
 import { GUIDE } from '../lib/look/guide.js'
 import { ASSISTS, ENGINES, FOCUS, TOOL_TEXT } from '../lib/look/tool-text.js'
@@ -51,11 +51,15 @@ export function createServer({ service }) {
 export function lazyRuntime(load) {
   let pending, current
   const ready = () => pending ??= load().then(runtime => (current = runtime), error => { pending = undefined; throw error })
-  const forward = name => async (args, context) => (await ready()).service[name](args, context)
+  const forward = name => async (args, context) => {
+    let runtime
+    try { runtime = await ready() } catch (error) { return configurationFailure(error) }
+    return runtime.service[name](args, context)
+  }
   return { service: { look: forward('look'), zoom: forward('zoom'), find: forward('find'), fetch: forward('fetch') }, pending: () => pending, current: () => current }
 }
 
-/** 在 stdin、stdout 上启动 MCP 服务器，直到 stdin 关闭或收到 SIGINT、SIGTERM。配置写错时写 stderr 并以退出码 1 结束进程。 */
+/** 在 stdin、stdout 上启动 MCP 服务器，直到 stdin 关闭或收到 SIGINT、SIGTERM。配置无效时仍可列出工具，调用时重新读取。 */
 export async function serve() {
   // 安装版持有本版本的共享读锁，允许并行启动；进程退出（包括异常退出）即释放。
   if (existsSync(join(import.meta.dirname, '..', '..', '.install-lock.sqlite'))) {
@@ -64,14 +68,15 @@ export async function serve() {
     process.once('exit', () => lease.close())
   }
   const warn = message => process.stderr.write(`media-look：${message}\n`)
+  const readConfig = () => loadLookConfig({ home: homedir(), env: process.env, Schema })
   let config
-  try {
-    config = await loadLookConfig({ home: homedir(), env: process.env, Schema })
-  } catch (error) {
-    process.stderr.write(`media-look 配置错误：${error.message}\n`)
-    process.exit(1)
+  try { config = await readConfig() }
+  catch (error) {
+    if (error.code !== 'bad_config') throw error
+    warn(error.message)
   }
   const runtime = lazyRuntime(async () => {
+    config ??= await readConfig()
     try {
       return await (await import('./runtime.js')).createRuntime({ config, warn })
     } catch (error) {

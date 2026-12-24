@@ -6,10 +6,10 @@ import { resolveConfig } from '../lib/dsh-config.js'
 import { Cache } from '../lib/cache.js'
 import { MemoryStore } from './support/memory-store.js'
 
-function setup({seconds,cloudFails=false,offlineOnly=false}={}) {
-  const config=resolveConfig({offlineOnly,router:{slowSeconds:1},asr:{moss:{chunkSeconds:60},mimo:{chunkSeconds:20}},audio:{cutSearchSeconds:0}})
+function setup({seconds,localFails=false,cloudFails=false,offlineOnly=false}={}) {
+  const config=resolveConfig({offlineOnly,router:{slowSeconds:1,cloudAsr:'mimo'},asr:{moss:{chunkSeconds:60},mimo:{chunkSeconds:20}},audio:{cutSearchSeconds:0}})
   const calls=[],records=[],estimates=[]
-  let online=true
+  let online=true,power='ac'
   const speed={
     async estimate(engine,model,units) {estimates.push(units);return {seconds:seconds??(records.length?units*90:undefined),notes:[]}},
     async record(row){records.push(row)},
@@ -23,6 +23,7 @@ function setup({seconds,cloudFails=false,offlineOnly=false}={}) {
   const lens=new MediaLens({config,io,cache,speed})
   for(const [id,location] of [['moss','local'],['mimo','cloud']]) lens.registerAsr({id,location,model:'显示名 '+id,async transcribe({chunk,account}){
     calls.push([id,chunk.start,chunk.end])
+    if(location==='local' && localFails) throw Error('本机转写超时')
     if(location==='cloud'){
       if(cloudFails)throw Error('未配置凭据')
       assert.ok(chunk.end-chunk.start<=20)
@@ -30,10 +31,10 @@ function setup({seconds,cloudFails=false,offlineOnly=false}={}) {
     }
     return {timing:'model',destination:location==='cloud'?'asr.example':'本机',segments:[{start:0,end:chunk.end-chunk.start,text:'sample'+chunk.start}]}
   }})
-  const env={online:async()=>online,power:async()=>'ac'}
+  const env={online:async()=>online,power:async()=>power}
   const av=createAv({media:lens,config,environment:env,speed})
   const file={realPath:'/synthetic.wav',size:12}
-  return {records,estimates,calls,lens,disconnect:()=>{online=false},look:(engine,language,scope={})=>av.look(file,{target:file.realPath,engine,language},scope),zoom:()=>av.zoom(file,{kind:'time',start:40,end:50},{target:file.realPath},{})}
+  return {records,estimates,calls,lens,setPower:value=>power=value,disconnect:()=>{online=false},look:(engine,language,scope={})=>av.look(file,{target:file.realPath,engine,language},scope),zoom:()=>av.zoom(file,{kind:'time',start:40,end:50},{target:file.realPath},{})}
 }
 test('ASR 首个有声段在本机实做，经估时后余下分段送云端，缓存复用不记速度或收费',async()=>{
  const f=setup(),result=await f.look()
@@ -77,4 +78,164 @@ test('断网后保留之前的云端片段，只在本机补缺口',async()=>{
  f.disconnect();await f.look()
  assert.ok(f.calls.slice(1).every(([id,start,end])=>id==='moss'&&(end<=40||start>=50)))
  assert.ok(f.calls.length>1)
+})
+
+test('电池供电时只转写一段，接通电源后按当前设置用本机补齐，保留已转写的内容',async()=>{
+ const f=setup({seconds:90})
+ f.lens.config.router.pluggedCloudWhenSlow=false
+ f.lens.config.fallback=['mimo']
+ f.setPower('battery')
+ await f.zoom()
+ assert.deepEqual(f.calls,[['mimo',40,50]])
+ f.setPower('ac')
+ const result=await f.look()
+ assert.ok(f.calls.length>1)
+ assert.ok(f.calls.slice(1).every(([id,start,end])=>id==='moss'&&(end<=40||start>=50)),JSON.stringify(f.calls))
+ assert.match(result.material.join(' '),/sample40/)
+})
+
+test('本机曾快速完成转写但本次超时，仅在允许改用云端时使用配置的备用引擎',async()=>{
+ for(const mode of ['auto','off','local','offline','explicit']){
+  const f=setup({seconds:0,localFails:true,offlineOnly:mode==='offline'})
+  if(mode==='off') f.lens.config.router.pluggedCloudWhenSlow=false
+  if(mode==='local') f.lens.config.router.runLocation='local'
+  const result=await f.look(mode==='explicit'?'moss':undefined)
+  assert.equal(f.calls.some(([id])=>id==='mimo'),mode==='auto',mode)
+  if(mode==='auto') assert.match(result.material.join(' '),/sample20/)
+ }
+})
+
+test('自动转写的云端引擎未注册时仍能使用本机，原引擎不再可用也保留已完成区间',async()=>{
+ for(const first of ['local','cloud']){
+  const f=setup({seconds:0})
+  f.setPower('battery')
+  if(first==='local') f.lens.asr.delete('mimo')
+  await f.zoom()
+  assert.deepEqual(f.calls,[[first==='local'?'moss':'mimo',40,50]])
+  f.lens.asr.delete('mimo')
+  f.setPower('ac')
+  const result=await f.look()
+  assert.ok(f.calls.length>1)
+  assert.ok(f.calls.slice(1).every(([id,start,end])=>id==='moss'&&(end<=40||start>=50)))
+  assert.match(result.material.join(' '),/sample40/)
+  assert.equal(result.ui.coverage.done,100)
+ }
+})
+
+test('按当前设置补齐后，自动查看保留各段，指定本机重听只替换原来的云端段',async()=>{
+  const f=setup({seconds:90})
+  f.setPower('battery')
+  await f.zoom()
+  assert.deepEqual(f.calls,[['mimo',40,50]])
+  f.lens.config.router.pluggedCloudWhenSlow=false
+  f.setPower('ac')
+  await f.look()
+  assert.ok(f.calls.slice(1).every(([id,start,end])=>id==='moss' && (end<=40 || start>=50)))
+  f.calls.length=0
+  f.setPower('battery')
+  await f.look()
+  assert.deepEqual(f.calls,[])
+  await f.look('moss')
+  assert.deepEqual(f.calls,[['moss',40,50]])
+})
+
+function recording({ duration = 1200, labelled = true } = {}) {
+  const f = setup(), { lens } = f
+  const { config, io } = lens
+  config.router.slowSeconds = 40
+  config.router.cloudAsr = 'gemini'
+  config.asr.moss.chunkSeconds = 600
+  io.silence = async () => []
+  io.probe = async () => ({ durationSec: duration, hasAudio: true, hasVideo: false, audioStreams: [{ index: 0 }], videoStreams: [], subtitleStreams: [] })
+  const calls = [], estimates = []
+  for (const id of ['moss', 'parakeet', 'gemini']) lens.asr.set(id, {
+    id, location: id === 'gemini' ? 'cloud' : 'local', speakers: () => id !== 'parakeet',
+    async transcribe({ chunk, language }) {
+      calls.push([id, chunk.start, chunk.end, language])
+      return { timing: 'model', segments: [{ start: 0, end: chunk.end - chunk.start, text: 'speech', ...(labelled ? { speaker: 'S1' } : {}) }] }
+    },
+  })
+  const speed = { async estimate(engine, model, minutes) {
+    estimates.push([engine, minutes])
+    return { seconds: minutes * 6, notes: [] }
+  } }
+  let power = 'ac'
+  const av = createAv({ media: lens, config, platform: 'darwin', speed, environment: { power: async () => power, online: async () => true } })
+  const target = '/synthetic.wav', file = { realPath: target }
+  return { lens, calls, estimates, setPower: value => { power = value },
+    look: (args = {}) => av.look(file, { target, ...args }, {}),
+    find: (args = {}) => av.find(file, 'speech', { target, ...args }, {}),
+    zoom: (start, end, args = {}) => av.zoom(file, { kind: 'time', start, end }, { target, ...args }, {}) }
+}
+
+test('续转写只估算缺失区间和实际需要的说话人重叠，全部复用时跳过估算', async () => {
+  for (const [op, labelled, seconds] of [['look', true, 70], ['find', true, 70], ['zoom', true, 10], ['look', false, 10]]) {
+    const f = recording({ labelled })
+    await f.zoom(0, 1190, { engine: 'moss' })
+    f.calls.length = 0
+    const read = () => op === 'zoom' ? f.zoom(1190, 1200) : f[op]()
+    await read()
+    assert.deepEqual(f.estimates, [['moss', seconds / 60]], op)
+    assert.deepEqual(f.calls, [['moss', 1200 - seconds, 1200, 'auto']], op)
+    await read()
+    assert.equal(f.estimates.length, 1)
+    assert.equal(f.calls.length, 1)
+  }
+})
+
+test('估时合并多个缺口的用时，按请求起点限制重叠，计入新分段之间的重叠', async () => {
+  const f = recording()
+  await f.zoom(0, 100, { engine: 'moss' })
+  await f.zoom(110, 200, { engine: 'moss' })
+  await f.zoom(75, 800)
+  assert.deepEqual(f.estimates, [['moss', (25 + 10 + 60 + 600 + 60) / 60]])
+})
+
+test('续转写先按本次语言或已有转写语言选择和估算引擎', async () => {
+  for (const op of ['look', 'zoom', 'find']) {
+    const f = recording({ duration: 60 })
+    await f.zoom(0, 30, { language: 'de' })
+    f.estimates.length = 0
+    assert.match((await f.look({ dryRun: true })).lines.join(' '), /parakeet（language=de）/)
+    if (op === 'zoom') await f.zoom(30, 60)
+    else await f[op]()
+    assert.deepEqual(f.calls, [['parakeet', 0, 30, 'de'], ['parakeet', 30, 60, 'de']], op)
+    assert.deepEqual(f.estimates, [['parakeet', 0.5]])
+  }
+  const f = recording({ duration: 60 })
+  await f.zoom(0, 30, { language: 'de' })
+  await f.zoom(30, 45, { language: 'en' })
+  await f.zoom(45, 60, { engine: 'gemini' })
+  assert.deepEqual(f.calls.slice(1), [['moss', 30, 45, 'en'], ['gemini', 45, 60, 'de']])
+  await f.look()
+  assert.equal(f.calls.length, 3)
+})
+
+test('未重复语言提示时，续转写同样排除不支持日语的 MiMo', async () => {
+  const f = recording({ duration: 60, labelled: false })
+  f.lens.config.router.cloudAsr = 'mimo'
+  await f.zoom(0, 30, { engine: 'moss', language: 'ja' })
+  f.setPower('battery')
+  await assert.rejects(f.zoom(30, 60, { engine: 'mimo' }), /不支持日语/)
+  await f.find()
+  assert.deepEqual(f.calls.at(-1), ['moss', 30, 60, 'ja'])
+})
+
+test('电源切换后完全复用转写时，查看和搜索均不报告改用备用引擎', async () => {
+  const f = recording({ duration: 60 })
+  await f.look({ engine: 'moss' })
+  f.setPower('battery')
+  for (const result of [await f.find(), await f.look(), await f.zoom(10, 20), await f.look({ language: 'auto' })]) {
+    for (const text of [result.lines, result.ui.notes]) {
+      assert.doesNotMatch(text.join(' '), /未成功|改用|优先使用云端/)
+      assert.match(text.join(' '), /复用.*转写/)
+    }
+  }
+  assert.deepEqual(f.calls, [['moss', 0, 60, 'auto']])
+})
+
+test('云端引擎确实失败时说明改用本机，复用同一份结果时不重复报告', async () => {
+  const f = setup({ cloudFails: true, seconds: 100 })
+  assert.match((await f.look()).lines.join(' '), /mimo 未成功，已改用 moss.*耗电/)
+  assert.doesNotMatch((await f.look()).lines.join(' '), /未成功，已改用/)
 })

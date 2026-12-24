@@ -5,7 +5,7 @@ import { join } from 'node:path'
 import { tmpdir } from 'node:os'
 import { DownloadManager } from '../lib/download.js'
 import { createDownloadIo, ytDlpError } from '../lib/download-io.js'
-import { createIo } from '../lib/io.js'
+import { createIo, FileStore } from '../lib/io.js'
 import { PASSWORDS, browserFixture } from './support/browser-fixture.js'
 import { tempDir } from './support/temp-dir.js'
 
@@ -51,6 +51,34 @@ test('下载目录的祖先可以是符号链接，文件核对、移除和未�
   await mkdir(join(other, 'downloads'), { recursive: true })
   await symlink(other, alias, 'dir')
   await assert.rejects(io.removeIncomplete({ id: 'incomplete' }), { code: 'outside_roots' })
+})
+
+test('下载登记损坏时停止复用和清理，修复后按下载目录的真实路径核对归属', async () => {
+  const dir = await realpath(await tempDir('look-download-index-'))
+  await mkdir(join(dir, 'actual'))
+  await symlink('actual', join(dir, 'alias'), 'dir')
+  const config = { download: { dir: join(dir, 'alias/downloads'), allowedHosts: ['example.test'] } }
+  const io = createDownloadIo(config, { withLock: async (_, signal, work) => work(signal) })
+  const store = new FileStore(join(io.root, 'state'))
+  const manager = new DownloadManager({ config, io, store, now: () => 1 })
+  await io.initialize()
+  const url = 'https://example.test/video', path = join(io.root, 'item/media.mp4')
+  await mkdir(join(io.root, 'item'))
+  await writeFile(path, 'media')
+  const { dev, ino, size, mtimeMs } = await stat(path)
+  const record = { id: 'item', status: 'ready', url, path, createdAt: 0, expiresAt: 100, sizeBytes: size, reservedBytes: 0, identity: { dev, ino, size, mtimeMs } }
+  const real = await realpath(path)
+  for (const damaged of ['{', JSON.stringify({ version: 1, records: [{ ...record, expiresAt: 0 }, null] })]) {
+    await store.write('downloads', damaged)
+    for (const check of [() => manager.lookup(real), () => manager.lookupUrl(url), () => manager.cleanup()]) {
+      await assert.rejects(check, error => error.message.includes(store.path('downloads')))
+    }
+    assert.equal(await store.read('downloads'), damaged)
+    assert.equal(await readFile(path, 'utf8'), 'media')
+  }
+  await store.write('downloads', JSON.stringify({ version: 1, records: [record] }))
+  assert.equal((await manager.lookup(real)).path, path)
+  assert.equal((await manager.lookupUrl(url)).path, path)
 })
 
 test('按顺序检测浏览器：第一个有登录 Cookie 的浏览器的 Cookie 导出成临时文件交给 yt-dlp，调用结束后删除；都没有时不带 Cookie', async () => {

@@ -48,24 +48,28 @@ test('scripts/test.mjs 把带独立值的 Node 测试选项和值一起转发', 
   assert.equal(existsSync(barMarker), false, '独立参数值形式不应运行 bar')
 
   await unlink(fooMarker)
-  await writeFile(join(root, 'package.json'), JSON.stringify({
-    name: 'runner-fixture', private: true,
-    scripts: { test: `node ${JSON.stringify(join(repo, 'scripts', 'test.mjs'))} js` },
-  }))
-  const pnpm = spawnSync('pnpm', ['test', '--', '--test-name-pattern', 'foo'], {
-    cwd: root,
-    env: { PATH: process.env.PATH ?? '', FOO_MARKER: fooMarker, BAR_MARKER: barMarker },
-    encoding: 'utf8',
-  })
-  assert.equal(pnpm.status, 0, pnpm.stderr || pnpm.stdout)
-  assert.equal(existsSync(fooMarker), true, 'pnpm test -- 的 foo 用例应运行')
-  assert.equal(existsSync(barMarker), false, 'pnpm test -- 的 bar 用例应被过滤')
-
-  await unlink(fooMarker)
   const separator = runRunner(root, ['js', '--', '--test-name-pattern', 'foo'], env)
   assert.equal(separator.status, 0, separator.stderr || separator.stdout)
   assert.equal(existsSync(fooMarker), true, '首个 -- 应仅作为脚本与 Node 选项之间的分隔符')
   assert.equal(existsSync(barMarker), false, '分隔符后的 foo 过滤条件应生效')
+
+  await t.test('pnpm test -- 转发测试名称筛选条件', async t => {
+    await unlink(fooMarker)
+    await writeFile(join(root, 'package.json'), JSON.stringify({
+      name: 'runner-fixture', private: true,
+      scripts: { test: `node ${JSON.stringify(join(repo, 'scripts', 'test.mjs'))} js` },
+    }))
+    const pnpm = spawnSync('pnpm', ['test', '--', '--test-name-pattern', 'foo'], {
+      cwd: root,
+      env: { PATH: process.env.PATH ?? '', ...env },
+      encoding: 'utf8',
+    })
+    if (pnpm.error?.code === 'ENOENT') return t.skip('在 PATH 中未找到 pnpm 命令。')
+    assert.ifError(pnpm.error)
+    assert.equal(pnpm.status, 0, pnpm.stderr || pnpm.stdout)
+    assert.equal(existsSync(fooMarker), true, 'pnpm test -- 的 foo 用例应运行')
+    assert.equal(existsSync(barMarker), false, 'pnpm test -- 的 bar 用例应被过滤')
+  })
 })
 
 test('指定扩展名没有文件时不启动自动发现', async t => {

@@ -17,6 +17,8 @@
     "scripts/ocr-bench-paddle-vl.mjs",
     "scripts/ocr-bench-paddle-vl.py",
     "scripts/ocr-bench-rounds.mjs",
+    "scripts/ocr-bench-fetch.py",
+    "scripts/ocr-bench-public.json",
     "scripts/ocr-cloud-bench.mjs",
     "scripts/check-windows-pdf.mjs",
     "scripts/vendor-pdfjs.mjs",

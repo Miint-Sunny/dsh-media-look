@@ -3,15 +3,16 @@ import assert from 'node:assert/strict'
 import fs from 'node:fs/promises'
 import { syncBuiltinESMExports } from 'node:module'
 import { tmpdir } from 'node:os'
-import { join } from 'node:path'
+import { dirname, join } from 'node:path'
 import Schema from '@deepseek-ai/schemastery'
 import { createConfig } from '../../lib/config.js'
 import { createDocs } from '../../lib/look/doc/index.js'
 import { cleanupZipEntries, zipEntriesDir } from '../../lib/look/folder.js'
 import { createJobs } from '../../lib/look/jobs.js'
-import { createPathGuard } from '../../lib/look/paths.js'
+import { createPathGuard, outputRootCheck } from '../../lib/look/paths.js'
 import { createLookService } from '../../lib/look/service.js'
 import { windowsZip } from './fixtures/doc/windows-zip.js'
+import { nextCall } from './fixtures/tool-call.js'
 
 const zipBytes = text => windowsZip([{ name: 'note.txt', data: text, method: 0 }])
 const stamp = new Date(1600000000000)
@@ -43,6 +44,96 @@ function replaceFs(t, name, implementation) {
   syncBuiltinESMExports()
   t.after(() => { mocked.mock.restore(); syncBuiltinESMExports() })
 }
+
+async function hiddenCache(t) {
+  const home = await fs.realpath(await fs.mkdtemp(join(tmpdir(), 'look-zip-home-')))
+  t.after(() => fs.rm(home, { recursive: true, force: true }))
+  const cwd = join(home, 'Documents'), zipDir = zipEntriesDir(join(home, '.media-look', 'cache'))
+  const target = join(cwd, 'pack.zip')
+  await fs.mkdir(cwd)
+  await fs.mkdir(zipDir, { recursive: true })
+  await fs.writeFile(target, zipBytes('alpha'))
+  const config = createConfig(Schema).resolveConfig({ offlineOnly: true, deniedPaths: [] })
+  const start = async (entry, options = {}) => {
+    const docs = createDocs({ config, tmpDir: home })
+    const check = outputRootCheck(zipDir)
+    await check()
+    const guard = createPathGuard({ home, cwd, configFile: 'fixture', deniedPaths: [], outputRoots: new Map([[zipDir, check]]),
+      allowedRoots: entry === 'mcp' ? [home] : [cwd], explicitRoots: [], ...options })
+    return createLookService({ config, guard, docs, zipDir, tmpDir: home, jobs: createJobs({ keepMs: 60000 }), waitMs: 30000 })
+  }
+  const extract = async service => {
+    const first = await service.zoom({ target, at: 'item1' })
+    assert.equal(first.kind, 'doc', first.lines.join(' '))
+    assert.match(first.material.join(' '), /alpha/)
+    return nextCall(first.next.find(line => line.startsWith('look_zoom(')))
+  }
+  return { target, zipDir, start, extract }
+}
+
+for (const entry of ['mcp', 'dsh']) {
+  test(`ZIP 文本在隐藏缓存中，${entry.toUpperCase()} 重启后仍可按提示续读和搜索`, async t => {
+    const { start, extract } = await hiddenCache(t)
+    const next = await extract(await start(entry))
+    const service = await start(entry)
+    const zoom = await service.zoom(next), found = await service.find({ target: next.target, query: 'alpha' })
+    assert.deepEqual([zoom.code ?? zoom.kind, found.code ?? found.kind], ['doc', 'doc'])
+    assert.match(zoom.material.join(' '), /alpha/)
+    assert.equal(found.ui.hits.items.length, 1)
+  })
+}
+
+test('ZIP 续读按本次调用的允许目录、禁止路径和原压缩包版本检查', async t => {
+  const { target, start, extract } = await hiddenCache(t)
+  const next = await extract(await start('mcp'))
+  for (const options of [{ allowedRoots: [] }, { deniedPaths: [target] }, { deniedPaths: [next.target] }]) {
+    const service = await start('dsh', options)
+    assert.equal((await service.zoom(next)).code, 'denied')
+  }
+  const service = await start('dsh')
+  assert.equal((await service.zoom(next)).kind, 'doc')
+  await fs.writeFile(target, zipBytes('bravo'))
+  assert.equal((await service.zoom(next)).code, 'denied')
+})
+
+test('ZIP 续读不授权同目录的其他文本和改写过的副本，显式允许的目录仍可读取', async t => {
+  const { zipDir, start, extract } = await hiddenCache(t)
+  const service = await start('mcp'), next = await extract(service)
+  const other = join(dirname(next.target), 'other.txt')
+  await fs.copyFile(next.target, other)
+  assert.equal((await service.look({ target: other })).code, 'denied')
+  await fs.writeFile(next.target, 'bravo')
+  assert.equal((await service.find({ target: next.target, query: 'bravo' })).code, 'denied')
+  const fresh = await extract(service)
+  assert.notEqual(fresh.target, next.target)
+  assert.equal((await service.zoom(fresh)).kind, 'doc')
+  const explicit = await start('mcp', { allowedRoots: [zipDir], explicitRoots: [zipDir] })
+  assert.match((await explicit.zoom(next)).material.join(' '), /bravo/)
+  assert.match((await explicit.look({ target: other })).material.join(' '), /alpha/)
+})
+
+test('ZIP 解压目录被移动后，即使来源记录仍在，也不能用新路径续读', async t => {
+  const { zipDir, start, extract } = await hiddenCache(t)
+  const service = await start('mcp'), next = await extract(service)
+  const moved = join(zipDir, 'a'.repeat(64))
+  await fs.rename(dirname(next.target), moved)
+  assert.equal((await service.zoom({ ...next, target: join(moved, 'note.txt') })).code, 'denied')
+})
+
+test('嵌套 ZIP 续读时检查外层压缩包的读取权限', async t => {
+  const { target, start } = await hiddenCache(t)
+  await fs.writeFile(target, windowsZip([{ name: 'folder/inner.zip', data: zipBytes('alpha') }]))
+  const service = await start('mcp')
+  const open = async args => {
+    const result = await service.zoom(args)
+    assert.equal(result.kind, 'doc', result.lines.join(' '))
+    return nextCall(result.next.find(line => line.startsWith('look_zoom(')))
+  }
+  const next = await open(await open({ target, at: 'item1' }))
+  assert.equal((await service.zoom(next)).kind, 'doc')
+  const restricted = await start('dsh', { deniedPaths: [target] })
+  assert.equal((await restricted.zoom(next)).code, 'denied')
+})
 
 test('ZIP 同版本复用条目，等长同 mtime 原子替换后 service.zoom 读取新正文', async t => {
   const { dir, tmpDir, target, service, outputs } = await setup(t)

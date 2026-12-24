@@ -41,17 +41,17 @@ test('收到任何 HTTP 回应都算有网，连不上算没网', async () => {
   assert.equal(await down.online('https://api.xiaomimimo.com/v1'), false)
 })
 
-test('接电有网：先本地，fallback 用配置的', async () => {
+test('电源供电且在线时先用本机，配置的备用引擎之后再尝试云端', async () => {
   const config = configOf({ fallback: ['parakeet'] })
   const route = await routeAsr({ config, environment: fakeEnvironment(), language: 'zh' })
-  assert.deepEqual(route.args, { prefer: 'moss', fallback: ['parakeet'] })
+  assert.deepEqual(route.args, { prefer: 'moss', fallback: ['parakeet', config.router.cloudAsr] })
   assert.deepEqual(route.notes, [])
 })
 
 test('用电池有网：先云端，本地作备用，并提示耗电', async () => {
   const config = configOf({})
   const route = await routeAsr({ config, environment: fakeEnvironment({ power: 'battery' }), language: 'de' })
-  assert.deepEqual(route.args, { prefer: 'mimo', fallback: ['parakeet'] })
+  assert.deepEqual(route.args, { prefer: 'gemini', fallback: ['parakeet'] })
   assert.match(route.notes.join('\n'), /电池供电/)
   assert.match(route.notes.join('\n'), /耗电/)
 })
@@ -59,7 +59,7 @@ test('用电池有网：先云端，本地作备用，并提示耗电', async ()
 test('日语自动路由跳过 MiMo，沿用本机或配置过的兼容云端备用', async () => {
   for (const language of ['ja', 'ja-JP']) {
     for (const router of [{}, { runLocation: 'cloud' }]) {
-      const config = configOf({ router, fallback: ['mimo'] })
+      const config = configOf({ router: {...router,cloudAsr:'mimo'}, fallback: ['mimo'] })
       for (const power of ['battery', 'ac']) {
         const route = await routeAsr({ config, language, platform: 'darwin',
           environment: fakeEnvironment({ power }), durationSeconds: 120,
@@ -70,7 +70,7 @@ test('日语自动路由跳过 MiMo，沿用本机或配置过的兼容云端备
       }
     }
   }
-  const config = configOf({ fallback: ['mimo', 'gemini'] })
+  const config = configOf({ router:{cloudAsr:'mimo'},fallback: ['mimo', 'gemini'] })
   const route = await routeAsr({ config, language: 'ja', platform: 'darwin', environment: fakeEnvironment({ power: 'battery' }) })
   assert.equal(route.args.prefer, 'gemini')
   assert.deepEqual(route.args.fallback, ['moss'])
@@ -86,8 +86,7 @@ test('日语显式指定兼容引擎可用，指定 MiMo 时在探测网络之�
     assert.equal(route.args.engine, engine)
   }
   const windows = await routeAsr({ config, language: 'ja', platform: 'win32', environment: fakeEnvironment({ power: 'battery' }) })
-  assert.equal(windows.transcribe, false)
-  assert.equal(windows.args.prefer, undefined)
+  assert.equal(windows.args.prefer, 'gemini')
 })
 
 test('接电没网：只用本地，fallback 去掉云端', async () => {
@@ -102,13 +101,15 @@ test('用电池没网：不跑转写', async () => {
   await assert.rejects(routeAsr({ config, environment: fakeEnvironment({ power: 'battery', online: false }) }), { code: 'no_power_no_network' })
 })
 
-test('已有转写：不给 prefer，只按环境调整 fallback', async () => {
+test('已有转写时按当前电源和设置选择引擎，关闭改用云端后也排除云端备用', async () => {
   const config = configOf({ fallback: ['openai'] })
   const offline = await routeAsr({ config, environment: fakeEnvironment({ online: false }), hasTranscript: true })
-  assert.deepEqual(offline.args, { fallback: [] })
+  assert.deepEqual(offline.args, { prefer:'moss', fallback: [] })
   const battery = await routeAsr({ config, environment: fakeEnvironment({ power: 'battery' }), hasTranscript: true })
-  assert.equal(battery.args.prefer, undefined)
-  assert.match(battery.notes.join('\n'), /沿用/)
+  assert.equal(battery.args.prefer, config.router.cloudAsr)
+  config.router.pluggedCloudWhenSlow=false
+  const plugged = await routeAsr({config, environment:fakeEnvironment(), hasTranscript:true, transcriptEngine:'openai'})
+  assert.deepEqual(plugged.args, {prefer:'moss',fallback:[]})
 })
 
 test('显式指定云端引擎但没网：报错写明没网', async () => {
@@ -141,14 +142,14 @@ test('OCR区分电池、接电、无网和离线设置；慢任务按剩余页�
   config.offlineOnly=true;assert.deepEqual((await decide('battery',true)).order,['local'])
 })
 
-test('ASR 按音频分钟估算接电任务，超阈值先云后本地；显式引擎和已有转写不改走向',async()=>{
+test('ASR 按音频分钟估算接电任务，超阈值先云后本地；显式引擎不参与估时，续转写重新估时',async()=>{
  const config=configOf({router:{slowSeconds:40}}), seen=[]
  const speed={estimate:async(engine,model,units)=>{seen.push([engine,model,units]);return {seconds:50,notes:[]}}}
  const opts={config,environment:fakeEnvironment(),speed,durationSeconds:180}
- const slow=await routeAsr(opts);assert.equal(slow.args.prefer,'mimo');assert.ok(slow.args.fallback.includes('moss'));assert.match(slow.notes.join(' '),/50 秒/)
+ const slow=await routeAsr(opts);assert.equal(slow.args.prefer,'gemini');assert.ok(slow.args.fallback.includes('moss'));assert.match(slow.notes.join(' '),/50 秒/)
  assert.deepEqual(seen,[['moss',config.asr.moss.model,3]])
  for(const extra of [{engine:'moss'},{hasTranscript:true},{environment:fakeEnvironment({online:false})}]) await routeAsr({...opts,...extra})
- assert.equal(seen.length,1)
+ assert.equal(seen.length,2)
  const first=await routeAsr({...opts,speed:{estimate:async()=>({seconds:undefined,notes:['速度记录已损坏']})}})
  assert.equal(first.args.prefer,'moss');assert.match(first.notes.join(' '),/损坏/)
 })
@@ -177,7 +178,7 @@ test('语音转写的运行位置：云端优先在线就先用云端，离线�
  const cloudFirst=configOf({router:{runLocation:'cloud'}})
  for(const power of ['ac','battery']){
   const routed=await routeAsr({config:cloudFirst,environment:environment(power,true)})
-  assert.equal(routed.args.prefer,'mimo',power);assert.ok(routed.args.fallback.includes('moss'),power);assert.match(routed.notes.join(' '),/云端优先/,power)
+  assert.equal(routed.args.prefer,'gemini',power);assert.ok(routed.args.fallback.includes('moss'),power);assert.match(routed.notes.join(' '),/云端优先/,power)
  }
  assert.equal((await routeAsr({config:cloudFirst,environment:environment('ac',false)})).args.prefer,'moss')
  await assert.rejects(routeAsr({config:cloudFirst,environment:environment('battery',false)}),{code:'no_power_no_network'})
@@ -251,4 +252,14 @@ test('Intel Mac 的版面解析和 Windows 一样只按运行位置用云端：�
  const plugged={location:'auto',offlineOnly:false,power:'ac',online:true,cloud:false,plugged:true,battery:true}
  assert.deepEqual((await outcome('darwin','arm64','layout',plugged)).order,['local','gemini'])
  assert.deepEqual((await outcome('darwin','arm64','layout',{...plugged,location:'local'})).order,['local'])
+})
+
+test('自动转写和备用默认仅使用 Gemini 作为云端引擎，并保留明确配置的提供方',async()=>{
+  for(const provider of [undefined,'mimo','moss-pro','openai']){
+    const config=configOf(provider?{router:{cloudAsr:provider}}:{})
+    for(const [power,seconds] of [['battery',1],['ac',60],['ac',1],['ac',undefined]]){
+      const {args}=await routeAsr({config,platform:'darwin',environment:fakeEnvironment({power}),durationSeconds:60,speed:{estimate:async()=>({seconds,notes:[]})}})
+      assert.deepEqual([args.prefer,...args.fallback].filter(id=>config.asr[id].baseURL),[provider??'gemini'])
+    }
+  }
 })

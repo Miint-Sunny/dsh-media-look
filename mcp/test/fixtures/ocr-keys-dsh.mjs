@@ -38,7 +38,14 @@ const credentials = {
   set: async (ref, value) => { keyValues[ref] = value },
   unset: async ref => { delete keyValues[ref] },
 }
-const services = { credentials, llm, settings }
+const questions = []
+const services = { credentials, llm, settings, userQuestions: {
+  async ask({questions:[question],signal}) {
+    signal.throwIfAborted()
+    questions.push(question)
+    return {answers:[{id:question.id,selected:['允许']}]}
+  },
+} }
 const ctx = {
   logger: { warn() {} },
   effect(fn) { dispose.push(fn()) },
@@ -65,6 +72,14 @@ try {
     keyValues = step.keys
     const data = await registry.get('look').execute({ target: join(dir, i + '.wav'), engine: 'mimo' }, { signal: new AbortController().signal })
     assert.match(JSON.stringify(data.material), /offline-fixture-text/)
+  }
+  assert.equal(questions.length,fromFile?0:1)
+  if(!fromFile){
+    assert.deepEqual(questions[0].options.map(item=>item.label),['允许','只用本机'])
+    assert.match(questions[0].detail,/音频/)
+    assert.match(questions[0].detail,/每日/)
+    assert.match(questions[0].detail,/估算/)
+    assert.match(questions[0].question,/127\.0\.0\.1/)
   }
   // 只看两次 look 问没问模型页；配置页两种来源的状态都要算（页面上切换时直接显示），读配置页时照样会问。
   assert.deepEqual([...new Set(asked)], fromFile ? [] : ['XIAOMI_API_KEY', 'XIAOMI_TOKEN_PLAN_CN_API_KEY'])

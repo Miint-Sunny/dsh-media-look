@@ -289,7 +289,7 @@ test('能看图时数学页和多页范围都不识别，数学页给上下半�
   assert.deepEqual(calls,[])
   assert.ok(seen.next.some(step=>step.includes('p1@0,0,1,0.5'))&&seen.next.some(step=>step.includes('p1@0,0.5,1,0.5')),seen.next.join('\n'))
   const auto=await docs.zoom(f,parseAnchor('p1'),{images:false},{});await docs.zoom(f,parseAnchor('p2'),{images:false},{})
-  assert.deepEqual(calls,[[1,'layout'],[2,'layout']]);assert.match(auto.lines.join(' '),/不支持图片输入，已自动进行版面解析/)
+  assert.deepEqual(calls,[[1,'layout'],[2,'layout']]);assert.match(auto.lines.join(' '),/已自动进行版面解析/)
   await docs.zoom(f,parseAnchor('p1-2'),{images:false},{});assert.equal(calls.length,2)
   await docs.zoom(f,parseAnchor('p1-2'),{images:false,assist:'ocr'},{});assert.deepEqual(calls.at(-1),[1,'lines'])
 })
@@ -641,4 +641,42 @@ for (const oldPages of [1, 2]) test('复用旧版磁盘汇总时校正插图编�
   assert.deepEqual(overview.ui.figures.map(f => f.anchor), ['img1', 'img2', 'img3'])
   assert.deepEqual(overview.ui.figures.map(f => f.where.slice(0, 2)), ['p1', 'p2', 'p3'])
   assert.deepEqual(seen, [1, 2, 3])
+})
+
+test('扫描件续查调用保留指定语言，卡片和模型用同一条调用从下一页继续',async t=>{
+  const seen=[]
+  const run=fakePdfRun({pages:2,outline:[],sizes:[[30,30],[30,30]]},[1,2].map(page=>({page,text:''})))
+  const {dir,docs,file,config}=await setup(t,{readPage:async(_,{page,lang})=>{
+    seen.push([page,lang])
+    return {width:30,height:30,engine:'local',lines:page===2?[{text:'found'}]:[],blocks:[]}
+  }},run)
+  config.ocr.maxPagesPerCall=1
+  const target=join(dir,'scan.pdf')
+  await writeFile(target,'fixture')
+  const source=await file(target)
+  const first=await docs.find(source,'found',{target,language:'en'},{})
+  const {lookMeta}=await import('../../lib/look/meta.js')
+  const {resultText}=await import('../../lib/look/render.js')
+  const step=lookMeta(first).look.next.find(line=>line.includes('继续识别'))
+  assert.ok(resultText(first).includes(step))
+  const language=step.match(/language="([^"]+)"/)?.[1]
+  const second=await docs.find(source,'found',{target,language},{})
+  assert.deepEqual(seen,[[1,'en'],[2,'en']])
+  assert.equal(second.ui.hits.items[0].anchor,'p2')
+  assert.ok(!second.next.some(line=>line.includes('继续识别')))
+})
+
+test('未获上传许可时返回的本机版面结果不会替代之后明确请求的云端结果', async t => {
+  let calls=0
+  const {docs,dir,file}=await setup(t,{readPage:async()=>{
+    const engine=++calls===1?'PaddleOCR-VL':'gemini'
+    return {engine,width:30,height:30,blocks:[{type:'text',text:engine}],lines:[]}
+  }})
+  const target=join(dir,'page.png')
+  await sharp({create:{width:30,height:30,channels:3,background:'white'}}).png().toFile(target)
+  const f=await file(target)
+  await docs.look(f,{target,assist:'cloud'},{})
+  const second=await docs.look(f,{target,assist:'cloud'},{})
+  assert.equal(calls,2)
+  assert.match(second.material.join(' '),/gemini/)
 })

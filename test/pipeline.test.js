@@ -83,6 +83,16 @@ test('第 N 分钟、时分秒和无时长窗口回归', () => {
   assert.match(result.warnings.join(''), /粗略/)
 })
 
+test('限制定位窗口数时保留截断前的匹配数和其他匹配的起点', () => {
+  const segments = Array.from({ length: 7 }, (_, i) => ({ start: i * 10, end: i * 10 + 5, text: '会议' }))
+  const manifest = { source: { durationSec: 70 }, transcript: { segments } }
+  const result = locate(manifest, '会议')
+  assert.equal(result.windows.length, 4)
+  assert.equal(result.total, 7)
+  assert.deepEqual(result.otherStarts, [40, 50, 60])
+  assert.equal(locate(manifest, '延期').total, 0)
+})
+
 test('全文预算报告省略数量，时间轴保留时间来源且字幕不暴露内部标记', () => {
   assert.deepEqual(budgetText('abcdef', 4), { text: 'abcd', omittedChars: 2, totalChars: 6 })
   const m = { source: { durationSec: 20 }, transcript: { timing: 'chunk', segments: [{ start: 1.2, end: 2.5, text: '你好', speaker: 'c0:S01' }] }, visual: [], warnings: [] }

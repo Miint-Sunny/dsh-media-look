@@ -136,3 +136,66 @@ test('缓存导出写入与时间轴和字幕并列的 transcript.md', async () 
   assert.equal(await readFile(files.markdown, 'utf8'), data.markdown)
   assert.equal(await readFile(files.srt, 'utf8'), data.srt)
 })
+
+test('底稿和字幕按时间标出失败分段，缺口不重复、不合入同一说话人的发言', async () => {
+  const value = manifest({ durationSec: 50 }, 'zh', [
+    { start: 0, end: 10, text: '第一句。', speaker: 'S1' },
+    { start: 20, end: 30, text: '第二句。', speaker: 'S1' },
+  ])
+  value.transcript.chunks = [
+    { start: 0, end: 10, status: 'ok' }, { start: 10, end: 20, status: 'failed', error: '示例诊断信息' },
+    { start: 20, end: 30, status: 'ok' }, { start: 30, end: 40, status: 'silent' }, { start: 40, end: 50, status: 'failed' },
+  ]
+  value.transcript.gaps = [{ start: 10, end: 20, reason: '转写失败' }, { start: 15, end: 20 }]
+  const exported = exportTimeline(value)
+  assert.match(exported.transcript, /转写不完整.*原音轨/)
+  assert.match(exported.transcript, /第一句。\n\n\[未转写 00:10–00:20\].*失败.*重试.*\n\n\[00:20\] 第二句。/)
+  for (const text of [exported.transcript, exported.srt]) {
+    assert.equal(text.match(/\[未转写/g).length, 2)
+    assert.match(text, /\[未转写 00:40–00:50\]/)
+    assert.doesNotMatch(text, /示例诊断信息|未转写 00:30/)
+  }
+  assert.match(exported.srt, /2\n00:00:10,000 --> 00:00:20,000\n\[未转写 00:10–00:20\].*\n\n3\n00:00:20/)
+  assert.deepEqual(JSON.parse(exported.json), value)
+  const io = createIo(resolveConfig({ cache: { dir: await tempDir('media-look-gaps-') } }))
+  const files = await io.export('abcdef', exported)
+  assert.equal(await readFile(files.transcript, 'utf8'), exported.transcript)
+  assert.equal(await readFile(files.srt, 'utf8'), exported.srt)
+})
+
+test('英文底稿和字幕区分未处理、未识别和静音，保留毫秒及第一位说话人的标签', () => {
+  const value = manifest({ durationSec: 40 }, 'en', [{ start: 10, end: 20, text: 'Hello.', speaker: 'S1' }])
+  value.transcript.chunks = [{ start: 10, end: 24, status: 'ok' }, { start: 24, end: 40, status: 'silent' }]
+  value.transcript.gaps = [{ start: 20.25, end: 20.5, retried: true }]
+  const result = exportTimeline(value)
+  assert.match(result.transcript, /Incomplete transcript.*audio/)
+  assert.match(result.transcript, /\[00:10\] \*\*Speaker 1:\*\* Hello\./)
+  for (const text of [result.transcript, result.srt]) {
+    assert.match(text, /\[Not transcribed 00:00–00:10\].*not processed/i)
+    assert.match(text, /\[Not transcribed 00:20.250–00:20.500\].*recogn/i)
+    assert.doesNotMatch(text, /未转写|00:24–00:40/)
+  }
+  assert.match(result.srt, /00:00:20,250 --> 00:00:20,500/)
+})
+
+test('旧稿只标记已知缺口，补齐后不再显示缺口', () => {
+  const value = manifest({ durationSec: null }, 'zh', [{ start: 0, end: 5, text: '正文。' }])
+  value.transcript.gaps = [{ start: 3600, end: 3620 }]
+  const result = exportTimeline(value)
+  assert.match(result.transcript, /\[未转写 1:00:00–1:00:20\]/)
+  assert.equal(result.srt.match(/未转写/g).length, 1)
+  value.transcript.gaps = []
+  const complete = exportTimeline(value)
+  assert.doesNotMatch(complete.transcript + complete.srt, /未转写|转写不完整/)
+})
+
+test('失败分段与尚未处理的时段相邻时分别说明原因', () => {
+  const value = manifest({ durationSec: 40 }, 'zh', [])
+  value.transcript.chunks = [{ start: 10, end: 20, status: 'failed' }]
+  const { transcript, srt } = exportTimeline(value)
+  for (const text of [transcript, srt]) {
+    assert.match(text, /未转写 00:00–00:10\] 尚未处理/)
+    assert.match(text, /未转写 00:10–00:20\] 转写失败/)
+    assert.match(text, /未转写 00:20–00:40\] 尚未处理/)
+  }
+})

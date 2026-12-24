@@ -1,0 +1,1708 @@
+[
+  {
+    "id": "olm-01",
+    "source": "olm",
+    "url": "https://huggingface.co/datasets/allenai/olmOCR-bench/resolve/54a96a6fb6a2bd3b297e59869491db4d3625b711/bench_data/pdfs/arxiv_math/2503.04048_pg46.pdf",
+    "revision": "54a96a6fb6a2bd3b297e59869491db4d3625b711",
+    "license": "ODC-BY",
+    "gold": "https://huggingface.co/datasets/allenai/olmOCR-bench/resolve/54a96a6fb6a2bd3b297e59869491db4d3625b711/bench_data/arxiv_math.jsonl",
+    "ranges": [
+      [
+        0,
+        234
+      ]
+    ],
+    "sourcePath": "arxiv_math/2503.04048_pg46.pdf"
+  },
+  {
+    "id": "olm-02",
+    "source": "olm",
+    "url": "https://huggingface.co/datasets/allenai/olmOCR-bench/resolve/54a96a6fb6a2bd3b297e59869491db4d3625b711/bench_data/pdfs/arxiv_math/2503.07228_pg12.pdf",
+    "revision": "54a96a6fb6a2bd3b297e59869491db4d3625b711",
+    "license": "ODC-BY",
+    "gold": "https://huggingface.co/datasets/allenai/olmOCR-bench/resolve/54a96a6fb6a2bd3b297e59869491db4d3625b711/bench_data/arxiv_math.jsonl",
+    "ranges": [
+      [
+        235,
+        448
+      ]
+    ],
+    "sourcePath": "arxiv_math/2503.07228_pg12.pdf"
+  },
+  {
+    "id": "olm-03",
+    "source": "olm",
+    "url": "https://huggingface.co/datasets/allenai/olmOCR-bench/resolve/54a96a6fb6a2bd3b297e59869491db4d3625b711/bench_data/pdfs/arxiv_math/2503.04993_pg18.pdf",
+    "revision": "54a96a6fb6a2bd3b297e59869491db4d3625b711",
+    "license": "ODC-BY",
+    "gold": "https://huggingface.co/datasets/allenai/olmOCR-bench/resolve/54a96a6fb6a2bd3b297e59869491db4d3625b711/bench_data/arxiv_math.jsonl",
+    "ranges": [
+      [
+        449,
+        711
+      ],
+      [
+        712,
+        990
+      ]
+    ],
+    "sourcePath": "arxiv_math/2503.04993_pg18.pdf"
+  },
+  {
+    "id": "olm-04",
+    "source": "olm",
+    "url": "https://huggingface.co/datasets/allenai/olmOCR-bench/resolve/54a96a6fb6a2bd3b297e59869491db4d3625b711/bench_data/pdfs/arxiv_math/2503.06865_pg3.pdf",
+    "revision": "54a96a6fb6a2bd3b297e59869491db4d3625b711",
+    "license": "ODC-BY",
+    "gold": "https://huggingface.co/datasets/allenai/olmOCR-bench/resolve/54a96a6fb6a2bd3b297e59869491db4d3625b711/bench_data/arxiv_math.jsonl",
+    "ranges": [
+      [
+        991,
+        1209
+      ],
+      [
+        1210,
+        1449
+      ],
+      [
+        1450,
+        1661
+      ],
+      [
+        1662,
+        1912
+      ]
+    ],
+    "sourcePath": "arxiv_math/2503.06865_pg3.pdf"
+  },
+  {
+    "id": "olm-05",
+    "source": "olm",
+    "url": "https://huggingface.co/datasets/allenai/olmOCR-bench/resolve/54a96a6fb6a2bd3b297e59869491db4d3625b711/bench_data/pdfs/arxiv_math/2503.09550_pg2.pdf",
+    "revision": "54a96a6fb6a2bd3b297e59869491db4d3625b711",
+    "license": "ODC-BY",
+    "gold": "https://huggingface.co/datasets/allenai/olmOCR-bench/resolve/54a96a6fb6a2bd3b297e59869491db4d3625b711/bench_data/arxiv_math.jsonl",
+    "ranges": [
+      [
+        1913,
+        2139
+      ],
+      [
+        2140,
+        2396
+      ]
+    ],
+    "sourcePath": "arxiv_math/2503.09550_pg2.pdf"
+  },
+  {
+    "id": "olm-06",
+    "source": "olm",
+    "url": "https://huggingface.co/datasets/allenai/olmOCR-bench/resolve/54a96a6fb6a2bd3b297e59869491db4d3625b711/bench_data/pdfs/arxiv_math/2503.08077_pg42.pdf",
+    "revision": "54a96a6fb6a2bd3b297e59869491db4d3625b711",
+    "license": "ODC-BY",
+    "gold": "https://huggingface.co/datasets/allenai/olmOCR-bench/resolve/54a96a6fb6a2bd3b297e59869491db4d3625b711/bench_data/arxiv_math.jsonl",
+    "ranges": [
+      [
+        2397,
+        2630
+      ]
+    ],
+    "sourcePath": "arxiv_math/2503.08077_pg42.pdf"
+  },
+  {
+    "id": "olm-07",
+    "source": "olm",
+    "url": "https://huggingface.co/datasets/allenai/olmOCR-bench/resolve/54a96a6fb6a2bd3b297e59869491db4d3625b711/bench_data/pdfs/arxiv_math/2503.04045_pg2.pdf",
+    "revision": "54a96a6fb6a2bd3b297e59869491db4d3625b711",
+    "license": "ODC-BY",
+    "gold": "https://huggingface.co/datasets/allenai/olmOCR-bench/resolve/54a96a6fb6a2bd3b297e59869491db4d3625b711/bench_data/arxiv_math.jsonl",
+    "ranges": [
+      [
+        2631,
+        2842
+      ]
+    ],
+    "sourcePath": "arxiv_math/2503.04045_pg2.pdf"
+  },
+  {
+    "id": "olm-08",
+    "source": "olm",
+    "url": "https://huggingface.co/datasets/allenai/olmOCR-bench/resolve/54a96a6fb6a2bd3b297e59869491db4d3625b711/bench_data/pdfs/arxiv_math/2503.05614_pg12.pdf",
+    "revision": "54a96a6fb6a2bd3b297e59869491db4d3625b711",
+    "license": "ODC-BY",
+    "gold": "https://huggingface.co/datasets/allenai/olmOCR-bench/resolve/54a96a6fb6a2bd3b297e59869491db4d3625b711/bench_data/arxiv_math.jsonl",
+    "ranges": [
+      [
+        2843,
+        3171
+      ],
+      [
+        3172,
+        3448
+      ],
+      [
+        3449,
+        3696
+      ],
+      [
+        3697,
+        3911
+      ],
+      [
+        3912,
+        4146
+      ],
+      [
+        4147,
+        4469
+      ]
+    ],
+    "sourcePath": "arxiv_math/2503.05614_pg12.pdf"
+  },
+  {
+    "id": "olm-09",
+    "source": "olm",
+    "url": "https://huggingface.co/datasets/allenai/olmOCR-bench/resolve/54a96a6fb6a2bd3b297e59869491db4d3625b711/bench_data/pdfs/arxiv_math/2503.05360_pg2.pdf",
+    "revision": "54a96a6fb6a2bd3b297e59869491db4d3625b711",
+    "license": "ODC-BY",
+    "gold": "https://huggingface.co/datasets/allenai/olmOCR-bench/resolve/54a96a6fb6a2bd3b297e59869491db4d3625b711/bench_data/arxiv_math.jsonl",
+    "ranges": [
+      [
+        4470,
+        4735
+      ],
+      [
+        4736,
+        4954
+      ]
+    ],
+    "sourcePath": "arxiv_math/2503.05360_pg2.pdf"
+  },
+  {
+    "id": "olm-10",
+    "source": "olm",
+    "url": "https://huggingface.co/datasets/allenai/olmOCR-bench/resolve/54a96a6fb6a2bd3b297e59869491db4d3625b711/bench_data/pdfs/arxiv_math/2503.08031_pg36.pdf",
+    "revision": "54a96a6fb6a2bd3b297e59869491db4d3625b711",
+    "license": "ODC-BY",
+    "gold": "https://huggingface.co/datasets/allenai/olmOCR-bench/resolve/54a96a6fb6a2bd3b297e59869491db4d3625b711/bench_data/arxiv_math.jsonl",
+    "ranges": [
+      [
+        4955,
+        5198
+      ],
+      [
+        5199,
+        5425
+      ],
+      [
+        5426,
+        5671
+      ],
+      [
+        5672,
+        5913
+      ],
+      [
+        5914,
+        6154
+      ]
+    ],
+    "sourcePath": "arxiv_math/2503.08031_pg36.pdf"
+  },
+  {
+    "id": "parse-01",
+    "source": "parse",
+    "url": "https://huggingface.co/datasets/llamaindex/ParseBench/resolve/2805a1d940f95a203e0ae4b88be9934f7765b3fc/docs/chart/%28Web_version%29_E-Government_Survey_2024_1392024_p101.pdf",
+    "revision": "2805a1d940f95a203e0ae4b88be9934f7765b3fc",
+    "license": "Apache-2.0",
+    "gold": "https://huggingface.co/datasets/llamaindex/ParseBench/resolve/2805a1d940f95a203e0ae4b88be9934f7765b3fc/chart.jsonl",
+    "ranges": [
+      [
+        0,
+        335
+      ],
+      [
+        336,
+        660
+      ],
+      [
+        661,
+        981
+      ],
+      [
+        982,
+        1306
+      ]
+    ],
+    "sourcePath": "docs/chart/(Web_version)_E-Government_Survey_2024_1392024_p101.pdf"
+  },
+  {
+    "id": "parse-02",
+    "source": "parse",
+    "url": "https://huggingface.co/datasets/llamaindex/ParseBench/resolve/2805a1d940f95a203e0ae4b88be9934f7765b3fc/docs/chart/%28Web_version%29_E-Government_Survey_2024_1392024_p102.pdf",
+    "revision": "2805a1d940f95a203e0ae4b88be9934f7765b3fc",
+    "license": "Apache-2.0",
+    "gold": "https://huggingface.co/datasets/llamaindex/ParseBench/resolve/2805a1d940f95a203e0ae4b88be9934f7765b3fc/chart.jsonl",
+    "ranges": [
+      [
+        1307,
+        1713
+      ],
+      [
+        1714,
+        2109
+      ],
+      [
+        2110,
+        2447
+      ],
+      [
+        2448,
+        2791
+      ],
+      [
+        2792,
+        3121
+      ]
+    ],
+    "sourcePath": "docs/chart/(Web_version)_E-Government_Survey_2024_1392024_p102.pdf"
+  },
+  {
+    "id": "parse-03",
+    "source": "parse",
+    "url": "https://huggingface.co/datasets/llamaindex/ParseBench/resolve/2805a1d940f95a203e0ae4b88be9934f7765b3fc/docs/chart/%28Web_version%29_E-Government_Survey_2024_1392024_p103.pdf",
+    "revision": "2805a1d940f95a203e0ae4b88be9934f7765b3fc",
+    "license": "Apache-2.0",
+    "gold": "https://huggingface.co/datasets/llamaindex/ParseBench/resolve/2805a1d940f95a203e0ae4b88be9934f7765b3fc/chart.jsonl",
+    "ranges": [
+      [
+        3122,
+        3438
+      ],
+      [
+        3439,
+        3786
+      ],
+      [
+        3787,
+        4129
+      ],
+      [
+        4130,
+        4506
+      ],
+      [
+        4507,
+        4836
+      ]
+    ],
+    "sourcePath": "docs/chart/(Web_version)_E-Government_Survey_2024_1392024_p103.pdf"
+  },
+  {
+    "id": "parse-04",
+    "source": "parse",
+    "url": "https://huggingface.co/datasets/llamaindex/ParseBench/resolve/2805a1d940f95a203e0ae4b88be9934f7765b3fc/docs/chart/%28Web_version%29_E-Government_Survey_2024_1392024_p170.pdf",
+    "revision": "2805a1d940f95a203e0ae4b88be9934f7765b3fc",
+    "license": "Apache-2.0",
+    "gold": "https://huggingface.co/datasets/llamaindex/ParseBench/resolve/2805a1d940f95a203e0ae4b88be9934f7765b3fc/chart.jsonl",
+    "ranges": [
+      [
+        4837,
+        5168
+      ],
+      [
+        5169,
+        5501
+      ],
+      [
+        5502,
+        5843
+      ],
+      [
+        5844,
+        6188
+      ],
+      [
+        6189,
+        6544
+      ]
+    ],
+    "sourcePath": "docs/chart/(Web_version)_E-Government_Survey_2024_1392024_p170.pdf"
+  },
+  {
+    "id": "omni-zh-formula-1",
+    "source": "omni",
+    "url": "https://huggingface.co/datasets/opendatalab/OmniDocBench/resolve/aa1ee96d106dbe53d0ae59474d75c6e6d9b53fec/images/page-14cd673f-d86d-45a7-a13e-2b4e1d91c08f.png",
+    "revision": "aa1ee96d106dbe53d0ae59474d75c6e6d9b53fec",
+    "license": "仅学术研究，保留原作者权利",
+    "gold": "https://huggingface.co/datasets/opendatalab/OmniDocBench/resolve/aa1ee96d106dbe53d0ae59474d75c6e6d9b53fec/OmniDocBench.json",
+    "ranges": [
+      [
+        29967,
+        42854
+      ]
+    ],
+    "sourcePath": "page-14cd673f-d86d-45a7-a13e-2b4e1d91c08f.png",
+    "category": "note",
+    "language": "simplified_chinese"
+  },
+  {
+    "id": "omni-zh-formula-2",
+    "source": "omni",
+    "url": "https://huggingface.co/datasets/opendatalab/OmniDocBench/resolve/aa1ee96d106dbe53d0ae59474d75c6e6d9b53fec/images/page-ba4443e6-f432-435f-89e7-ddf0a571d2cd.png",
+    "revision": "aa1ee96d106dbe53d0ae59474d75c6e6d9b53fec",
+    "license": "仅学术研究，保留原作者权利",
+    "gold": "https://huggingface.co/datasets/opendatalab/OmniDocBench/resolve/aa1ee96d106dbe53d0ae59474d75c6e6d9b53fec/OmniDocBench.json",
+    "ranges": [
+      [
+        42857,
+        51283
+      ]
+    ],
+    "sourcePath": "page-ba4443e6-f432-435f-89e7-ddf0a571d2cd.png",
+    "category": "ppt2pdf",
+    "language": "simplified_chinese"
+  },
+  {
+    "id": "omni-exam-1",
+    "source": "omni",
+    "url": "https://huggingface.co/datasets/opendatalab/OmniDocBench/resolve/aa1ee96d106dbe53d0ae59474d75c6e6d9b53fec/images/jiaocaineedrop_jiaocai_needrop_en_2591.jpg",
+    "revision": "aa1ee96d106dbe53d0ae59474d75c6e6d9b53fec",
+    "license": "仅学术研究，保留原作者权利",
+    "gold": "https://huggingface.co/datasets/opendatalab/OmniDocBench/resolve/aa1ee96d106dbe53d0ae59474d75c6e6d9b53fec/OmniDocBench.json",
+    "ranges": [
+      [
+        15215596,
+        15234549
+      ]
+    ],
+    "sourcePath": "jiaocaineedrop_jiaocai_needrop_en_2591.jpg",
+    "category": "exam_paper",
+    "language": "simplified_chinese"
+  },
+  {
+    "id": "omni-exam-2",
+    "source": "omni",
+    "url": "https://huggingface.co/datasets/opendatalab/OmniDocBench/resolve/aa1ee96d106dbe53d0ae59474d75c6e6d9b53fec/images/jiaocai_c1-cn-10-q-06-lys.pdf_2.jpg",
+    "revision": "aa1ee96d106dbe53d0ae59474d75c6e6d9b53fec",
+    "license": "仅学术研究，保留原作者权利",
+    "gold": "https://huggingface.co/datasets/opendatalab/OmniDocBench/resolve/aa1ee96d106dbe53d0ae59474d75c6e6d9b53fec/OmniDocBench.json",
+    "ranges": [
+      [
+        8493742,
+        8515269
+      ]
+    ],
+    "sourcePath": "jiaocai_c1-cn-10-q-06-lys.pdf_2.jpg",
+    "category": "exam_paper",
+    "language": "simplified_chinese"
+  },
+  {
+    "id": "omni-paper-1",
+    "source": "omni",
+    "url": "https://huggingface.co/datasets/opendatalab/OmniDocBench/resolve/aa1ee96d106dbe53d0ae59474d75c6e6d9b53fec/images/page-bd6eb36e-0856-4d9d-b587-21b4a0209c8b.png",
+    "revision": "aa1ee96d106dbe53d0ae59474d75c6e6d9b53fec",
+    "license": "仅学术研究，保留原作者权利",
+    "gold": "https://huggingface.co/datasets/opendatalab/OmniDocBench/resolve/aa1ee96d106dbe53d0ae59474d75c6e6d9b53fec/OmniDocBench.json",
+    "ranges": [
+      [
+        13537,
+        21823
+      ]
+    ],
+    "sourcePath": "page-bd6eb36e-0856-4d9d-b587-21b4a0209c8b.png",
+    "category": "academic_literature",
+    "language": "english"
+  },
+  {
+    "id": "omni-paper-2",
+    "source": "omni",
+    "url": "https://huggingface.co/datasets/opendatalab/OmniDocBench/resolve/aa1ee96d106dbe53d0ae59474d75c6e6d9b53fec/images/docstructbench_llm-raw-scihub-o.O-ceat.200600410.pdf_5.jpg",
+    "revision": "aa1ee96d106dbe53d0ae59474d75c6e6d9b53fec",
+    "license": "仅学术研究，保留原作者权利",
+    "gold": "https://huggingface.co/datasets/opendatalab/OmniDocBench/resolve/aa1ee96d106dbe53d0ae59474d75c6e6d9b53fec/OmniDocBench.json",
+    "ranges": [
+      [
+        5078080,
+        5092987
+      ]
+    ],
+    "sourcePath": "docstructbench_llm-raw-scihub-o.O-ceat.200600410.pdf_5.jpg",
+    "category": "academic_literature",
+    "language": "english"
+  },
+  {
+    "id": "lighton-arxiv-0",
+    "source": "lighton",
+    "url": "https://datasets-server.huggingface.co/rows?dataset=lightonai%2FLightOnOCR-bbox-bench&config=default&split=arxiv&offset=0&length=1",
+    "revision": "5c91551ff6fa39875c0662527373cc88961d7e8d",
+    "repo": "lightonai/LightOnOCR-bbox-bench",
+    "license": "Apache-2.0",
+    "row": 0
+  },
+  {
+    "id": "lighton-arxiv-1",
+    "source": "lighton",
+    "url": "https://datasets-server.huggingface.co/rows?dataset=lightonai%2FLightOnOCR-bbox-bench&config=default&split=arxiv&offset=1&length=1",
+    "revision": "5c91551ff6fa39875c0662527373cc88961d7e8d",
+    "repo": "lightonai/LightOnOCR-bbox-bench",
+    "license": "Apache-2.0",
+    "row": 1
+  },
+  {
+    "id": "lighton-arxiv-2",
+    "source": "lighton",
+    "url": "https://datasets-server.huggingface.co/rows?dataset=lightonai%2FLightOnOCR-bbox-bench&config=default&split=arxiv&offset=2&length=1",
+    "revision": "5c91551ff6fa39875c0662527373cc88961d7e8d",
+    "repo": "lightonai/LightOnOCR-bbox-bench",
+    "license": "Apache-2.0",
+    "row": 2
+  },
+  {
+    "id": "lighton-olmocr_bench-0",
+    "source": "lighton",
+    "url": "https://datasets-server.huggingface.co/rows?dataset=lightonai%2FLightOnOCR-bbox-bench&config=default&split=olmocr_bench&offset=0&length=1",
+    "revision": "5c91551ff6fa39875c0662527373cc88961d7e8d",
+    "repo": "lightonai/LightOnOCR-bbox-bench",
+    "license": "Apache-2.0",
+    "row": 0
+  },
+  {
+    "id": "lighton-olmocr_bench-1",
+    "source": "lighton",
+    "url": "https://datasets-server.huggingface.co/rows?dataset=lightonai%2FLightOnOCR-bbox-bench&config=default&split=olmocr_bench&offset=1&length=1",
+    "revision": "5c91551ff6fa39875c0662527373cc88961d7e8d",
+    "repo": "lightonai/LightOnOCR-bbox-bench",
+    "license": "Apache-2.0",
+    "row": 1
+  },
+  {
+    "id": "lighton-olmocr_bench-2",
+    "source": "lighton",
+    "url": "https://datasets-server.huggingface.co/rows?dataset=lightonai%2FLightOnOCR-bbox-bench&config=default&split=olmocr_bench&offset=2&length=1",
+    "revision": "5c91551ff6fa39875c0662527373cc88961d7e8d",
+    "repo": "lightonai/LightOnOCR-bbox-bench",
+    "license": "Apache-2.0",
+    "row": 2
+  },
+  {
+    "id": "arxiv-2601.14251v2",
+    "source": "arxiv",
+    "url": "https://arxiv.org/pdf/2601.14251v2",
+    "revision": "2601.14251v2",
+    "license": "CC-BY-4.0",
+    "licenseURL": "http://creativecommons.org/licenses/by/4.0/",
+    "sourceBytes": 12739894,
+    "page": 2
+  },
+  {
+    "id": "arxiv-2606.03264v1",
+    "source": "arxiv",
+    "url": "https://arxiv.org/pdf/2606.03264v1",
+    "revision": "2606.03264v1",
+    "license": "CC-BY-4.0",
+    "licenseURL": "http://creativecommons.org/licenses/by/4.0/",
+    "sourceBytes": 1618226,
+    "page": 2
+  },
+  {
+    "id": "omz-01",
+    "source": "omni",
+    "group": "zh",
+    "url": "https://huggingface.co/datasets/opendatalab/OmniDocBench/resolve/aa1ee96d106dbe53d0ae59474d75c6e6d9b53fec/images/jiaocaineedrop_jiaocai_needrop_en_3458.jpg",
+    "revision": "aa1ee96d106dbe53d0ae59474d75c6e6d9b53fec",
+    "license": "仅学术研究，保留原作者权利",
+    "gold": "https://huggingface.co/datasets/opendatalab/OmniDocBench/resolve/aa1ee96d106dbe53d0ae59474d75c6e6d9b53fec/OmniDocBench.json",
+    "ranges": [
+      [
+        16759096,
+        16843758
+      ]
+    ],
+    "sourcePath": "jiaocaineedrop_jiaocai_needrop_en_3458.jpg",
+    "bytes": 241556,
+    "sha256": "26fade75cca8ea0d3c697b9cfbe508b984c6ccc48fb749e0ee3481b824715ba4",
+    "category": "exam_paper",
+    "language": "simplified_chinese"
+  },
+  {
+    "id": "omz-02",
+    "source": "omni",
+    "group": "zh",
+    "url": "https://huggingface.co/datasets/opendatalab/OmniDocBench/resolve/aa1ee96d106dbe53d0ae59474d75c6e6d9b53fec/images/jiaocaineedrop_jiaocai_needrop_en_2518.jpg",
+    "revision": "aa1ee96d106dbe53d0ae59474d75c6e6d9b53fec",
+    "license": "仅学术研究，保留原作者权利",
+    "gold": "https://huggingface.co/datasets/opendatalab/OmniDocBench/resolve/aa1ee96d106dbe53d0ae59474d75c6e6d9b53fec/OmniDocBench.json",
+    "ranges": [
+      [
+        14893328,
+        14931372
+      ]
+    ],
+    "sourcePath": "jiaocaineedrop_jiaocai_needrop_en_2518.jpg",
+    "bytes": 202341,
+    "sha256": "de73a9fb9287b6d56e3cb494d297af97e133441b4feea016d8a5ee112b5b046d",
+    "category": "exam_paper",
+    "language": "simplified_chinese"
+  },
+  {
+    "id": "omz-03",
+    "source": "omni",
+    "group": "zh",
+    "url": "https://huggingface.co/datasets/opendatalab/OmniDocBench/resolve/aa1ee96d106dbe53d0ae59474d75c6e6d9b53fec/images/jiaocai_71434495.pdf_0.jpg",
+    "revision": "aa1ee96d106dbe53d0ae59474d75c6e6d9b53fec",
+    "license": "仅学术研究，保留原作者权利",
+    "gold": "https://huggingface.co/datasets/opendatalab/OmniDocBench/resolve/aa1ee96d106dbe53d0ae59474d75c6e6d9b53fec/OmniDocBench.json",
+    "ranges": [
+      [
+        8403462,
+        8446349
+      ]
+    ],
+    "sourcePath": "jiaocai_71434495.pdf_0.jpg",
+    "bytes": 472129,
+    "sha256": "a397b765733ef532f8d3d786d044667b5090574e1c1719a8758b490f902c9c2e",
+    "category": "exam_paper",
+    "language": "simplified_chinese"
+  },
+  {
+    "id": "omz-04",
+    "source": "omni",
+    "group": "zh",
+    "url": "https://huggingface.co/datasets/opendatalab/OmniDocBench/resolve/aa1ee96d106dbe53d0ae59474d75c6e6d9b53fec/images/jiaocaineedrop_33137159.pdf_3.jpg",
+    "revision": "aa1ee96d106dbe53d0ae59474d75c6e6d9b53fec",
+    "license": "仅学术研究，保留原作者权利",
+    "gold": "https://huggingface.co/datasets/opendatalab/OmniDocBench/resolve/aa1ee96d106dbe53d0ae59474d75c6e6d9b53fec/OmniDocBench.json",
+    "ranges": [
+      [
+        9715221,
+        9735514
+      ]
+    ],
+    "sourcePath": "jiaocaineedrop_33137159.pdf_3.jpg",
+    "bytes": 364833,
+    "sha256": "b586623f22a6077ad7a580150423f2f9b3ec2bdf42cfefb1eb71dcd7b8c9f9ff",
+    "category": "exam_paper",
+    "language": "simplified_chinese"
+  },
+  {
+    "id": "omz-05",
+    "source": "omni",
+    "group": "zh",
+    "url": "https://huggingface.co/datasets/opendatalab/OmniDocBench/resolve/aa1ee96d106dbe53d0ae59474d75c6e6d9b53fec/images/jiaocaineedrop_jiaocai_needrop_en_913.jpg",
+    "revision": "aa1ee96d106dbe53d0ae59474d75c6e6d9b53fec",
+    "license": "仅学术研究，保留原作者权利",
+    "gold": "https://huggingface.co/datasets/opendatalab/OmniDocBench/resolve/aa1ee96d106dbe53d0ae59474d75c6e6d9b53fec/OmniDocBench.json",
+    "ranges": [
+      [
+        18975131,
+        18989004
+      ]
+    ],
+    "sourcePath": "jiaocaineedrop_jiaocai_needrop_en_913.jpg",
+    "bytes": 248703,
+    "sha256": "ea3df293a181a05689c4a25b92626a3a743c8c4ae5122ae8df63c0ee9acc24c8",
+    "category": "colorful_textbook",
+    "language": "simplified_chinese"
+  },
+  {
+    "id": "omz-06",
+    "source": "omni",
+    "group": "zh",
+    "url": "https://huggingface.co/datasets/opendatalab/OmniDocBench/resolve/aa1ee96d106dbe53d0ae59474d75c6e6d9b53fec/images/jiaocaineedrop_jiaocai_needrop_en_1496.jpg",
+    "revision": "aa1ee96d106dbe53d0ae59474d75c6e6d9b53fec",
+    "license": "仅学术研究，保留原作者权利",
+    "gold": "https://huggingface.co/datasets/opendatalab/OmniDocBench/resolve/aa1ee96d106dbe53d0ae59474d75c6e6d9b53fec/OmniDocBench.json",
+    "ranges": [
+      [
+        12619864,
+        12630495
+      ]
+    ],
+    "sourcePath": "jiaocaineedrop_jiaocai_needrop_en_1496.jpg",
+    "bytes": 90707,
+    "sha256": "d7040ea3cdbe5d58624c436cb21414054ccec8405bf8a75e5b5e356e0266c105",
+    "category": "colorful_textbook",
+    "language": "simplified_chinese"
+  },
+  {
+    "id": "omz-07",
+    "source": "omni",
+    "group": "zh",
+    "url": "https://huggingface.co/datasets/opendatalab/OmniDocBench/resolve/aa1ee96d106dbe53d0ae59474d75c6e6d9b53fec/images/jiaocaineedrop_jiaocai_needrop_en_1761.jpg",
+    "revision": "aa1ee96d106dbe53d0ae59474d75c6e6d9b53fec",
+    "license": "仅学术研究，保留原作者权利",
+    "gold": "https://huggingface.co/datasets/opendatalab/OmniDocBench/resolve/aa1ee96d106dbe53d0ae59474d75c6e6d9b53fec/OmniDocBench.json",
+    "ranges": [
+      [
+        13190412,
+        13202872
+      ]
+    ],
+    "sourcePath": "jiaocaineedrop_jiaocai_needrop_en_1761.jpg",
+    "bytes": 219995,
+    "sha256": "1dcf5c3ee540c9b82fe7d0aabda478d3de7dac80fc271f6ec3edc35408315804",
+    "category": "colorful_textbook",
+    "language": "simplified_chinese"
+  },
+  {
+    "id": "omz-08",
+    "source": "omni",
+    "group": "zh",
+    "url": "https://huggingface.co/datasets/opendatalab/OmniDocBench/resolve/aa1ee96d106dbe53d0ae59474d75c6e6d9b53fec/images/page-c9654418-0624-48d4-8be7-6065f45dd1f9.png",
+    "revision": "aa1ee96d106dbe53d0ae59474d75c6e6d9b53fec",
+    "license": "仅学术研究，保留原作者权利",
+    "gold": "https://huggingface.co/datasets/opendatalab/OmniDocBench/resolve/aa1ee96d106dbe53d0ae59474d75c6e6d9b53fec/OmniDocBench.json",
+    "ranges": [
+      [
+        89155,
+        107176
+      ]
+    ],
+    "sourcePath": "page-c9654418-0624-48d4-8be7-6065f45dd1f9.png",
+    "bytes": 399579,
+    "sha256": "469dc4737fb71cd7396a0b36ee1ef2f7831cef774d1cb07a2e5e95e74ff43cd4",
+    "category": "book",
+    "language": "simplified_chinese"
+  },
+  {
+    "id": "omz-09",
+    "source": "omni",
+    "group": "zh",
+    "url": "https://huggingface.co/datasets/opendatalab/OmniDocBench/resolve/aa1ee96d106dbe53d0ae59474d75c6e6d9b53fec/images/page-e2fbf592-51f5-431a-8ae6-0c62e3349e89.png",
+    "revision": "aa1ee96d106dbe53d0ae59474d75c6e6d9b53fec",
+    "license": "仅学术研究，保留原作者权利",
+    "gold": "https://huggingface.co/datasets/opendatalab/OmniDocBench/resolve/aa1ee96d106dbe53d0ae59474d75c6e6d9b53fec/OmniDocBench.json",
+    "ranges": [
+      [
+        209259,
+        237249
+      ]
+    ],
+    "sourcePath": "page-e2fbf592-51f5-431a-8ae6-0c62e3349e89.png",
+    "bytes": 495224,
+    "sha256": "4b305bee1289c7e72101f77a0a7d3ead782f796bce1911d0dfc9f9a5cc7690b8",
+    "category": "book",
+    "language": "simplified_chinese"
+  },
+  {
+    "id": "omz-10",
+    "source": "omni",
+    "group": "zh",
+    "url": "https://huggingface.co/datasets/opendatalab/OmniDocBench/resolve/aa1ee96d106dbe53d0ae59474d75c6e6d9b53fec/images/page-51757cee-c153-4baf-8616-ac106b543885.png",
+    "revision": "aa1ee96d106dbe53d0ae59474d75c6e6d9b53fec",
+    "license": "仅学术研究，保留原作者权利",
+    "gold": "https://huggingface.co/datasets/opendatalab/OmniDocBench/resolve/aa1ee96d106dbe53d0ae59474d75c6e6d9b53fec/OmniDocBench.json",
+    "ranges": [
+      [
+        1988186,
+        2007784
+      ]
+    ],
+    "sourcePath": "page-51757cee-c153-4baf-8616-ac106b543885.png",
+    "bytes": 818445,
+    "sha256": "19145775f06681fbfda1061c5a0ae5f4dd5844e16d39f86255cb18adf779c2c1",
+    "category": "book",
+    "language": "simplified_chinese"
+  },
+  {
+    "id": "omz-11",
+    "source": "omni",
+    "group": "zh",
+    "url": "https://huggingface.co/datasets/opendatalab/OmniDocBench/resolve/aa1ee96d106dbe53d0ae59474d75c6e6d9b53fec/images/book_zh_CNASGL0092018_extracted_page_70.png",
+    "revision": "aa1ee96d106dbe53d0ae59474d75c6e6d9b53fec",
+    "license": "仅学术研究，保留原作者权利",
+    "gold": "https://huggingface.co/datasets/opendatalab/OmniDocBench/resolve/aa1ee96d106dbe53d0ae59474d75c6e6d9b53fec/OmniDocBench.json",
+    "ranges": [
+      [
+        37927327,
+        37942921
+      ]
+    ],
+    "sourcePath": "book_zh_CNASGL0092018_extracted_page_70.png",
+    "bytes": 91472,
+    "sha256": "41f9f2fa349aa63b730ad93b588fc7ae782f71b411e0c8fa2274f23d9b3de4f6",
+    "category": "book",
+    "language": "simplified_chinese"
+  },
+  {
+    "id": "omz-12",
+    "source": "omni",
+    "group": "zh",
+    "url": "https://huggingface.co/datasets/opendatalab/OmniDocBench/resolve/aa1ee96d106dbe53d0ae59474d75c6e6d9b53fec/images/notes_9e951846094758afac08c620144e3a76_10.jpg",
+    "revision": "aa1ee96d106dbe53d0ae59474d75c6e6d9b53fec",
+    "license": "仅学术研究，保留原作者权利",
+    "gold": "https://huggingface.co/datasets/opendatalab/OmniDocBench/resolve/aa1ee96d106dbe53d0ae59474d75c6e6d9b53fec/OmniDocBench.json",
+    "ranges": [
+      [
+        20786376,
+        20798110
+      ]
+    ],
+    "sourcePath": "notes_9e951846094758afac08c620144e3a76_10.jpg",
+    "bytes": 304333,
+    "sha256": "664c33722fa13e1325ae09bcfe982ec8a5e0beeb190e3e7486d6733fc7d5c329",
+    "category": "note",
+    "language": "simplified_chinese"
+  },
+  {
+    "id": "omz-13",
+    "source": "omni",
+    "group": "zh",
+    "url": "https://huggingface.co/datasets/opendatalab/OmniDocBench/resolve/aa1ee96d106dbe53d0ae59474d75c6e6d9b53fec/images/notes_1ba14cb325bc448f7201b20502ecf2b5_16.jpg",
+    "revision": "aa1ee96d106dbe53d0ae59474d75c6e6d9b53fec",
+    "license": "仅学术研究，保留原作者权利",
+    "gold": "https://huggingface.co/datasets/opendatalab/OmniDocBench/resolve/aa1ee96d106dbe53d0ae59474d75c6e6d9b53fec/OmniDocBench.json",
+    "ranges": [
+      [
+        20040043,
+        20076882
+      ]
+    ],
+    "sourcePath": "notes_1ba14cb325bc448f7201b20502ecf2b5_16.jpg",
+    "bytes": 247622,
+    "sha256": "6a68353f5b995fba8c8a32cd87f36c6699ca8d37b3150a8095459f01435cef2c",
+    "category": "note",
+    "language": "simplified_chinese"
+  },
+  {
+    "id": "omz-14",
+    "source": "omni",
+    "group": "zh",
+    "url": "https://huggingface.co/datasets/opendatalab/OmniDocBench/resolve/aa1ee96d106dbe53d0ae59474d75c6e6d9b53fec/images/page-961a543b-d09d-4fd8-944a-1a38d67bb3bc.png",
+    "revision": "aa1ee96d106dbe53d0ae59474d75c6e6d9b53fec",
+    "license": "仅学术研究，保留原作者权利",
+    "gold": "https://huggingface.co/datasets/opendatalab/OmniDocBench/resolve/aa1ee96d106dbe53d0ae59474d75c6e6d9b53fec/OmniDocBench.json",
+    "ranges": [
+      [
+        2475829,
+        2484779
+      ]
+    ],
+    "sourcePath": "page-961a543b-d09d-4fd8-944a-1a38d67bb3bc.png",
+    "bytes": 570659,
+    "sha256": "0f69ab49777fbbdc2ab529a0118f60f5c8c2251a6e045ba60a5e3c7083632374",
+    "category": "PPT2PDF",
+    "language": "simplified_chinese"
+  },
+  {
+    "id": "omz-15",
+    "source": "omni",
+    "group": "zh",
+    "url": "https://huggingface.co/datasets/opendatalab/OmniDocBench/resolve/aa1ee96d106dbe53d0ae59474d75c6e6d9b53fec/images/yanbaopptmerge_yanbaoPPT_2460.jpg",
+    "revision": "aa1ee96d106dbe53d0ae59474d75c6e6d9b53fec",
+    "license": "仅学术研究，保留原作者权利",
+    "gold": "https://huggingface.co/datasets/opendatalab/OmniDocBench/resolve/aa1ee96d106dbe53d0ae59474d75c6e6d9b53fec/OmniDocBench.json",
+    "ranges": [
+      [
+        4329472,
+        4340659
+      ]
+    ],
+    "sourcePath": "yanbaopptmerge_yanbaoPPT_2460.jpg",
+    "bytes": 288852,
+    "sha256": "c8ebc967354ee27c7e2d298ee8ec7be740407034bafdcd55343eab49228e4100",
+    "category": "PPT2PDF",
+    "language": "simplified_chinese"
+  },
+  {
+    "id": "omz-16",
+    "source": "omni",
+    "group": "zh",
+    "url": "https://huggingface.co/datasets/opendatalab/OmniDocBench/resolve/aa1ee96d106dbe53d0ae59474d75c6e6d9b53fec/images/newspaper_6fa919bfb48695bc785d9f326e3cdd36_1.jpg",
+    "revision": "aa1ee96d106dbe53d0ae59474d75c6e6d9b53fec",
+    "license": "仅学术研究，保留原作者权利",
+    "gold": "https://huggingface.co/datasets/opendatalab/OmniDocBench/resolve/aa1ee96d106dbe53d0ae59474d75c6e6d9b53fec/OmniDocBench.json",
+    "ranges": [
+      [
+        27793701,
+        27852733
+      ]
+    ],
+    "sourcePath": "newspaper_6fa919bfb48695bc785d9f326e3cdd36_1.jpg",
+    "bytes": 1749241,
+    "sha256": "17999c4206e630cace29ce674441cb5d027424477e00954f9ff21cfdc53e301c",
+    "category": "newspaper",
+    "language": "simplified_chinese"
+  },
+  {
+    "id": "omz-17",
+    "source": "omni",
+    "group": "zh",
+    "url": "https://huggingface.co/datasets/opendatalab/OmniDocBench/resolve/aa1ee96d106dbe53d0ae59474d75c6e6d9b53fec/images/newspaper_17f81b80831d8d58564b9c8e3cf79261_1.jpg",
+    "revision": "aa1ee96d106dbe53d0ae59474d75c6e6d9b53fec",
+    "license": "仅学术研究，保留原作者权利",
+    "gold": "https://huggingface.co/datasets/opendatalab/OmniDocBench/resolve/aa1ee96d106dbe53d0ae59474d75c6e6d9b53fec/OmniDocBench.json",
+    "ranges": [
+      [
+        25532272,
+        25678774
+      ]
+    ],
+    "sourcePath": "newspaper_17f81b80831d8d58564b9c8e3cf79261_1.jpg",
+    "bytes": 1847590,
+    "sha256": "4ca4160a7fd9f23a3d4604ef5790194074dcebde793cf711beed3933b9b0dfe6",
+    "category": "newspaper",
+    "language": "simplified_chinese"
+  },
+  {
+    "id": "omz-18",
+    "source": "omni",
+    "group": "zh",
+    "url": "https://huggingface.co/datasets/opendatalab/OmniDocBench/resolve/aa1ee96d106dbe53d0ae59474d75c6e6d9b53fec/images/newspaper_9bb9e05d38b370251a4b0a8d070d1d55_1.jpg",
+    "revision": "aa1ee96d106dbe53d0ae59474d75c6e6d9b53fec",
+    "license": "仅学术研究，保留原作者权利",
+    "gold": "https://huggingface.co/datasets/opendatalab/OmniDocBench/resolve/aa1ee96d106dbe53d0ae59474d75c6e6d9b53fec/OmniDocBench.json",
+    "ranges": [
+      [
+        28458765,
+        28523641
+      ]
+    ],
+    "sourcePath": "newspaper_9bb9e05d38b370251a4b0a8d070d1d55_1.jpg",
+    "bytes": 1996200,
+    "sha256": "615b5e56756be047673540e6c97716c2ca09bcd959198a32722bac8f537ddbeb",
+    "category": "newspaper",
+    "language": "simplified_chinese"
+  },
+  {
+    "id": "omz-19",
+    "source": "omni",
+    "group": "zh",
+    "url": "https://huggingface.co/datasets/opendatalab/OmniDocBench/resolve/aa1ee96d106dbe53d0ae59474d75c6e6d9b53fec/images/yanbaor2_2c5836d2ee86c7815050e5d75632777fb38f91911d81ddc758249c7c0b8a366a.pdf_9.jpg",
+    "revision": "aa1ee96d106dbe53d0ae59474d75c6e6d9b53fec",
+    "license": "仅学术研究，保留原作者权利",
+    "gold": "https://huggingface.co/datasets/opendatalab/OmniDocBench/resolve/aa1ee96d106dbe53d0ae59474d75c6e6d9b53fec/OmniDocBench.json",
+    "ranges": [
+      [
+        19439925,
+        19444809
+      ]
+    ],
+    "sourcePath": "yanbaor2_2c5836d2ee86c7815050e5d75632777fb38f91911d81ddc758249c7c0b8a366a.pdf_9.jpg",
+    "bytes": 207442,
+    "sha256": "f6a686374f97c039e23e13f736982013818434debe7d63a841bcf65a82d90d4a",
+    "category": "magazine",
+    "language": "simplified_chinese"
+  },
+  {
+    "id": "omz-20",
+    "source": "omni",
+    "group": "zh",
+    "url": "https://huggingface.co/datasets/opendatalab/OmniDocBench/resolve/aa1ee96d106dbe53d0ae59474d75c6e6d9b53fec/images/yanbaor2_3dbe3df8f74dd8f975a3b13ca378ecbdf8f8cc6ce37ffdce349004bdf5b4628c.pdf_11.jpg",
+    "revision": "aa1ee96d106dbe53d0ae59474d75c6e6d9b53fec",
+    "license": "仅学术研究，保留原作者权利",
+    "gold": "https://huggingface.co/datasets/opendatalab/OmniDocBench/resolve/aa1ee96d106dbe53d0ae59474d75c6e6d9b53fec/OmniDocBench.json",
+    "ranges": [
+      [
+        34402962,
+        34409934
+      ]
+    ],
+    "sourcePath": "yanbaor2_3dbe3df8f74dd8f975a3b13ca378ecbdf8f8cc6ce37ffdce349004bdf5b4628c.pdf_11.jpg",
+    "bytes": 202951,
+    "sha256": "dfcb6a9e4877079496bd4237742e1a33441d06b598710554c6053d7aab8a1c70",
+    "category": "magazine",
+    "language": "simplified_chinese"
+  },
+  {
+    "id": "omz-21",
+    "source": "omni",
+    "group": "zh",
+    "url": "https://huggingface.co/datasets/opendatalab/OmniDocBench/resolve/aa1ee96d106dbe53d0ae59474d75c6e6d9b53fec/images/yanbaor2_yanbaoPPT_1332.jpg",
+    "revision": "aa1ee96d106dbe53d0ae59474d75c6e6d9b53fec",
+    "license": "仅学术研究，保留原作者权利",
+    "gold": "https://huggingface.co/datasets/opendatalab/OmniDocBench/resolve/aa1ee96d106dbe53d0ae59474d75c6e6d9b53fec/OmniDocBench.json",
+    "ranges": [
+      [
+        34818564,
+        34834820
+      ]
+    ],
+    "sourcePath": "yanbaor2_yanbaoPPT_1332.jpg",
+    "bytes": 294797,
+    "sha256": "184ae7b69876ca670186286f0d0fa030b6b48a1e47e7691cc003fbd05150a183",
+    "category": "magazine",
+    "language": "simplified_chinese"
+  },
+  {
+    "id": "omz-22",
+    "source": "omni",
+    "group": "zh",
+    "url": "https://huggingface.co/datasets/opendatalab/OmniDocBench/resolve/aa1ee96d106dbe53d0ae59474d75c6e6d9b53fec/images/yanbaor2_8072f7ea9b3083ff5e8f9bfbba591771e61115039c96fda1c8ea391a7570f098.pdf_5.jpg",
+    "revision": "aa1ee96d106dbe53d0ae59474d75c6e6d9b53fec",
+    "license": "仅学术研究，保留原作者权利",
+    "gold": "https://huggingface.co/datasets/opendatalab/OmniDocBench/resolve/aa1ee96d106dbe53d0ae59474d75c6e6d9b53fec/OmniDocBench.json",
+    "ranges": [
+      [
+        34475430,
+        34488176
+      ]
+    ],
+    "sourcePath": "yanbaor2_8072f7ea9b3083ff5e8f9bfbba591771e61115039c96fda1c8ea391a7570f098.pdf_5.jpg",
+    "bytes": 361853,
+    "sha256": "c61e5903bf2178c54cea90cfb34c3f3933e63eb505a23057a35bff48c25335a5",
+    "category": "research_report",
+    "language": "simplified_chinese"
+  },
+  {
+    "id": "omz-23",
+    "source": "omni",
+    "group": "zh",
+    "url": "https://huggingface.co/datasets/opendatalab/OmniDocBench/resolve/aa1ee96d106dbe53d0ae59474d75c6e6d9b53fec/images/eastmoney_d0313ed730f58180b1f005a3607c2a77dc3672410e8f7ee1de3b814668da9bcb.pdf_5.jpg",
+    "revision": "aa1ee96d106dbe53d0ae59474d75c6e6d9b53fec",
+    "license": "仅学术研究，保留原作者权利",
+    "gold": "https://huggingface.co/datasets/opendatalab/OmniDocBench/resolve/aa1ee96d106dbe53d0ae59474d75c6e6d9b53fec/OmniDocBench.json",
+    "ranges": [
+      [
+        32660560,
+        32732093
+      ]
+    ],
+    "sourcePath": "eastmoney_d0313ed730f58180b1f005a3607c2a77dc3672410e8f7ee1de3b814668da9bcb.pdf_5.jpg",
+    "bytes": 421971,
+    "sha256": "dad551884ab8838d27a31714e6bde72d390a4415a220701cda658ae543ab2105",
+    "category": "research_report",
+    "language": "simplified_chinese"
+  },
+  {
+    "id": "omz-24",
+    "source": "omni",
+    "group": "zh",
+    "url": "https://huggingface.co/datasets/opendatalab/OmniDocBench/resolve/aa1ee96d106dbe53d0ae59474d75c6e6d9b53fec/images/yanbaopptmerge_yanbaoPPT_4460.jpg",
+    "revision": "aa1ee96d106dbe53d0ae59474d75c6e6d9b53fec",
+    "license": "仅学术研究，保留原作者权利",
+    "gold": "https://huggingface.co/datasets/opendatalab/OmniDocBench/resolve/aa1ee96d106dbe53d0ae59474d75c6e6d9b53fec/OmniDocBench.json",
+    "ranges": [
+      [
+        4509756,
+        4512926
+      ]
+    ],
+    "sourcePath": "yanbaopptmerge_yanbaoPPT_4460.jpg",
+    "bytes": 206518,
+    "sha256": "07895970614f70d113bc87c2024f1c31d5f43e4fb81433d8513c1604e4b97652",
+    "category": "PPT2PDF",
+    "language": "simplified_chinese"
+  },
+  {
+    "id": "omz-25",
+    "source": "omni",
+    "group": "zh",
+    "url": "https://huggingface.co/datasets/opendatalab/OmniDocBench/resolve/aa1ee96d106dbe53d0ae59474d75c6e6d9b53fec/images/yanbaopptmerge_yanbaoPPT_4010.jpg",
+    "revision": "aa1ee96d106dbe53d0ae59474d75c6e6d9b53fec",
+    "license": "仅学术研究，保留原作者权利",
+    "gold": "https://huggingface.co/datasets/opendatalab/OmniDocBench/resolve/aa1ee96d106dbe53d0ae59474d75c6e6d9b53fec/OmniDocBench.json",
+    "ranges": [
+      [
+        4439176,
+        4444757
+      ]
+    ],
+    "sourcePath": "yanbaopptmerge_yanbaoPPT_4010.jpg",
+    "bytes": 241644,
+    "sha256": "49b21040b7fbbb1c137c97cbd12604e73e20e6853ebe2d17f4a1181c6540ac88",
+    "category": "PPT2PDF",
+    "language": "simplified_chinese"
+  },
+  {
+    "id": "omz-26",
+    "source": "omni",
+    "group": "zh",
+    "url": "https://huggingface.co/datasets/opendatalab/OmniDocBench/resolve/aa1ee96d106dbe53d0ae59474d75c6e6d9b53fec/images/yanbaopptmerge_yanbaoPPT_4095.jpg",
+    "revision": "aa1ee96d106dbe53d0ae59474d75c6e6d9b53fec",
+    "license": "仅学术研究，保留原作者权利",
+    "gold": "https://huggingface.co/datasets/opendatalab/OmniDocBench/resolve/aa1ee96d106dbe53d0ae59474d75c6e6d9b53fec/OmniDocBench.json",
+    "ranges": [
+      [
+        4454055,
+        4468354
+      ]
+    ],
+    "sourcePath": "yanbaopptmerge_yanbaoPPT_4095.jpg",
+    "bytes": 427826,
+    "sha256": "b19b6aaebec46fdbb8408a5827110baa59805fbd7d6d0ad374134bdb31f953d5",
+    "category": "PPT2PDF",
+    "language": "simplified_chinese"
+  },
+  {
+    "id": "omz-27",
+    "source": "omni",
+    "group": "zh",
+    "url": "https://huggingface.co/datasets/opendatalab/OmniDocBench/resolve/aa1ee96d106dbe53d0ae59474d75c6e6d9b53fec/images/yanbaor2_a019c26b871cb84ec8fecb95b55ec68f2edec0db3c504de5fdaa72caba95d995.pdf_3.jpg",
+    "revision": "aa1ee96d106dbe53d0ae59474d75c6e6d9b53fec",
+    "license": "仅学术研究，保留原作者权利",
+    "gold": "https://huggingface.co/datasets/opendatalab/OmniDocBench/resolve/aa1ee96d106dbe53d0ae59474d75c6e6d9b53fec/OmniDocBench.json",
+    "ranges": [
+      [
+        8034400,
+        8057064
+      ]
+    ],
+    "sourcePath": "yanbaor2_a019c26b871cb84ec8fecb95b55ec68f2edec0db3c504de5fdaa72caba95d995.pdf_3.jpg",
+    "bytes": 262923,
+    "sha256": "4a0a6ef1aaff0a352638426fb731174ebe34c9944ca43792cb6fb43b20d3dcc5",
+    "category": "book",
+    "language": "simplified_chinese"
+  },
+  {
+    "id": "omz-28",
+    "source": "omni",
+    "group": "zh",
+    "url": "https://huggingface.co/datasets/opendatalab/OmniDocBench/resolve/aa1ee96d106dbe53d0ae59474d75c6e6d9b53fec/images/notes_1ba14cb325bc448f7201b20502ecf2b5_100.jpg",
+    "revision": "aa1ee96d106dbe53d0ae59474d75c6e6d9b53fec",
+    "license": "仅学术研究，保留原作者权利",
+    "gold": "https://huggingface.co/datasets/opendatalab/OmniDocBench/resolve/aa1ee96d106dbe53d0ae59474d75c6e6d9b53fec/OmniDocBench.json",
+    "ranges": [
+      [
+        19645700,
+        19665863
+      ]
+    ],
+    "sourcePath": "notes_1ba14cb325bc448f7201b20502ecf2b5_100.jpg",
+    "bytes": 289843,
+    "sha256": "3d21f198f30031ac93c57714d3709e0570eed21fbc4a4540695d24542ed5a202",
+    "category": "note",
+    "language": "simplified_chinese"
+  },
+  {
+    "id": "omz-29",
+    "source": "omni",
+    "group": "zh",
+    "url": "https://huggingface.co/datasets/opendatalab/OmniDocBench/resolve/aa1ee96d106dbe53d0ae59474d75c6e6d9b53fec/images/jiaocaineedrop_jiaocai_needrop_en_14.jpg",
+    "revision": "aa1ee96d106dbe53d0ae59474d75c6e6d9b53fec",
+    "license": "仅学术研究，保留原作者权利",
+    "gold": "https://huggingface.co/datasets/opendatalab/OmniDocBench/resolve/aa1ee96d106dbe53d0ae59474d75c6e6d9b53fec/OmniDocBench.json",
+    "ranges": [
+      [
+        12209982,
+        12233410
+      ]
+    ],
+    "sourcePath": "jiaocaineedrop_jiaocai_needrop_en_14.jpg",
+    "bytes": 264446,
+    "sha256": "910d138724d2eab08e50f69c4ee5fa03f4324a01cccfed5e79551b1fe057e6f7",
+    "category": "exam_paper",
+    "language": "simplified_chinese"
+  },
+  {
+    "id": "omz-30",
+    "source": "omni",
+    "group": "zh",
+    "url": "https://huggingface.co/datasets/opendatalab/OmniDocBench/resolve/aa1ee96d106dbe53d0ae59474d75c6e6d9b53fec/images/jiaocai_jiaocai_en_518.jpg",
+    "revision": "aa1ee96d106dbe53d0ae59474d75c6e6d9b53fec",
+    "license": "仅学术研究，保留原作者权利",
+    "gold": "https://huggingface.co/datasets/opendatalab/OmniDocBench/resolve/aa1ee96d106dbe53d0ae59474d75c6e6d9b53fec/OmniDocBench.json",
+    "ranges": [
+      [
+        8610450,
+        8629938
+      ]
+    ],
+    "sourcePath": "jiaocai_jiaocai_en_518.jpg",
+    "bytes": 249999,
+    "sha256": "56ccb96d6dedf9a114d71fb8ec93165e20098f00c7d6d034c712935f1a059870",
+    "category": "colorful_textbook",
+    "language": "simplified_chinese"
+  },
+  {
+    "id": "ome-01",
+    "source": "omni",
+    "group": "en",
+    "url": "https://huggingface.co/datasets/opendatalab/OmniDocBench/resolve/aa1ee96d106dbe53d0ae59474d75c6e6d9b53fec/images/page-175b8afd-8077-4f65-bdbf-40682e0a9a4b.png",
+    "revision": "aa1ee96d106dbe53d0ae59474d75c6e6d9b53fec",
+    "license": "仅学术研究，保留原作者权利",
+    "gold": "https://huggingface.co/datasets/opendatalab/OmniDocBench/resolve/aa1ee96d106dbe53d0ae59474d75c6e6d9b53fec/OmniDocBench.json",
+    "ranges": [
+      [
+        1658401,
+        1669428
+      ]
+    ],
+    "sourcePath": "page-175b8afd-8077-4f65-bdbf-40682e0a9a4b.png",
+    "bytes": 235065,
+    "sha256": "47624d4f58e487527976a863d19fd29bceaacd58f63791021e503508d939a613",
+    "category": "academic_literature",
+    "language": "english"
+  },
+  {
+    "id": "ome-02",
+    "source": "omni",
+    "group": "en",
+    "url": "https://huggingface.co/datasets/opendatalab/OmniDocBench/resolve/aa1ee96d106dbe53d0ae59474d75c6e6d9b53fec/images/page-b3394f89-fe60-4f69-a0ee-aca79889950d.png",
+    "revision": "aa1ee96d106dbe53d0ae59474d75c6e6d9b53fec",
+    "license": "仅学术研究，保留原作者权利",
+    "gold": "https://huggingface.co/datasets/opendatalab/OmniDocBench/resolve/aa1ee96d106dbe53d0ae59474d75c6e6d9b53fec/OmniDocBench.json",
+    "ranges": [
+      [
+        1042368,
+        1057870
+      ]
+    ],
+    "sourcePath": "page-b3394f89-fe60-4f69-a0ee-aca79889950d.png",
+    "bytes": 243993,
+    "sha256": "79ca725ad4eaf1b68e7ed379530adef3cc5dacef2959de6a9a81b98b6ba78814",
+    "category": "academic_literature",
+    "language": "english"
+  },
+  {
+    "id": "ome-03",
+    "source": "omni",
+    "group": "en",
+    "url": "https://huggingface.co/datasets/opendatalab/OmniDocBench/resolve/aa1ee96d106dbe53d0ae59474d75c6e6d9b53fec/images/page-d2816bbe-3c28-4905-ad6d-5f873b525de3.png",
+    "revision": "aa1ee96d106dbe53d0ae59474d75c6e6d9b53fec",
+    "license": "仅学术研究，保留原作者权利",
+    "gold": "https://huggingface.co/datasets/opendatalab/OmniDocBench/resolve/aa1ee96d106dbe53d0ae59474d75c6e6d9b53fec/OmniDocBench.json",
+    "ranges": [
+      [
+        861118,
+        877226
+      ]
+    ],
+    "sourcePath": "page-d2816bbe-3c28-4905-ad6d-5f873b525de3.png",
+    "bytes": 257255,
+    "sha256": "03b7ee778378f215dc834b9e512210e0d4ed51de5eead27e7fb021d1f68973e6",
+    "category": "academic_literature",
+    "language": "english"
+  },
+  {
+    "id": "ome-04",
+    "source": "omni",
+    "group": "en",
+    "url": "https://huggingface.co/datasets/opendatalab/OmniDocBench/resolve/aa1ee96d106dbe53d0ae59474d75c6e6d9b53fec/images/page-47977c29-59ca-4534-9a00-becad3bfdaa4.png",
+    "revision": "aa1ee96d106dbe53d0ae59474d75c6e6d9b53fec",
+    "license": "仅学术研究，保留原作者权利",
+    "gold": "https://huggingface.co/datasets/opendatalab/OmniDocBench/resolve/aa1ee96d106dbe53d0ae59474d75c6e6d9b53fec/OmniDocBench.json",
+    "ranges": [
+      [
+        754778,
+        773438
+      ]
+    ],
+    "sourcePath": "page-47977c29-59ca-4534-9a00-becad3bfdaa4.png",
+    "bytes": 268542,
+    "sha256": "65fa8d3c2fa9e2bce82709ea31196fadb4afc1bf2b884d9ed15d500e7e2269e6",
+    "category": "academic_literature",
+    "language": "english"
+  },
+  {
+    "id": "ome-05",
+    "source": "omni",
+    "group": "en",
+    "url": "https://huggingface.co/datasets/opendatalab/OmniDocBench/resolve/aa1ee96d106dbe53d0ae59474d75c6e6d9b53fec/images/page-e9e8bc8e-e22d-4d1a-a3fb-5d175e5e4d70.png",
+    "revision": "aa1ee96d106dbe53d0ae59474d75c6e6d9b53fec",
+    "license": "仅学术研究，保留原作者权利",
+    "gold": "https://huggingface.co/datasets/opendatalab/OmniDocBench/resolve/aa1ee96d106dbe53d0ae59474d75c6e6d9b53fec/OmniDocBench.json",
+    "ranges": [
+      [
+        825766,
+        842015
+      ]
+    ],
+    "sourcePath": "page-e9e8bc8e-e22d-4d1a-a3fb-5d175e5e4d70.png",
+    "bytes": 246628,
+    "sha256": "4248bdd7e9128b539ede8d0049f2d7025f07d4b533d5ff825c6c1c11b7aba227",
+    "category": "academic_literature",
+    "language": "english"
+  },
+  {
+    "id": "ome-06",
+    "source": "omni",
+    "group": "en",
+    "url": "https://huggingface.co/datasets/opendatalab/OmniDocBench/resolve/aa1ee96d106dbe53d0ae59474d75c6e6d9b53fec/images/page-cc37a835-903b-4079-88fc-ae04625c9b5d.png",
+    "revision": "aa1ee96d106dbe53d0ae59474d75c6e6d9b53fec",
+    "license": "仅学术研究，保留原作者权利",
+    "gold": "https://huggingface.co/datasets/opendatalab/OmniDocBench/resolve/aa1ee96d106dbe53d0ae59474d75c6e6d9b53fec/OmniDocBench.json",
+    "ranges": [
+      [
+        1368463,
+        1389303
+      ]
+    ],
+    "sourcePath": "page-cc37a835-903b-4079-88fc-ae04625c9b5d.png",
+    "bytes": 217148,
+    "sha256": "8592562f477ec638032076f477cf412e7ac4c048bad95fe6b75725e7b57633e3",
+    "category": "academic_literature",
+    "language": "english"
+  },
+  {
+    "id": "ome-07",
+    "source": "omni",
+    "group": "en",
+    "url": "https://huggingface.co/datasets/opendatalab/OmniDocBench/resolve/aa1ee96d106dbe53d0ae59474d75c6e6d9b53fec/images/docstructbench_llm-raw-scihub-o.O-s00128-008-9367-z.pdf_4.jpg",
+    "revision": "aa1ee96d106dbe53d0ae59474d75c6e6d9b53fec",
+    "license": "仅学术研究，保留原作者权利",
+    "gold": "https://huggingface.co/datasets/opendatalab/OmniDocBench/resolve/aa1ee96d106dbe53d0ae59474d75c6e6d9b53fec/OmniDocBench.json",
+    "ranges": [
+      [
+        9136692,
+        9154642
+      ]
+    ],
+    "sourcePath": "docstructbench_llm-raw-scihub-o.O-s00128-008-9367-z.pdf_4.jpg",
+    "bytes": 477989,
+    "sha256": "b239f0347a86b489a082ed4bd66e6d2328d3260f1ed05731de7edd930208491d",
+    "category": "academic_literature",
+    "language": "english"
+  },
+  {
+    "id": "ome-08",
+    "source": "omni",
+    "group": "en",
+    "url": "https://huggingface.co/datasets/opendatalab/OmniDocBench/resolve/aa1ee96d106dbe53d0ae59474d75c6e6d9b53fec/images/docstructbench_llm-raw-scihub-o.O-j.physletb.2004.06.101.pdf_3.jpg",
+    "revision": "aa1ee96d106dbe53d0ae59474d75c6e6d9b53fec",
+    "license": "仅学术研究，保留原作者权利",
+    "gold": "https://huggingface.co/datasets/opendatalab/OmniDocBench/resolve/aa1ee96d106dbe53d0ae59474d75c6e6d9b53fec/OmniDocBench.json",
+    "ranges": [
+      [
+        5780451,
+        5806335
+      ]
+    ],
+    "sourcePath": "docstructbench_llm-raw-scihub-o.O-j.physletb.2004.06.101.pdf_3.jpg",
+    "bytes": 444407,
+    "sha256": "72973d16afd94a4466b4070af16e7c6ad5ea6f58a4dab739c5be9a2abceffe32",
+    "category": "academic_literature",
+    "language": "english"
+  },
+  {
+    "id": "ome-09",
+    "source": "omni",
+    "group": "en",
+    "url": "https://huggingface.co/datasets/opendatalab/OmniDocBench/resolve/aa1ee96d106dbe53d0ae59474d75c6e6d9b53fec/images/page-8c21f73a-b849-4f71-9573-57d50fbcc180.png",
+    "revision": "aa1ee96d106dbe53d0ae59474d75c6e6d9b53fec",
+    "license": "仅学术研究，保留原作者权利",
+    "gold": "https://huggingface.co/datasets/opendatalab/OmniDocBench/resolve/aa1ee96d106dbe53d0ae59474d75c6e6d9b53fec/OmniDocBench.json",
+    "ranges": [
+      [
+        278414,
+        291551
+      ]
+    ],
+    "sourcePath": "page-8c21f73a-b849-4f71-9573-57d50fbcc180.png",
+    "bytes": 513555,
+    "sha256": "00cf9526db945580dbb77e1cb52ac121af7901bd7f40bbb52ea36bdc6fda5aa1",
+    "category": "book",
+    "language": "english"
+  },
+  {
+    "id": "ome-10",
+    "source": "omni",
+    "group": "en",
+    "url": "https://huggingface.co/datasets/opendatalab/OmniDocBench/resolve/aa1ee96d106dbe53d0ae59474d75c6e6d9b53fec/images/page-1853e666-6f83-432c-afc8-923ce8cf0fea.png",
+    "revision": "aa1ee96d106dbe53d0ae59474d75c6e6d9b53fec",
+    "license": "仅学术研究，保留原作者权利",
+    "gold": "https://huggingface.co/datasets/opendatalab/OmniDocBench/resolve/aa1ee96d106dbe53d0ae59474d75c6e6d9b53fec/OmniDocBench.json",
+    "ranges": [
+      [
+        291554,
+        309609
+      ]
+    ],
+    "sourcePath": "page-1853e666-6f83-432c-afc8-923ce8cf0fea.png",
+    "bytes": 393109,
+    "sha256": "f8ebba1c3076cc333b0daebed229cbd631f4e379f4985e5346f49d43e1438116",
+    "category": "book",
+    "language": "english"
+  },
+  {
+    "id": "ome-11",
+    "source": "omni",
+    "group": "en",
+    "url": "https://huggingface.co/datasets/opendatalab/OmniDocBench/resolve/aa1ee96d106dbe53d0ae59474d75c6e6d9b53fec/images/page-ccd77e4e-4f94-45df-8e3d-e054a951f65f.png",
+    "revision": "aa1ee96d106dbe53d0ae59474d75c6e6d9b53fec",
+    "license": "仅学术研究，保留原作者权利",
+    "gold": "https://huggingface.co/datasets/opendatalab/OmniDocBench/resolve/aa1ee96d106dbe53d0ae59474d75c6e6d9b53fec/OmniDocBench.json",
+    "ranges": [
+      [
+        649516,
+        665018
+      ]
+    ],
+    "sourcePath": "page-ccd77e4e-4f94-45df-8e3d-e054a951f65f.png",
+    "bytes": 250757,
+    "sha256": "901c8d3a0e6a944364a8c13dd48f3d17eb525ac3327ee19b785ee8544ba76aa2",
+    "category": "book",
+    "language": "english"
+  },
+  {
+    "id": "ome-12",
+    "source": "omni",
+    "group": "en",
+    "url": "https://huggingface.co/datasets/opendatalab/OmniDocBench/resolve/aa1ee96d106dbe53d0ae59474d75c6e6d9b53fec/images/book_en_40.Puzzles.and.Problems.in.Probability.and.Mathematical.Statistics%2C.Schwarz%2C.Springer%2C.2008_page_115.png",
+    "revision": "aa1ee96d106dbe53d0ae59474d75c6e6d9b53fec",
+    "license": "仅学术研究，保留原作者权利",
+    "gold": "https://huggingface.co/datasets/opendatalab/OmniDocBench/resolve/aa1ee96d106dbe53d0ae59474d75c6e6d9b53fec/OmniDocBench.json",
+    "ranges": [
+      [
+        38216831,
+        38227013
+      ]
+    ],
+    "sourcePath": "book_en_40.Puzzles.and.Problems.in.Probability.and.Mathematical.Statistics,.Schwarz,.Springer,.2008_page_115.png",
+    "bytes": 217954,
+    "sha256": "7f19bcaabaa7596328867ea52cf2a504495358ba4f84eaf51c639f9575415fe8",
+    "category": "book",
+    "language": "english"
+  },
+  {
+    "id": "ome-13",
+    "source": "omni",
+    "group": "en",
+    "url": "https://huggingface.co/datasets/opendatalab/OmniDocBench/resolve/aa1ee96d106dbe53d0ae59474d75c6e6d9b53fec/images/book_en_%E5%9B%BD%E5%A4%96%E6%95%B0%E5%AD%A6%E6%95%99%E6%9D%90-%E6%95%B0%E8%AE%BA-Melvyn%20B.%20Nathanson%E2%80%94Elementary%20Methods%20in%20Number%20Theory_0242.png",
+    "revision": "aa1ee96d106dbe53d0ae59474d75c6e6d9b53fec",
+    "license": "仅学术研究，保留原作者权利",
+    "gold": "https://huggingface.co/datasets/opendatalab/OmniDocBench/resolve/aa1ee96d106dbe53d0ae59474d75c6e6d9b53fec/OmniDocBench.json",
+    "ranges": [
+      [
+        38692541,
+        38703165
+      ]
+    ],
+    "sourcePath": "book_en_国外数学教材-数论-Melvyn B. Nathanson—Elementary Methods in Number Theory_0242.png",
+    "bytes": 195933,
+    "sha256": "fbe3f26ac7c9f9bdba30bc73aff1accdee7692ca8a397dd286673c6305c27160",
+    "category": "book",
+    "language": "english"
+  },
+  {
+    "id": "ome-14",
+    "source": "omni",
+    "group": "en",
+    "url": "https://huggingface.co/datasets/opendatalab/OmniDocBench/resolve/aa1ee96d106dbe53d0ae59474d75c6e6d9b53fec/images/book_en_5.Advanced.Modern.Algebra.-.J.Rotman.2003_page_887.png",
+    "revision": "aa1ee96d106dbe53d0ae59474d75c6e6d9b53fec",
+    "license": "仅学术研究，保留原作者权利",
+    "gold": "https://huggingface.co/datasets/opendatalab/OmniDocBench/resolve/aa1ee96d106dbe53d0ae59474d75c6e6d9b53fec/OmniDocBench.json",
+    "ranges": [
+      [
+        38331544,
+        38347203
+      ]
+    ],
+    "sourcePath": "book_en_5.Advanced.Modern.Algebra.-.J.Rotman.2003_page_887.png",
+    "bytes": 252628,
+    "sha256": "912bb2a67617cfb58e8bce77fd3e73da320741703a1bd2b61a5097187527197b",
+    "category": "book",
+    "language": "english"
+  },
+  {
+    "id": "ome-15",
+    "source": "omni",
+    "group": "en",
+    "url": "https://huggingface.co/datasets/opendatalab/OmniDocBench/resolve/aa1ee96d106dbe53d0ae59474d75c6e6d9b53fec/images/jiaocaineedrop_AMC8_V5.pdf_64.jpg",
+    "revision": "aa1ee96d106dbe53d0ae59474d75c6e6d9b53fec",
+    "license": "仅学术研究，保留原作者权利",
+    "gold": "https://huggingface.co/datasets/opendatalab/OmniDocBench/resolve/aa1ee96d106dbe53d0ae59474d75c6e6d9b53fec/OmniDocBench.json",
+    "ranges": [
+      [
+        10377586,
+        10409312
+      ]
+    ],
+    "sourcePath": "jiaocaineedrop_AMC8_V5.pdf_64.jpg",
+    "bytes": 178986,
+    "sha256": "1b756196142ab173b5973417175e384ce34a0e52231d46e0506fc602c8bc859e",
+    "category": "exam_paper",
+    "language": "english"
+  },
+  {
+    "id": "ome-16",
+    "source": "omni",
+    "group": "en",
+    "url": "https://huggingface.co/datasets/opendatalab/OmniDocBench/resolve/aa1ee96d106dbe53d0ae59474d75c6e6d9b53fec/images/exam_paper_en-file-putnam-archive_2009_Problems_2009_page_001.png",
+    "revision": "aa1ee96d106dbe53d0ae59474d75c6e6d9b53fec",
+    "license": "仅学术研究，保留原作者权利",
+    "gold": "https://huggingface.co/datasets/opendatalab/OmniDocBench/resolve/aa1ee96d106dbe53d0ae59474d75c6e6d9b53fec/OmniDocBench.json",
+    "ranges": [
+      [
+        40125221,
+        40145847
+      ]
+    ],
+    "sourcePath": "exam_paper_en-file-putnam-archive_2009_Problems_2009_page_001.png",
+    "bytes": 402696,
+    "sha256": "9ac7640c4b32c438ef83d676dd6d69c7ecc0fa845ec9b408af87bfd818191b5d",
+    "category": "exam_paper",
+    "language": "english"
+  },
+  {
+    "id": "ome-17",
+    "source": "omni",
+    "group": "en",
+    "url": "https://huggingface.co/datasets/opendatalab/OmniDocBench/resolve/aa1ee96d106dbe53d0ae59474d75c6e6d9b53fec/images/exam_paper_en-file-putnam-archive_2002_Solutions_2002s_page_004.png",
+    "revision": "aa1ee96d106dbe53d0ae59474d75c6e6d9b53fec",
+    "license": "仅学术研究，保留原作者权利",
+    "gold": "https://huggingface.co/datasets/opendatalab/OmniDocBench/resolve/aa1ee96d106dbe53d0ae59474d75c6e6d9b53fec/OmniDocBench.json",
+    "ranges": [
+      [
+        40679917,
+        40695608
+      ]
+    ],
+    "sourcePath": "exam_paper_en-file-putnam-archive_2002_Solutions_2002s_page_004.png",
+    "bytes": 347891,
+    "sha256": "5ade5caa7343c0989b8ebfacf6f5bc7cd12817a1eadd61b00ae24b38f61a4fce",
+    "category": "exam_paper",
+    "language": "english"
+  },
+  {
+    "id": "ome-18",
+    "source": "omni",
+    "group": "en",
+    "url": "https://huggingface.co/datasets/opendatalab/OmniDocBench/resolve/aa1ee96d106dbe53d0ae59474d75c6e6d9b53fec/images/exam_paper_en-file-putnam-archive_2005_Solutions_2005s_page_007.png",
+    "revision": "aa1ee96d106dbe53d0ae59474d75c6e6d9b53fec",
+    "license": "仅学术研究，保留原作者权利",
+    "gold": "https://huggingface.co/datasets/opendatalab/OmniDocBench/resolve/aa1ee96d106dbe53d0ae59474d75c6e6d9b53fec/OmniDocBench.json",
+    "ranges": [
+      [
+        40105654,
+        40118458
+      ]
+    ],
+    "sourcePath": "exam_paper_en-file-putnam-archive_2005_Solutions_2005s_page_007.png",
+    "bytes": 216556,
+    "sha256": "37edceb9745fbb62c06ede0652c45d9cb8a166c3d2cd58551e00c6ff4243b744",
+    "category": "exam_paper",
+    "language": "english"
+  },
+  {
+    "id": "ome-19",
+    "source": "omni",
+    "group": "en",
+    "url": "https://huggingface.co/datasets/opendatalab/OmniDocBench/resolve/aa1ee96d106dbe53d0ae59474d75c6e6d9b53fec/images/exam_paper_en-file-putnam-archive_2008_Solutions_2008s_page_007.png",
+    "revision": "aa1ee96d106dbe53d0ae59474d75c6e6d9b53fec",
+    "license": "仅学术研究，保留原作者权利",
+    "gold": "https://huggingface.co/datasets/opendatalab/OmniDocBench/resolve/aa1ee96d106dbe53d0ae59474d75c6e6d9b53fec/OmniDocBench.json",
+    "ranges": [
+      [
+        40046344,
+        40063588
+      ]
+    ],
+    "sourcePath": "exam_paper_en-file-putnam-archive_2008_Solutions_2008s_page_007.png",
+    "bytes": 289032,
+    "sha256": "a2710b49aa1fcdb7159e606b20b5b2d3c9884f0c9315e20387b2a8651da138c6",
+    "category": "exam_paper",
+    "language": "english"
+  },
+  {
+    "id": "ome-20",
+    "source": "omni",
+    "group": "en",
+    "url": "https://huggingface.co/datasets/opendatalab/OmniDocBench/resolve/aa1ee96d106dbe53d0ae59474d75c6e6d9b53fec/images/PPT_StewartCalcET7e_03_02_page_010.png",
+    "revision": "aa1ee96d106dbe53d0ae59474d75c6e6d9b53fec",
+    "license": "仅学术研究，保留原作者权利",
+    "gold": "https://huggingface.co/datasets/opendatalab/OmniDocBench/resolve/aa1ee96d106dbe53d0ae59474d75c6e6d9b53fec/OmniDocBench.json",
+    "ranges": [
+      [
+        35003577,
+        35010621
+      ]
+    ],
+    "sourcePath": "PPT_StewartCalcET7e_03_02_page_010.png",
+    "bytes": 131200,
+    "sha256": "68c8f81d4329677b0256f70e33b162cde7b603e9ebf149e47459c6cb9d76f26f",
+    "category": "PPT2PDF",
+    "language": "english"
+  },
+  {
+    "id": "ome-21",
+    "source": "omni",
+    "group": "en",
+    "url": "https://huggingface.co/datasets/opendatalab/OmniDocBench/resolve/aa1ee96d106dbe53d0ae59474d75c6e6d9b53fec/images/PPT_ch7_page_090.png",
+    "revision": "aa1ee96d106dbe53d0ae59474d75c6e6d9b53fec",
+    "license": "仅学术研究，保留原作者权利",
+    "gold": "https://huggingface.co/datasets/opendatalab/OmniDocBench/resolve/aa1ee96d106dbe53d0ae59474d75c6e6d9b53fec/OmniDocBench.json",
+    "ranges": [
+      [
+        35349387,
+        35358539
+      ]
+    ],
+    "sourcePath": "PPT_ch7_page_090.png",
+    "bytes": 217099,
+    "sha256": "1be68a458567a5642bd03a19052925c553890e810cb9218a233560a25d647383",
+    "category": "PPT2PDF",
+    "language": "english"
+  },
+  {
+    "id": "ome-22",
+    "source": "omni",
+    "group": "en",
+    "url": "https://huggingface.co/datasets/opendatalab/OmniDocBench/resolve/aa1ee96d106dbe53d0ae59474d75c6e6d9b53fec/images/PPT_lecture1_page_009.png",
+    "revision": "aa1ee96d106dbe53d0ae59474d75c6e6d9b53fec",
+    "license": "仅学术研究，保留原作者权利",
+    "gold": "https://huggingface.co/datasets/opendatalab/OmniDocBench/resolve/aa1ee96d106dbe53d0ae59474d75c6e6d9b53fec/OmniDocBench.json",
+    "ranges": [
+      [
+        35026948,
+        35033337
+      ]
+    ],
+    "sourcePath": "PPT_lecture1_page_009.png",
+    "bytes": 125932,
+    "sha256": "a25f13a6056c15c4dfd8ac3de0a762ed2bbd36c4810696f6395abd2c7c47729a",
+    "category": "PPT2PDF",
+    "language": "english"
+  },
+  {
+    "id": "ome-23",
+    "source": "omni",
+    "group": "en",
+    "url": "https://huggingface.co/datasets/opendatalab/OmniDocBench/resolve/aa1ee96d106dbe53d0ae59474d75c6e6d9b53fec/images/docstructbench_enbook-zlib-o.O-19091739.pdf_181.jpg",
+    "revision": "aa1ee96d106dbe53d0ae59474d75c6e6d9b53fec",
+    "license": "仅学术研究，保留原作者权利",
+    "gold": "https://huggingface.co/datasets/opendatalab/OmniDocBench/resolve/aa1ee96d106dbe53d0ae59474d75c6e6d9b53fec/OmniDocBench.json",
+    "ranges": [
+      [
+        8951189,
+        8975104
+      ]
+    ],
+    "sourcePath": "docstructbench_enbook-zlib-o.O-19091739.pdf_181.jpg",
+    "bytes": 578411,
+    "sha256": "1fcd900929e4e4c069099ff73c09626eae058af8eaa2899812344b829949de7c",
+    "category": "colorful_textbook",
+    "language": "english"
+  },
+  {
+    "id": "ome-24",
+    "source": "omni",
+    "group": "en",
+    "url": "https://huggingface.co/datasets/opendatalab/OmniDocBench/resolve/aa1ee96d106dbe53d0ae59474d75c6e6d9b53fec/images/jiaocaineedrop_chem-203343.pdf_121.jpg",
+    "revision": "aa1ee96d106dbe53d0ae59474d75c6e6d9b53fec",
+    "license": "仅学术研究，保留原作者权利",
+    "gold": "https://huggingface.co/datasets/opendatalab/OmniDocBench/resolve/aa1ee96d106dbe53d0ae59474d75c6e6d9b53fec/OmniDocBench.json",
+    "ranges": [
+      [
+        10816417,
+        10838179
+      ]
+    ],
+    "sourcePath": "jiaocaineedrop_chem-203343.pdf_121.jpg",
+    "bytes": 364283,
+    "sha256": "63cea7ae881ea1282aecadb4c60a689779b50b3e91d6dc36df4d63e009f1d5ef",
+    "category": "colorful_textbook",
+    "language": "english"
+  },
+  {
+    "id": "ome-25",
+    "source": "omni",
+    "group": "en",
+    "url": "https://huggingface.co/datasets/opendatalab/OmniDocBench/resolve/aa1ee96d106dbe53d0ae59474d75c6e6d9b53fec/images/docstructbench_llm-raw-scihub-o.O-chem.200700285.pdf_4.jpg",
+    "revision": "aa1ee96d106dbe53d0ae59474d75c6e6d9b53fec",
+    "license": "仅学术研究，保留原作者权利",
+    "gold": "https://huggingface.co/datasets/opendatalab/OmniDocBench/resolve/aa1ee96d106dbe53d0ae59474d75c6e6d9b53fec/OmniDocBench.json",
+    "ranges": [
+      [
+        9062353,
+        9074081
+      ]
+    ],
+    "sourcePath": "docstructbench_llm-raw-scihub-o.O-chem.200700285.pdf_4.jpg",
+    "bytes": 855994,
+    "sha256": "a6cbd6fe1c6d9569643fd9179548566e84031dba8cbb00aab594c58336ec39f7",
+    "category": "academic_literature",
+    "language": "english"
+  },
+  {
+    "id": "ome-26",
+    "source": "omni",
+    "group": "en",
+    "url": "https://huggingface.co/datasets/opendatalab/OmniDocBench/resolve/aa1ee96d106dbe53d0ae59474d75c6e6d9b53fec/images/docstructbench_llm-raw-the-eye-o.O-Attitudes_Towards_Rainwater_Harvesting_1999.pdf_5.jpg",
+    "revision": "aa1ee96d106dbe53d0ae59474d75c6e6d9b53fec",
+    "license": "仅学术研究，保留原作者权利",
+    "gold": "https://huggingface.co/datasets/opendatalab/OmniDocBench/resolve/aa1ee96d106dbe53d0ae59474d75c6e6d9b53fec/OmniDocBench.json",
+    "ranges": [
+      [
+        6037647,
+        6048175
+      ]
+    ],
+    "sourcePath": "docstructbench_llm-raw-the-eye-o.O-Attitudes_Towards_Rainwater_Harvesting_1999.pdf_5.jpg",
+    "bytes": 471788,
+    "sha256": "2e0e7704f50abc046c7836ecec7ed25dcf92099f7701532d1e7af465088e5784",
+    "category": "academic_literature",
+    "language": "english"
+  },
+  {
+    "id": "ome-27",
+    "source": "omni",
+    "group": "en",
+    "url": "https://huggingface.co/datasets/opendatalab/OmniDocBench/resolve/aa1ee96d106dbe53d0ae59474d75c6e6d9b53fec/images/book_en_%E6%90%AC%E4%B9%A6%E5%8C%A0-3299-Swift%20Data%20Structure%20and%20Algorithms-2016-%E8%8B%B1%E6%96%87%E7%89%88_page_111.png",
+    "revision": "aa1ee96d106dbe53d0ae59474d75c6e6d9b53fec",
+    "license": "仅学术研究，保留原作者权利",
+    "gold": "https://huggingface.co/datasets/opendatalab/OmniDocBench/resolve/aa1ee96d106dbe53d0ae59474d75c6e6d9b53fec/OmniDocBench.json",
+    "ranges": [
+      [
+        38767182,
+        38775436
+      ]
+    ],
+    "sourcePath": "book_en_搬书匠-3299-Swift Data Structure and Algorithms-2016-英文版_page_111.png",
+    "bytes": 213390,
+    "sha256": "e7f84579314145d1681c085e907d2c88e246019e061617aa372bf2fea857ccfc",
+    "category": "book",
+    "language": "english"
+  },
+  {
+    "id": "ome-28",
+    "source": "omni",
+    "group": "en",
+    "url": "https://huggingface.co/datasets/opendatalab/OmniDocBench/resolve/aa1ee96d106dbe53d0ae59474d75c6e6d9b53fec/images/docstructbench_enbook-zlib-o.O-22206811.pdf_5.jpg",
+    "revision": "aa1ee96d106dbe53d0ae59474d75c6e6d9b53fec",
+    "license": "仅学术研究，保留原作者权利",
+    "gold": "https://huggingface.co/datasets/opendatalab/OmniDocBench/resolve/aa1ee96d106dbe53d0ae59474d75c6e6d9b53fec/OmniDocBench.json",
+    "ranges": [
+      [
+        19414591,
+        19426305
+      ]
+    ],
+    "sourcePath": "docstructbench_enbook-zlib-o.O-22206811.pdf_5.jpg",
+    "bytes": 598943,
+    "sha256": "63c792afb9810e29f428dcadba9d2c58dadd69185fa7ab9e11822893da12d9ca",
+    "category": "magazine",
+    "language": "english"
+  },
+  {
+    "id": "ome-29",
+    "source": "omni",
+    "group": "en",
+    "url": "https://huggingface.co/datasets/opendatalab/OmniDocBench/resolve/aa1ee96d106dbe53d0ae59474d75c6e6d9b53fec/images/docstructbench_llm-raw-the-eye-o.O-Chapter14.pdf_2.jpg",
+    "revision": "aa1ee96d106dbe53d0ae59474d75c6e6d9b53fec",
+    "license": "仅学术研究，保留原作者权利",
+    "gold": "https://huggingface.co/datasets/opendatalab/OmniDocBench/resolve/aa1ee96d106dbe53d0ae59474d75c6e6d9b53fec/OmniDocBench.json",
+    "ranges": [
+      [
+        9333668,
+        9383040
+      ]
+    ],
+    "sourcePath": "docstructbench_llm-raw-the-eye-o.O-Chapter14.pdf_2.jpg",
+    "bytes": 440873,
+    "sha256": "89be6fd5ec9747a2a56b62a1f4e83a22191f72efa725724fd9e068ff64885697",
+    "category": "colorful_textbook",
+    "language": "english"
+  },
+  {
+    "id": "ome-30",
+    "source": "omni",
+    "group": "en",
+    "url": "https://huggingface.co/datasets/opendatalab/OmniDocBench/resolve/aa1ee96d106dbe53d0ae59474d75c6e6d9b53fec/images/jiaocaineedrop_jiaocai_needrop_en_223.jpg",
+    "revision": "aa1ee96d106dbe53d0ae59474d75c6e6d9b53fec",
+    "license": "仅学术研究，保留原作者权利",
+    "gold": "https://huggingface.co/datasets/opendatalab/OmniDocBench/resolve/aa1ee96d106dbe53d0ae59474d75c6e6d9b53fec/OmniDocBench.json",
+    "ranges": [
+      [
+        14142354,
+        14179178
+      ]
+    ],
+    "sourcePath": "jiaocaineedrop_jiaocai_needrop_en_223.jpg",
+    "bytes": 316264,
+    "sha256": "29453a18cca14a9470a7a33b6e3000cc5c3936683d065a5d6dc48d93c3534df5",
+    "category": "exam_paper",
+    "language": "english"
+  }
+]

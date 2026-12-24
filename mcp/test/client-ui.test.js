@@ -5,6 +5,8 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { runInNewContext } from 'node:vm'
 import Schema from '@deepseek-ai/schemastery'
+import { createUploads } from '../../lib/look/uploads.js'
+import { createIo } from '../../lib/io.js'
 import { createSettings } from '../../lib/look/settings.js'
 import { socialCookieStatus } from '../../lib/look/web/social-sites.js'
 import { registerRoutes } from '../../lib/routes.js'
@@ -101,7 +103,7 @@ async function loadClient({ fetch, inflight = () => 0, visibility, changedState 
 
 /** 打开配置页：页面是 lib/client.js 的正式注册，接口是 lib/routes.js 和临时数据目录里的 createSettings，只有运行状态 status 由测试直接给出；
  * 没给 layoutIdleSeconds 时按 ocr.layout.idleSeconds 的默认值 300。keys 是密钥文件的内容；cloud 是 DSH「模型」页的状态，给了才有（像 DSH 入口），writeDshKeys 记下写进 DSH 凭据库的修改。 */
-async function openPage(t, { status, cordis = {}, platform = 'darwin', arch = 'arm64', config, keys, cloud, writeDshKeys, locale = 'zh' }) {
+async function openPage(t, { status, withUploads = false, cordis = {}, platform = 'darwin', arch = 'arm64', config, keys, cloud, writeDshKeys, locale = 'zh' }) {
   const dir = await mkdtemp(join(tmpdir(), 'look-config-page-'))
   t.after(async () => { await chmod(join(dir, '.media-look'), 0o700).catch(() => {}); await rm(dir, { recursive: true, force: true }) })
   const data = join(dir, '.media-look'), file = join(data, 'config.json')
@@ -110,9 +112,18 @@ async function openPage(t, { status, cordis = {}, platform = 'darwin', arch = 'a
   const keysFile = join(data, 'private', 'keys.env')
   if (keys !== undefined) { await mkdir(join(data, 'private'), { recursive: true }); await writeFile(keysFile, keys) }
   const settings = createSettings({ home: dir, env: { MEDIA_LOOK_HOME: data }, Schema, cordis, platform, arch, ...(cloud ? { readCloud: async () => cloud, writeDshKeys } : {}) })
+  let uploads
+  if (withUploads) {
+    const resolved = await settings.resolved()
+    uploads = createUploads({ config: resolved, io: createIo(resolved), resolveBaseURL: async (_, url) => url })
+    const [row] = await uploads.recipients()
+    await uploads.settings(settings).save({ version: (await settings.read()).version, changes: {
+      uploadConsent: { [row.key]: { expected: 'ask', value: 'allow' } },
+    } })
+  }
   const handlers = new Map(), warnings = []
   registerRoutes({ fetch: { register: route => { handlers.set(route.path, route.fetch); return () => handlers.delete(route.path) } } }, {
-    settings, status: async () => ({ home: dir, dataDir: data, platform, layoutIdleSeconds: 300, social: socialCookieStatus(status?.cookies ?? []), ...status }), progress: () => ({}), openFile: async () => {},
+    settings: uploads?.settings(settings) ?? settings, status: async () => ({ uploads: await uploads?.recipients(), home: dir, dataDir: data, platform, layoutIdleSeconds: 300, social: socialCookieStatus(status?.cookies ?? []), ...status }), progress: () => ({}), openFile: async () => {},
     saved: () => ({ dsh: 'now', keys: false }), logger: { warn: message => warnings.push(message) },
   })
   let pending = 0
@@ -127,7 +138,7 @@ async function openPage(t, { status, cordis = {}, platform = 'darwin', arch = 'a
   const client = await loadClient({ fetch, inflight: () => pending })
   const { dictionary, t: tr } = client.translate(locale)
   const element = client.element(client.slots.get('plugins.bundle.config:dsh-media-look'), { view: 'page', t: tr })
-  return { render: () => client.render(element), file, data, keysFile, warnings, dictionary }
+  return { render: () => client.render(element), file, data, keysFile, warnings, dictionary, uploads }
 }
 
 /** 「文字识别（OCR）」组里本机引擎的状态行、首选引擎的选择和下面的说明。 */
@@ -277,6 +288,15 @@ test('Intel Mac：本机引擎只留文字行识别一行，写明不支持本�
   assert.equal(cloudOnly.control, undefined)
 })
 
+test('两种语言的仅本地处理说明都区分网页请求和未过期的正文缓存', async t => {
+  for (const locale of ['zh', 'en']) for (const platform of ['darwin', 'win32']) {
+    const page = await openPage(t, { locale, platform, status: { engines: ALL }, config: { offlineOnly: true } })
+    const tree = await page.render()
+    const toggle = byClass(tree, 'div', 'dml-toggle').find(node => textOf(node).includes(page.dictionary['route.offline']))
+    assert.match(textOf(toggle), locale === 'zh' ? /已缓存的网页正文.*查看.*过期/ : /cached page text.*expir/i)
+  }
+})
+
 test('开着「仅本地处理」：顶部写明云端设置暂不生效，首选引擎照常能选', async t => {
   const page = await openPage(t, { status: { engines: ALL }, config: { offlineOnly: true } })
   const tree = await page.render()
@@ -325,7 +345,7 @@ test('英文界面的本机引擎和首选引擎有对应的文字', async t => 
 })
 
 test('「API 密钥」组在「运行位置」和「语音转写」之间，默认用 DSH「模型」页；选「密钥文件」后两组按密钥文件显示，多一行只显示的 API 地址，保存写进 dsh.keySource', async t => {
-  const page = await openPage(t, { status: { engines: ALL }, keys: 'MIMO_API_KEY=tp-fixture\nGEMINI_API_KEY=fixture\n', config: { asr: { mimo: { baseURL: 'https://token-plan-cn.xiaomimimo.com/v1' } } } })
+  const page = await openPage(t, { status: { engines: ALL }, keys: 'MIMO_API_KEY=tp-fixture\nGEMINI_API_KEY=fixture\n', config: { router: { cloudAsr:'mimo' }, asr: { mimo: { baseURL: 'https://token-plan-cn.xiaomimimo.com/v1' } } } })
   let tree = await page.render()
   assert.deepEqual(byClass(tree, 'section', 'dml-group').slice(0, 4).map(section => textOf(section.children[0])), ['运行位置', 'API 密钥', '语音转写', '文字识别（OCR）'])
   const source = keySourceOf(tree, page.dictionary)
@@ -341,7 +361,7 @@ test('「API 密钥」组在「运行位置」和「语音转写」之间，默�
   assert.deepEqual(asr.labels, ['云端提供方', '云端模型', 'API 地址'])
   assert.deepEqual(asr.values, ['mimo-v2.5-asr', 'https://token-plan-cn.xiaomimimo.com/v1'])
   assert.deepEqual(asr.notes, [[undefined, '使用密钥文件中的 MIMO_API_KEY：已配置。每小时约 ¥0.50。']])
-  assert.deepEqual(asr.providerItems, [['Xiaomi（MiMo）', '已配置'], ['OpenAI', '未配置'], ['Google（Gemini）', '已配置'], ['MOSS Pro', '未配置']])
+  assert.deepEqual(asr.providerItems, [['Google（Gemini）', '已配置'], ['OpenAI', '未配置'], ['Xiaomi（MiMo）', '已配置'], ['MOSS Pro', '未配置']])
   assert.equal(asr.providerFooter, undefined)
   const ocr = cloudOf(tree, page.dictionary, 'ocr')
   assert.deepEqual([ocr.labels, ocr.values], [['云端提供方', '云端模型', 'API 地址'], ['https://generativelanguage.googleapis.com/v1beta']])
@@ -350,7 +370,7 @@ test('「API 密钥」组在「运行位置」和「语音转写」之间，默�
 
   formOf(tree).props.onSave()
   tree = await page.render()
-  assert.deepEqual(JSON.parse(await readFile(page.file, 'utf8')), { asr: { mimo: { baseURL: 'https://token-plan-cn.xiaomimimo.com/v1' } }, dsh: { keySource: 'file' } })
+  assert.deepEqual(JSON.parse(await readFile(page.file, 'utf8')), { router: { cloudAsr:'mimo' }, asr: { mimo: { baseURL: 'https://token-plan-cn.xiaomimimo.com/v1' } }, dsh: { keySource: 'file' } })
   assert.deepEqual([keySourceOf(tree, page.dictionary).control.props.value, formOf(tree).props.state.dirty], ['file', false])
   const keyGroup = groupOf(tree, '密钥文件')
   assert.equal(textOf(byClass(keyGroup.children, 'p', 'dml-hint')[0]), 'Claude Code、Codex 中的 media look 使用此文件；「密钥来源」选「密钥文件」时，DSH 中的 media look 也使用此文件。文件位于 ~/.media-look/private/keys.env（权限 600）；本页不显示密钥内容，留空表示保持当前密钥。')
@@ -386,10 +406,10 @@ test('密钥文件无法读取：两组和底部一组都用错误色写原因�
   assert.deepEqual(byClass(keyGroup.children, 'p', 'dml-hint').filter(hint => hint.props['data-tone'] === 'error').map(textOf), [reason + '本页不能修改其中的密钥。'])
   assert.deepEqual(nodes(keyGroup.children).filter(node => node.type === 'ui:SettingsSecretField').map(field => [field.props.label, field.props.disabled, field.props.stateLabel]),
     [['MIMO_API_KEY', true, '无法读取'], ['OPENAI_API_KEY', true, '无法读取'], ['GEMINI_API_KEY', true, '无法读取'], ['MOSS_API_KEY', true, '无法读取']])
-  asr.provider.props.onSelect('gemini')
+  asr.provider.props.onSelect('openai')
   formOf(await page.render()).props.onSave()
   await page.render()
-  assert.equal(JSON.parse(await readFile(page.file, 'utf8')).router.cloudAsr, 'gemini')
+  assert.equal(JSON.parse(await readFile(page.file, 'utf8')).router.cloudAsr, 'openai')
 })
 
 test('dsh.keySource 由 DSH 配置覆盖时分段按钮变灰，说明换成覆盖的那句；开着「仅本地处理」时也变灰', async t => {
@@ -418,14 +438,14 @@ test('选「密钥文件」后 MOSS Pro 的 DSH 凭据框不出现，框里没�
 })
 
 test('英文界面的密钥来源和密钥文件有对应的文字', async t => {
-  const page = await openPage(t, { status: { engines: ALL }, keys: 'MIMO_API_KEY=fixture\n', config: { dsh: { keySource: 'file' } }, locale: 'en' })
+  const page = await openPage(t, { status: { engines: ALL }, keys: 'GEMINI_API_KEY=fixture\n', config: { dsh: { keySource: 'file' } }, locale: 'en' })
   const tree = await page.render()
   const source = keySourceOf(tree, page.dictionary)
   assert.deepEqual(Array.from(source.control.props.options, option => option.label), ['DSH Models page', 'Key file'])
   assert.equal(source.hint, 'Uses the API keys in the key file below and the base URLs in the media look settings, shared with media look in Claude Code and Codex.')
   const asr = cloudOf(tree, page.dictionary, 'asr')
   assert.deepEqual(asr.labels, ['Cloud provider', 'Cloud model', 'Base URL'])
-  assert.deepEqual(asr.notes, [[undefined, 'Uses MIMO_API_KEY from the key file: configured. About ¥0.50 per hour.']])
+  assert.deepEqual(asr.notes, [[undefined, 'Uses GEMINI_API_KEY from the key file: configured. About ¥1.44 per hour.']])
   assert.ok(groupOf(tree, 'Key file'))
 })
 
@@ -673,4 +693,110 @@ for (const restore of [false, true]) test('写后配置刷新失败显示' + (re
     assert.ok(textOf(alert).includes(dictionary[restore ? 'page.restored' : 'page.saved']))
     assert.match(textOf(alert), locale === 'zh' ? /重新打开配置页/ : /Reopen the settings page/)
   }
+})
+
+test('上传许可与密钥来源同组，显示接收方和当前选择，切换密钥文件后隐藏',async t=>{
+  for(const locale of ['zh','en']){
+    const uploads=[{provider:'gemini',origin:'https://google.example',key:'gemini https://google.example',value:'ask'},
+      {provider:'openai',origin:'https://other.example',key:'openai https://other.example',value:'local'}]
+    const page=await openPage(t,{status:{engines:ALL,uploads},locale})
+    const menus=tree=>nodes(groupOf(tree,page.dictionary['route.keys']).children).filter(node=>node.type==='ui:Menu')
+    const row=tree=>menus(tree).map(node=>node.props)
+    let tree=await page.render()
+    const [provider,permission]=row(tree)
+    assert.equal(provider.selectedId,'gemini')
+    assert.equal(permission.selectedId,'ask')
+    assert.match(textOf(groupOf(tree,page.dictionary['route.keys'])),/google\.example/)
+    assert.equal(permission.anchor.props['aria-labelledby'],'dml-upload-label dml-upload-value')
+    permission.onSelect('allow')
+    tree=await page.render()
+    assert.equal(row(tree)[1].selectedId,'allow')
+    assert.ok(formOf(tree).props.state.dirty)
+    provider.onSelect('openai')
+    tree=await page.render()
+    assert.equal(row(tree)[1].selectedId,'local')
+    assert.match(textOf(groupOf(tree,page.dictionary['route.keys'])),/other\.example/)
+    keySourceOf(tree,page.dictionary).control.props.onChange('file')
+    assert.equal(menus(await page.render()).length,0)
+  }
+})
+
+test('旧页面遇到恢复版本冲突时停用恢复按钮，只能重新载入', async t => {
+  for (const locale of ['zh', 'en']) {
+    const page = await openPage(t, { locale, config: { router: { runLocation: 'invalid' } } })
+    await writeFile(page.file + '.prev', '{"offlineOnly":false}')
+    const button = (tree, key) => nodes(tree).find(node => node.type === 'ui:Button' && textOf(node) === page.dictionary[key])
+    const initial = await page.render()
+    await writeFile(page.file, '{"offlineOnly":true}')
+    button(initial, 'page.restore').props.onClick()
+    const conflict = await page.render()
+    assert.equal(JSON.parse(await readFile(page.file, 'utf8')).offlineOnly, true)
+    assert.equal(button(conflict, 'page.overwrite'), undefined)
+    assert.equal(button(conflict, 'page.restore').props.disabled, true)
+    assert.ok(nodes(conflict).some(node => node.props.role === 'alert' && textOf(node).includes(page.dictionary['page.restoreConflict'])))
+    button(conflict, 'page.reloadConfig').props.onClick()
+    assert.equal(button(await page.render(), 'page.restore'), undefined)
+  }
+})
+
+test('恢复按钮提交页面版本，成功时显示恢复后的设置', async t => {
+  const page = await openPage(t, { config: { router: { runLocation: 'invalid' } } })
+  await writeFile(page.file + '.prev', '{"offlineOnly":true}')
+  const initial = await page.render()
+  nodes(initial).find(node => node.type === 'ui:Button' && textOf(node) === page.dictionary['page.restore']).props.onClick()
+  const result = await page.render()
+  assert.equal(JSON.parse(await readFile(page.file, 'utf8')).offlineOnly, true)
+  assert.equal(formOf(result).props.state.writable, true)
+})
+
+test('配置页用当前语言显示忽略的字段，其他设置仍可修改', async t => {
+  for (const locale of ['zh', 'en']) {
+    const page = await openPage(t, { locale, config: { web: { newerKey: 'fixture-hidden-value' } } })
+    const tree = await page.render()
+    const warning = nodes(tree).find(node => node.props.role === 'alert' && textOf(node).includes('web.newerKey'))
+    assert.match(textOf(warning), locale === 'zh' ? /忽略/ : /ignored/i)
+    assert.doesNotMatch(textOf(warning), /fixture-hidden-value/)
+    assert.equal(formOf(tree).props.state.writable, true)
+  }
+})
+
+test('配置页用当前语言指出拼写错误，修复前不显示默认配置', async t => {
+  for (const locale of ['zh', 'en']) {
+    const page = await openPage(t, { locale, config: { offlineOnyl: true } })
+    const tree = await page.render()
+    const alert = textOf(nodes(tree).find(node => node.props.role === 'alert'))
+    assert.equal(formOf(tree), undefined)
+    assert.match(alert, /offlineOnyl/)
+    assert.match(alert, locale === 'zh' ? /拼写/ : /spelling/)
+    assert.ok(!alert.includes(page.file))
+  }
+})
+
+test('配置页在两种语言下都提示按层级填写设置，不显示原值', async t => {
+  for (const locale of ['zh', 'en']) {
+    const page = await openPage(t, { locale, config: { 'mcp.allowedRoots': ['/fixture/hidden'] } })
+    const tree = await page.render()
+    assert.equal(formOf(tree), undefined)
+    const alert = textOf(nodes(tree).find(node => node.props.role === 'alert'))
+    assert.match(alert, locale === 'zh' ? /嵌套/ : /nested/i)
+    assert.match(alert, /mcp\.allowedRoots.*"mcp".*"allowedRoots"/)
+    assert.doesNotMatch(alert, /hidden/)
+  }
+})
+
+for (const option of ['plain', 'offline', 'file']) test('保存时保留刚撤销的上传许可：' + option, async t => {
+  const page = await openPage(t, { withUploads: true, status: { engines: ALL } })
+  let tree = await page.render()
+  const permission = nodes(tree).find(node => node.props.anchor?.props.id === 'dml-upload')
+  assert.equal(permission.props.selectedId, 'allow')
+  permission.props.onSelect('local')
+  tree = await page.render()
+  if (option === 'offline') nodes(tree).find(node => node.type === 'ui:Switch' && node.props.label === page.dictionary['route.offline']).props.onChange(true)
+  if (option === 'file') keySourceOf(tree, page.dictionary).control.props.onChange('file')
+  formOf(await page.render()).props.onSave()
+  const saved = await page.render()
+  assert.equal((await page.uploads.recipients())[0].value, 'local')
+  const message = byClass(saved, 'div', 'dml-banner').map(textOf).join(' ')
+  assert.ok(message.includes(page.dictionary['page.saved']))
+  assert.equal(message.includes(page.dictionary['page.applied.mcp']), option !== 'plain')
 })

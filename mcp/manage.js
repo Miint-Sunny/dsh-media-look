@@ -15,7 +15,7 @@ import Schema from '@deepseek-ai/schemastery'
 import { isDeepStrictEqual } from 'node:util'
 import { parse as parseToml, stringify as stringifyToml } from 'smol-toml'
 import { mossModelDir } from '../lib/asr/moss.js'
-import { loadLookConfig, readSharedConfig } from '../lib/look/config.js'
+import { configWarning, loadLookConfig, readSharedConfig } from '../lib/look/config.js'
 import { speechModelCommand } from '../lib/look/install-hints.js'
 
 export const PACKAGE_NAME = 'media-look-mcp'
@@ -609,6 +609,7 @@ export async function doctor({ dataDir, env, home, from = packageRoot() }) {
     return { lines, healthy }
   }
   good('配置', join(dataDir, 'config.json'))
+  if (config.ignoredFields.length) lines.push('⚠ ' + configWarning(config.ignoredFields))
   checkOptionalCapabilities({
     config, env, home, good, missing, lines,
     ocrInstaller: installed ? `${runtimeText(runtime)} ${JSON.stringify(join(dataDir, 'app', 'current', 'scripts', 'install-ocr.mjs'))}` : `${PACKAGE_NAME} install-ocr`,

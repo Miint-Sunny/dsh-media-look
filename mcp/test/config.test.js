@@ -42,9 +42,9 @@ test('网页配置拒绝无效端口、cookie 范围、路径和拼错的字段'
     [{ cookies: [{ hosts: [], file: '/fixture/cookies' }] }, 'hosts'],
     [{ cookies: [{ hosts: ['example.com'], file: 'x' }] }, 'file'],
     [{ cookies: [{ hosts: ['https://example.com'], file: '/fixture/cookies' }] }, 'hosts'],
-    [{ cookies: [{ hosts: ['example.com'], file: '/fixture/cookies', typo: 1 }] }, 'typo'],
+    [{ cookies: [{ hosts: ['example.com'], file: '/fixture/cookies', files: 1 }] }, 'files'],
     [{ chrome: { path: 'chrome' } }, 'chrome.path'], [{ chrome: { maxBrowsers: 1.5 } }, 'maxBrowsers'],
-    [{ ego: { command: 'ego-browser' } }, 'ego.command'], [{ typo: 1 }, 'web.typo'],
+    [{ ego: { command: 'ego-browser' } }, 'ego.command'], [{ cacheMinute: 1 }, 'web.cacheMinute'],
   ]) assert.throws(() => resolveWeb(web), e => e.code === 'bad_config' && e.message.includes(field), field)
 })
 test('网页 cookie 副本和 Ego 命令展开波浪号但不读取文件', () => {
@@ -52,7 +52,7 @@ test('网页 cookie 副本和 Ego 命令展开波浪号但不读取文件', () =
   assert.equal(c.web.cookies[0].file, '/fixture/private/test.cookies')
   assert.equal(c.web.ego.command, '/fixture/bin/ego-browser')
 })
-test('网页存档默认关闭，限次必须为正整数，未知存档字段拒绝', () => {
+test('网页存档默认关闭，限次必须为正整数，拒绝拼写错误的存档字段', () => {
   assert.equal(resolveWeb({}).web.archive.enabled,false)
   assert.equal(resolveWeb({ allowFakeIpRange: false }).web.allowFakeIpRange, false)
   for(const maxPerDay of [0,-1,1.5]) assert.throws(()=>resolveWeb({archive:{maxPerDay}}),e=>e.code==='bad_config' && /maxPerDay/.test(e.message))
@@ -89,7 +89,7 @@ test('没有配置文件时用默认值，缓存放在数据目录下', async ()
   assert.equal(config.look.budget.lookImages, 4)
   assert.equal(config.look.detail, 'brief')
   assert.equal(config.router.power, 'auto')
-  assert.equal(config.router.cloudAsr, 'mimo')
+  assert.equal(config.router.cloudAsr, 'gemini')
   assert.ok(config.deniedPaths.includes(join(dir, '.dsh/.credentials.yaml')))
   assert.ok(config.deniedPaths.includes(join(dir, '.media-look/private')))
   assert.equal(config.keysFile, join(dir, '.media-look/private/keys.env'))
@@ -142,13 +142,13 @@ test('写错字段或类型不对时报 bad_config 并写明字段', async () =>
     await assert.rejects(load(dir), error => error.code === 'bad_config' && error.message.includes(text), text)
   }
   await rejects({ mcp: { waitSecond: 40 } }, 'mcp.waitSecond')
-  await rejects({ imgae: {} }, 'imgae')
+  await rejects({ look: { imgae: {} } }, 'look.imgae')
   await rejects({ mcp: { waitSeconds: '40' } }, 'waitSeconds')
   await rejects({ look: { image: { jpegQuality: 101 } } }, 'look.image')
   await rejects({ router: { power: 'solar' } }, 'power')
   await rejects({ router: { cloudAsr: 'moss' } }, 'router.cloudAsr')
   await rejects({ mcp: { allowedRoots: ['relative/dir'] } }, 'mcp.allowedRoots')
-  await rejects({ frames: { dhashDistance: 3 } }, 'frames.dhashDistance')
+  await rejects({ frames: { dedupePixelDelt: 3 } }, 'frames.dedupePixelDelt')
   await rejects({ frames: { dedupePixelDelta: 256 } }, '抽帧阈值')
   await rejects({ frames: { dedupeMaxChangedPixels: 1.5 } }, '抽帧阈值')
   await writeFile(join(dir, '.media-look/config.json'), '{ not json')
@@ -182,7 +182,7 @@ test('路径和主机名列表里的元素不是字符串时，加载时报 bad_
   const resolve = raw => resolveLookConfig(raw, { Schema, home: '/fixture', dataDir: '/fixture/data', file: 'fixture' })
   const cases = [
     ['allowedRoots', value => ({ allowedRoots: value })], ['mcp.allowedRoots', value => ({ mcp: { allowedRoots: value } })],
-    ['deniedPaths', value => ({ deniedPaths: value })], ['download.allowedHosts', value => ({ download: { allowedHosts: value } })],
+    ['deniedPaths', value => ({ deniedPaths: value })], ['defaultDeniedPathExceptions', value => ({ defaultDeniedPathExceptions: value })], ['download.allowedHosts', value => ({ download: { allowedHosts: value } })],
     ['web.ego.sites', value => ({ web: { ego: { sites: value } } })], ['web.cookies.hosts', value => ({ web: { cookies: [{ hosts: value, file: '/fixture/cookies' }] } })],
   ]
   for (const [field, build] of cases) {
@@ -281,13 +281,13 @@ test('本地首选、官方 OpenAI 的模型和人民币预算可以分别配置
   assert.equal(resolveLookConfig({},{Schema,home:dir,dataDir:dir,file:'test.json'}).asr.openai.yuanPerMinute,0.036)
   assert.throws(()=>resolveLookConfig({asr:{openai:{model:'whisper-1'}}},{Schema,home:dir,dataDir:dir,file:'test.json'}),e=>e.code==='bad_config'&&e.message.includes('asr.openai.model'))
   assert.throws(()=>resolveLookConfig({asr:{mimo:{model:'unknown'}}},{Schema,home:dir,dataDir:dir,file:'test.json'}),e=>e.code==='bad_config'&&e.message.includes('asr.mimo.model'))
-  assert.throws(()=>resolveLookConfig({asr:{openai:{models:{'gpt-transcribe':{yuanPerMinute:0.04,typo:1}}}}},{Schema,home:dir,dataDir:dir,file:'test.json'}),e=>e.code==='bad_config'&&e.message.includes('typo'))
+  assert.throws(()=>resolveLookConfig({asr:{openai:{models:{'gpt-transcribe':{yuanPerMinute:0.04,yuanPerMinut:1}}}}},{Schema,home:dir,dataDir:dir,file:'test.json'}),e=>e.code==='bad_config'&&e.message.includes('yuanPerMinut'))
   assert.throws(()=>resolveLookConfig({ocr:{cloud:{gemini:{model:'unpriced-gemini'}}}},{Schema,home:dir,dataDir:dir,file:'test.json'}),e=>e.code==='bad_config'&&e.message.includes('ocr.cloud.gemini.model'))
   assert.throws(()=>resolveLookConfig({ocr:{cloud:{gemini:{prices:{'gemini-x':0}}}}},{Schema,home:dir,dataDir:dir,file:'test.json'}),e=>e.code==='bad_config'&&e.message.includes('prices'))
   assert.throws(()=>resolveLookConfig({ocr:{cloud:{openai:{prices:{'gpt-x':Infinity}}}}},{Schema,home:dir,dataDir:dir,file:'test.json'}),e=>e.code==='bad_config'&&e.message.includes('prices'))
 })
 
-test('旧的 ocr.layout.preference 读成运行位置：local-first 是自动，cloud-first 是云端优先，同时写了 runLocation 时以它为准；旧的 dsh.keys 可读取并忽略，dsh.keySource 照常生效，其它未知 dsh 字段仍报错',async()=>{
+test('旧的 ocr.layout.preference 读成运行位置：local-first 是自动，cloud-first 是云端优先，同时写了 runLocation 时以它为准；旧的 dsh.keys 可读取并忽略，dsh.keySource 照常生效，dsh 字段拼写错误仍报错',async()=>{
   const dir=await home()
   const layout=raw=>resolveLookConfig({ocr:{layout:raw}},{Schema,home:dir,dataDir:dir,file:'test.json'}).ocr.layout
   assert.deepEqual(['local-first','local','cloud-first'].map(preference=>layout({preference}).runLocation),['auto','local','cloud'])
@@ -300,8 +300,8 @@ test('旧的 ocr.layout.preference 读成运行位置：local-first 是自动，
   assert.deepEqual(legacy.dsh,{keySource:'models'})
   assert.deepEqual(resolveLookConfig({dsh:{keys:{mimo:'XIAOMI_API_KEY'},keySource:'file'}},{Schema,home:dir,dataDir:dir,file:'test.json'}).dsh,{keySource:'file'})
   for(const keySource of ['keys','FILE','',1]) assert.throws(()=>resolveLookConfig({dsh:{keySource}},{Schema,home:dir,dataDir:dir,file:'test.json'}),e=>e.code==='bad_config'&&/keySource/.test(e.message),String(keySource))
-  assert.throws(()=>resolveLookConfig({dsh:{typo:1}},{Schema,home:dir,dataDir:dir,file:'test.json'}),e=>e.code==='bad_config'&&/无法识别.*dsh/.test(e.message))
-  assert.throws(()=>resolveLookConfig({dsh:{keys:{gemini:'X'},typo:1}},{Schema,home:dir,dataDir:dir,file:'test.json'}),e=>e.code==='bad_config'&&/无法识别.*dsh/.test(e.message))
+  assert.throws(()=>resolveLookConfig({dsh:{keySourc:1}},{Schema,home:dir,dataDir:dir,file:'test.json'}),e=>e.code==='bad_config'&&/无法识别.*dsh/.test(e.message))
+  assert.throws(()=>resolveLookConfig({dsh:{keys:{gemini:'X'},keySourc:1}},{Schema,home:dir,dataDir:dir,file:'test.json'}),e=>e.code==='bad_config'&&/无法识别.*dsh/.test(e.message))
 })
 
 test('按引擎分组前直接写在 ocr.layout 下的 LightOnOCR-3 字段读进 ocr.layout.lighton；两处都写了时以 lighton 为准',()=>{
@@ -342,7 +342,7 @@ test('无效版面参数或云端页成本在读配置时指出具体字段',asy
     [{lighton:{python:'python3'}},'ocr.layout.lighton.python'],[{lighton:{modelsDir:'relative'}},'ocr.layout.lighton.modelsDir'],
     [{lighton:{maxTokens:1.5}},'ocr.layout.lighton.maxTokens'],[{lighton:{timeoutSeconds:0}},'ocr.layout.lighton.timeoutSeconds'],
     [{lighton:{temperature:-1}},'ocr.layout.lighton.temperature'],[{lighton:{temperature:Infinity}},'ocr.layout.lighton.temperature'],
-    [{lighton:{topP:0}},'ocr.layout.lighton.topP'],[{lighton:{topP:1.1}},'ocr.layout.lighton.topP'],[{lighton:{typo:1}},'ocr.layout.lighton.typo'],
+    [{lighton:{topP:0}},'ocr.layout.lighton.topP'],[{lighton:{topP:1.1}},'ocr.layout.lighton.topP'],[{lighton:{topQ:1}},'ocr.layout.lighton.topQ'],
     [{python:'python3'},'python'],[{maxTokens:1.5},'maxTokens'],[{topP:1.1},'topP'],
     [{'paddle-vl':{maxConcurrentBlocks:0}},'maxConcurrentBlocks'],[{'paddle-vl':{maxConcurrentBlocks:2.5}},'maxConcurrentBlocks'],
     [{'paddle-vl':{maxEdge:255}},'maxEdge'],[{'paddle-vl':{maxEdge:8193}},'maxEdge'],[{'paddle-vl':{maxEdge:1024.5}},'maxEdge'],
@@ -350,7 +350,7 @@ test('无效版面参数或云端页成本在读配置时指出具体字段',asy
     [{'paddle-vl':{truncatedRetries:4}},'truncatedRetries'],[{'paddle-vl':{truncatedRetries:-1}},'truncatedRetries'],[{'paddle-vl':{truncatedRetries:0.5}},'truncatedRetries'],
     [{'paddle-vl':{timeoutSeconds:0}},'ocr.layout.paddle-vl.timeoutSeconds'],[{'paddle-vl':{startupTimeoutSeconds:1.5}},'startupTimeoutSeconds'],[{'paddle-vl':{chart:'yes'}},'chart'],
     [{'paddle-vl':{python:'python3'}},'ocr.layout.paddle-vl.python'],[{'paddle-vl':{serverPython:'bin/python'}},'serverPython'],
-    [{'paddle-vl':{modelDir:'models'}},'modelDir'],[{'paddle-vl':{layoutModelDir:'models'}},'layoutModelDir'],[{'paddle-vl':{typo:1}},'ocr.layout.paddle-vl.typo'],
+    [{'paddle-vl':{modelDir:'models'}},'modelDir'],[{'paddle-vl':{layoutModelDir:'models'}},'layoutModelDir'],[{'paddle-vl':{maxEdg:1}},'ocr.layout.paddle-vl.maxEdg'],
   ]){
     assert.throws(()=>resolveLookConfig({ocr:{layout}},{Schema,home:dir,dataDir:dir,file:'test.json'}),
       e=>e.code==='bad_config'&&e.message.includes(field),JSON.stringify(layout))
@@ -424,4 +424,64 @@ test('download.cookiesFromBrowser 接受一个浏览器或按检测顺序的列�
   assert.throws(() => resolve('darwin', { cookiesFromBrowser: ['ego lite', 'firefox'] }), /只支持 ego lite、chrome、edge、safari：firefox/)
   assert.throws(() => resolve('darwin', { cookiesFile: '/fixture/b.txt', cookiesFromBrowser: ['ego lite:日常', 'chrome'] }), /只能选择一个/)
   assert.throws(() => resolve('darwin', { cookiesFromBrowser: 3 }))
+})
+
+test('禁止路径合并两层设置，默认项的例外不影响明确禁止和运行时保护的路径', () => {
+  for (const platform of ['darwin', 'linux', 'win32']) {
+    const windows = platform === 'win32'
+    const home = windows ? 'C:/Users/sample' : '/home/sample'
+    const options = { Schema, home, platform, env: {}, dataDir: home + '/data', file: 'fixture', exists: () => false }
+    const raw = overlayConfig({ deniedPaths: ['~/one', '~/.aws'] }, { deniedPaths: ['~/two'],
+      defaultDeniedPathExceptions: ['~/.ssh', '~/.aws', '~/one', '~/data/private', '~/data/cache/tmp', '~/data/private/keys.env'] }, 'fixture')
+    const config = resolveLookConfig(raw, options)
+    const paths = config.deniedPaths.map(path => path.replaceAll('\\', '/'))
+    for (const path of ['one', 'two', '.aws', '.gnupg', 'data/private', 'data/cache/tmp', 'data/private/keys.env',
+      ...(windows ? ['AppData/Local/Microsoft/Credentials'] : ['Library/Keychains', 'Library/Cookies'])]) {
+      assert.ok(paths.includes(home + '/' + path), path)
+    }
+    assert.ok(!paths.includes(home + '/.ssh'))
+    assert.throws(() => resolveLookConfig({ defaultDeniedPathExceptions: ['relative'] }, options), { code: 'bad_config' })
+  }
+})
+
+test('忽略未知配置并保留原始对象，逐层检查对象、数组和模型字典中的近似字段', () => {
+  const home = '/fixture'
+  const resolve = raw => resolveLookConfig(raw, { Schema, home, dataDir: home, file: 'config.json', env: {} })
+  const raw = { offlineOnly: true, futureGroup: { value: 'sample' }, web: { newerKey: 123,
+    cookies: [{ file: '/fixture/sample', hosts: ['example.com'], upcomingSetting: true }] },
+    asr: { openai: { models: { 'demo.v2': { yuanPerMinute: 1, futurePrice: 2 } } } } }
+  const original = structuredClone(raw)
+  const config = resolve(raw)
+  assert.deepEqual(config.ignoredFields, ['futureGroup', 'web.newerKey', 'web.cookies.0.upcomingSetting', 'asr.openai.models.demo.v2.futurePrice'])
+  assert.equal(config.offlineOnly, true)
+  assert.equal(config.futureGroup, undefined)
+  assert.equal(config.web.newerKey, undefined)
+  assert.equal(config.web.cookies[0].upcomingSetting, undefined)
+  assert.equal(config.asr.openai.models['demo.v2'].futurePrice, undefined)
+  assert.deepEqual(raw, original)
+  for (const key of ['offlineOnyl', 'offineOnly', 'offlineOnlyy', 'offlinXXnly', 'offlineonly']) {
+    assert.throws(() => resolve({ [key]: true, futureGroup: 1 }), e => e.code === 'bad_config' && e.message.includes(key))
+  }
+  assert.throws(() => resolve({ web: { cookies: [{ file: '/fixture/sample', hosts: ['example.com'], host: [] }] } }), /web\.cookies\.0\.host/)
+  assert.throws(() => resolve({ mcp: { allowedRoot: ['~'] } }), /mcp\.allowedRoot/)
+})
+
+test('已知设置的点分键必须改写为嵌套对象，未知字段和模型名称中的点不受影响', () => {
+  const resolve = raw => resolveLookConfig(raw, { Schema, home: '/fixture', dataDir: '/fixture', file: 'config.json' })
+  for (const [field, raw] of [
+    ['router.runLocation', { 'router.runLocation': 'local', router: { runLocation: 'auto' } }],
+    ['mcp.allowedRoots', { 'mcp.allowedRoots': ['/fixture/hidden'] }],
+    ['ocr.layout.runLocation', { ocr: { 'layout.runLocation': 'local' } }],
+    ['web.social.enabled', { 'web.social.enabled': false }],
+    ['asr.moss.command', { 'asr.moss.command': '/fixture/hidden' }],
+  ]) {
+    assert.throws(() => resolve(raw), e => e.code === 'bad_config' && e.message.includes(field) &&
+      /嵌套.*"router".*"runLocation"/.test(e.message) && !e.message.includes('hidden'), field)
+  }
+  const config = resolve({ router: { runLocation: 'local' }, mcp: { allowedRoots: ['~/Documents'] },
+    'router.futureSetting': true, asr: { openai: { models: { 'demo.v2': { yuanPerMinute: 1 } } } } })
+  assert.equal(config.router.runLocation, 'local')
+  assert.deepEqual(config.mcp.allowedRoots, ['/fixture/Documents'])
+  assert.deepEqual(config.ignoredFields, ['router.futureSetting'])
+  assert.equal(config.asr.openai.models['demo.v2'].yuanPerMinute, 1)
 })

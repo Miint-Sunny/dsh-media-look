@@ -193,3 +193,22 @@ test('doctor 按 TOML 读取单引号、行内环境、点分键、注释和多�
   await check([head, actual, env, '# ' + command], false)
   await check([head, command, actual, 'env = { bad = "broken"'], false)
 })
+
+test('doctor 在 npm 安装下提示忽略的配置项，只有拼写错误阻止使用配置', async t => {
+  const options = await fixture(t)
+  const { home, dataDir, env } = options
+  const { from, bin } = await npmFixture(options)
+  await mkdir(dataDir)
+  await writeFile(join(home, '.claude.json'), JSON.stringify({ mcpServers: { 'media-look': { command: 'media-look-mcp' } } }))
+  const check = async raw => {
+    await writeFile(join(dataDir, 'config.json'), JSON.stringify(raw))
+    return doctor({ dataDir, env: { ...env, PATH: bin }, home, from })
+  }
+  const warning = await check({ web: { newerKey: 'fixture-hidden-value' } })
+  assert.equal(warning.healthy, true)
+  assert.match(warning.lines.join('\n'), /忽略.*web\.newerKey/)
+  assert.doesNotMatch(warning.lines.join('\n'), /fixture-hidden-value/)
+  const typo = await check({ offlineOnyl: true })
+  assert.equal(typo.healthy, false)
+  assert.match(typo.lines.join('\n'), /offlineOnyl/)
+})

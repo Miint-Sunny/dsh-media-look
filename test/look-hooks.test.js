@@ -48,7 +48,7 @@ test('没有旧转写时按 prefer 选引擎', async () => {
   assert.ok(parakeet.length > 0)
 })
 
-test('有旧转写时 prefer 不会让整段重做，只用原来的引擎补缺的部分', async () => {
+test('续转写时保留已完成区间，只用本次 prefer 指定的引擎补齐缺失区间', async () => {
   const { lens } = fixture()
   const moss = [], parakeet = []
   lens.registerAsr(engine('moss', moss))
@@ -56,9 +56,13 @@ test('有旧转写时 prefer 不会让整段重做，只用原来的引擎补缺
   await lens.transcribe({ path: '/a.wav', end: 30 }, {})
   assert.deepEqual(moss, [0])
   const result = await lens.transcribe({ path: '/a.wav', prefer: 'parakeet' }, {})
-  assert.deepEqual(moss, [0, 30])
-  assert.equal(parakeet.length, 0)
+  assert.deepEqual(moss, [0])
+  assert.deepEqual(parakeet, [30])
   assert.equal(result.manifest.transcript.engine, 'moss')
+  assert.deepEqual(result.manifest.transcript.chunks.map(c => [c.start, c.end, c.engine]), [
+    [0, 30, 'moss'], [30, 60, 'parakeet'],
+  ])
+  assert.deepEqual(result.manifest.transcript.segments.map(s => s.text), ['moss@0', 'parakeet@30'])
 })
 
 test('fallback 只在这次调用里生效', async () => {

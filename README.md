@@ -28,7 +28,9 @@ speech transcribe /System/Library/Sounds/Glass.aiff --engine moss --backend mlx
 
 在扫描件和照片里搜字，要另装[本机文字识别](#本机-ocr-和版面解析)，约 2.8 GB。这些也可以等用到时再装：缺什么，工具会把要运行的命令写给模型，由它来问你要不要装。
 
-**会不会上传**：没有云端密钥就不会。在 DeepSeek Harness 里，默认使用「设置 → 模型」中已有的密钥：用电池时，或者本机没装模型、处理太慢时，音频发给 Xiaomi（MiMo）转写，页面图发给 Google（Gemini）识别，每天最多约 10 元，结果里写明发给了谁和估算费用。不想上传，在 media look 的配置页打开「仅本地处理」。工具读到的画面和文字会交给你正在用的模型。
+**会不会上传**　默认自动选择引擎。在线时，电池供电、本机识别失败或处理过慢，都可能将音频或页面图发给 Google（Gemini）并计费。DeepSeek Harness 使用“模型”页密钥时，首次向每个接收方上传前会询问。使用专用密钥文件时不询问。要停用云端处理、联网读取网页、网页存档和视频下载，请开启“仅本地处理”。已缓存的网页正文仍可查看，直至缓存过期。工具返回的画面和文字仍会交给当前会话的模型。
+
+**更新**　同时使用 DSH 插件和 MCP 入口时，请将两者都更新到同一版本。只安装了一个入口时，更新该入口即可。更新后，请重启仍在运行的会话。0.4.0 重新导出底稿和字幕时会覆盖“未转写”标记。如果混用过两个版本，请用新版重新查看该录音或视频，再核对导出的文件。
 
 在 DeepSeek Harness 里只装插件，不要再接 MCP，否则会出现两份同名工具。更新、卸载和排查见[安装说明](https://github.com/Miint-Sunny/dsh-media-look/blob/main/docs/installation.md)。
 
@@ -58,7 +60,7 @@ speech transcribe /System/Library/Sounds/Glass.aiff --engine moss --backend mlx
 
 ## 需要什么
 
-- **DeepSeek Harness**：`>=0.3.0-rc.1 <0.4.0-0`（见 `package.json` 的 `engines.dsh`，范围外版本不加载），已在 0.3.0-rc.4 上验证。插件使用 App 自带的运行时。
+- **DeepSeek Harness**：`>=0.3.0-rc.1 <0.4.0-0`（见 `package.json` 的 `engines.dsh`，范围外版本不加载），已在 0.3.0-rc.5 上验证。插件使用 App 自带的运行时。
 - **MCP 入口**：目前只支持 Mac。
 - **系统**：Mac 已在 Apple 芯片上验证；Intel Mac 不支持本机版面解析，其余功能尚未验证。Windows 使用 DeepSeek Harness 插件入口，转写和文字识别走云端，已验证和没验证的项见[已知限制](#已知限制)。
 - **网页**：可以直接请求；需要浏览器渲染时使用本机的 Chrome 或 Edge。
@@ -101,13 +103,25 @@ speech transcribe /System/Library/Sounds/Glass.aiff --engine moss --backend mlx
 
 每个结果包含类型和基本信息、素材文字、图片、可以直接复制的下一步调用和耗时。长视频转写、下载这类耗时任务，MCP 入口等 40 秒后先返回「后台运行中」，用相同参数再调用即可取结果；DSH 入口等任务完成。
 
-转写文字超过 `look.budget.textChars`（默认 6,000 字）时，结果写明返回到哪个时间，「下一步」的第一条是继续读取剩余部分的 `look_zoom`。MOSS、MOSS Pro、Gemini 这类标注说话人的引擎分段转写时，每段开头多转写上一段末尾 60 秒（`audio.speakerOverlapSeconds`，0 表示不重叠），按两段都转写到的句子把说话人编号统一为 S1、S2…；在重叠部分未发言的说话人在下一分段可能使用新编号，结果中会写明。全程每个分段最多两人时（两人对话），一个分段边界上只对上一人的，另一人按排除法也视为同一说话人，结果中写明是推断的；有一段出现第三个人就不推断。下载超过时长或大小上限时，报错写明视频的时长或预计大小、上限和对应的配置项（`download.maxDurationMinutes`、`download.maxFileMB`）。
+转写文字超过 `look.budget.textChars`（默认 6,000 字）时，结果写明返回到哪个时间，「下一步」的第一条是继续读取剩余部分的 `look_zoom`。每次续读都保留原来的结束时间。单句超过字数上限时，请在转写稿底稿中核对完整原句。
+
+MOSS、MOSS Pro、Gemini 这类标注说话人的引擎分段转写时，每段开头多转写上一段末尾 60 秒（`audio.speakerOverlapSeconds`，0 表示不重叠），按两段都转写到的句子把说话人编号统一为 S1、S2…；在重叠部分未发言的说话人在下一分段可能使用新编号，结果中会写明。全程每个分段最多两人时（两人对话），一个分段边界上只对上一人的，另一人按排除法也视为同一说话人，结果中写明是推断的；有一段出现第三个人就不推断。下载超过时长或大小上限时，报错写明视频的时长或预计大小、上限和对应的配置项（`download.maxDurationMinutes`、`download.maxFileMB`）。
+
+用 `look_zoom` 换引擎重听时，只转写指定时间段内需要重听的部分。如果起点或终点落在原句中间，结果会注明该段有两个版本。录音和设置没有变化时，按“下一步”续读会沿用重听结果，不再转写或上传音频。如果更换了录音文件，请重新查看新文件，不要沿用以前的续读调用，否则会按新的请求转写，并可能上传新的音频。底稿、字幕和后续搜索保留原稿。
+
+转写不完整时，`look`、`look_zoom` 和 `look_find` 会列出未转写的时段、原因和处理方法。搜索只涵盖已读取的内容。没有可搜索的对白时，结果会说明原因。
+
+用 `look_find` 查询音视频时间点（如 `1:20`）时，工具按时长定位，不转写或上传音频。要查看该时段的对白和画面，可按提示调用 `look_zoom`。查词时，工具会按转写设置补齐缺少的部分，使用云端引擎会上传音频并计费。
+
+搜索音视频时，结果会区分匹配总数和列出的时间段数。正文默认最多列出 4 处（`locate.maxWindows`）。超过上限时，可按“下一步”给出的时间范围查看其余内容。
+
+转写不完整时，`transcript.md` 会在文首说明，正文和 `transcript.srt` 会在对应的时间标出未转写的时段和原因。交付前先核对“未转写”标记，再判断稿件是否完整。缺失内容尚未补齐时，逐字稿和整理稿都要保留文首说明和对应的时间标记。静音不计为缺失。
 
 两个入口都带一份给模型的使用说明（`lib/look/guide.js`）：DSH 入口登记成 skill「media-look」，模型按需读取；MCP 入口在连接时作为服务器说明交给客户端。说明写了先用 look 再按「下一步」查看、视频网站的链接交给 media look 下载、遇到上限按报错处理、长转写按时间段读完、怎么选转写引擎，以及说话人编号的统一方式和限制。
 
 ## 屏幕和窗口
 
-`look(target="screen")` 截主屏，`screen:2` 截第二块显示器；`look(target="window")` 列出可见窗口，`window:3` 截第 3 个。用系统自带的 `screencapture`（仅支持 macOS）。截图返回给当前会话的模型，保存在缓存里 24 小时，不发送到其他服务。
+`look(target="screen")` 截主屏，`screen:2` 截第二块显示器；`look(target="window")` 列出可见窗口，`window:3` 截第 3 个。用系统自带的 `screencapture`（仅支持 macOS）。截图会返回给当前会话的模型，默认缓存 24 小时。对截图缓存路径调用 `look_find` 搜索文字，或用 `look`、`look_zoom` 识别整图和选区时，默认只用本机，即使设置了“云端优先”。仅在明确传入 `assist="cloud"` 且允许上传时，才会发送截图或选区并计费。识别出的文字按 `cache.ttlDays` 缓存，默认 14 天。
 
 需要 macOS 的屏幕录制权限：在「系统设置 → 隐私与安全性 → 屏幕与系统录音」里为运行 media look 的应用开启（DSH 入口是 DeepSeek Harness；MCP 入口是启动 MCP 客户端的应用，如终端），开启后重新打开该应用。配置页的「允许查看屏幕和窗口」（`look.screen.enabled`）默认开启。
 
@@ -116,8 +130,8 @@ speech transcribe /System/Library/Sounds/Glass.aiff --engine moss --backend mlx
 PDF、图片等先由会话模型看页面图和已有文字。要搜索文字、读公式、表格或插图时，用 `assist` 参数请求辅助：
 
 - `assist="ocr"`：提取文字，本机 PaddleOCR 返回逐行文字和行框。`look_find` 查扫描页时会自动做。
-- `assist="layout"`：解析公式、表格和带位置的插图。本机按 `ocr.layout.engines` 的顺序选版面引擎，默认先用 PaddleOCR-VL-1.8，它未安装或解析失败时用 LightOnOCR-3；本机都没有结果时使用云端。
-- `assist="cloud"`：只用云端重新解析这一页，用于本机结果有误时。
+- `assist="layout"`：解析公式、表格和带位置的插图。本机按 `ocr.layout.engines` 的顺序选版面引擎，默认先用 PaddleOCR-VL-1.8，它未安装或解析失败时用 LightOnOCR-3；只有设置和上传许可允许时，本机都没有结果才会改用云端。
+- `assist="cloud"`：请求云端重新解析这一页，用于本机结果有误时。指定参数不能代替上传许可。
 
 ```text
 look(target="/资料/论文.pdf")
@@ -126,7 +140,7 @@ look_zoom(target="/资料/论文.pdf", at="p3@0,0.4,1,0.35", assist="layout")
 look_find(target="/资料/论文.pdf", query="延期")
 ```
 
-当前会话模型不支持图片输入时，查看单页会自动做版面解析。一次主动查词最多补识别 50 页（`ocr.maxPagesPerCall`），还有剩余时结果会给出续查调用。本机文字识别与本机版面解析仅支持 macOS（版面解析需 Apple 芯片），Windows 使用云端引擎。Pages、Keynote、Numbers 仅支持 macOS，通过对应 App 导出，首次使用可能需要在「系统设置 → 隐私与安全性 → 自动化」里授权。
+当前会话模型不支持图片输入时，查看单页会自动做版面解析。一次主动查词最多补识别 50 页（`ocr.maxPagesPerCall`），还有剩余时结果会给出续查调用，并保留指定的识别语言。本机文字识别与本机版面解析仅支持 macOS（版面解析需 Apple 芯片），Windows 使用云端引擎。Pages、Keynote、Numbers 仅支持 macOS，通过对应 App 导出，首次使用可能需要在「系统设置 → 隐私与安全性 → 自动化」里授权。
 
 ## 本机模型安装
 
@@ -187,14 +201,14 @@ ELECTRON_RUN_AS_NODE=1 "/Applications/DeepSeek Harness.app/Contents/MacOS/DeepSe
 
 ## 设置
 
-DSH 入口：插件页 → media look，分「本地和云端」「额度」「网页」三个选项卡。设置写在数据目录的 `config.json`，两个入口共用；保存前逐项校验，有一处不合格就都不写，旧文件留作 `config.json.prev`，配置文件损坏时可以在页面上恢复。DSH 入口在没有调用和后台任务时按新配置重新加载，MCP 入口下次启动时读取。
+DSH 入口：插件页 → media look，分「本地和云端」「额度」「网页」三个选项卡。设置写在数据目录的 `config.json`，两个入口共用；保存前逐项校验，有一处不合格就都不写，旧文件留作 `config.json.prev`，配置文件损坏时可以在页面上恢复。打开页面后，如果当前文件或备份有变动，请先重新载入再恢复。DSH 入口在没有调用和后台任务时按新配置重新加载，MCP 入口下次启动时读取。
 
 数据目录默认 `~/.media-look`，环境变量 `MEDIA_LOOK_HOME` 可以换。里面有：`config.json`、`cache/`（缓存和费用账本）、`private/`（cookie 副本和密钥文件，不会被当作媒体读取）、`sources.jsonl`（下载过的视频来源清单）、`ocr/`（本机 OCR）、`web-social/`（微博、小红书读取的停止记录和限速计数）。
 
 | 设置 | 默认 | 说明 |
 | --- | --- | --- |
 | 运行位置（`router.runLocation`、`ocr.runLocation`、`ocr.layout.runLocation`），分别管语音转写、文字识别、版面解析 | 自动 | 「只用本机」从不发起云端请求；「云端优先」在线就先用云端，离线、没有密钥或超出每日上限时在有本机引擎的平台回退本机；Windows 上转写、文字识别和版面解析使用云端引擎 |
-| 仅本地处理（`offlineOnly`） | 关 | 开启后拒绝所有云端请求（转写、文字识别、网页存档），优先于运行位置设置；Windows 上开启后，云端转写与文字识别、LibreOffice 转换和 PDF 页面图均不可用，PDF 文字读取已验，DOCX、XLSX、PPTX 文字有直接读取路径（Windows 上尚未实测） |
+| 仅本地处理（`offlineOnly`） | 关 | 优先于运行位置设置。停用云端转写、云端文字识别和版面解析、联网读取网页、网页存档及视频下载。已缓存的网页正文仍可查看，直至缓存过期。Windows 上开启后，云端转写与文字识别、LibreOffice 转换和 PDF 页面图均不可用，PDF 文字读取已验，DOCX、XLSX、PPTX 文字有直接读取路径（Windows 上尚未实测） |
 | 密钥来源（`dsh.keySource`） | DSH「模型」页 | 只管 DSH 入口：`models` 用 DSH「模型」页的 API 密钥和 API 地址，`file` 用密钥文件，和 Claude Code、Codex 中的 media look 共用；见下方「云端引擎」 |
 | 版面解析的首选引擎（`ocr.layout.engines`） | PaddleOCR-VL-1.8 | 两个本机版面引擎都已安装时才显示；先用选中的引擎，它未安装或解析失败时改用另一个。配置文件里只写一个引擎时只用它 |
 | 版面引擎闲置释放（`ocr.layout.idleSeconds`） | 300 秒 | 本机版面引擎闲置这么久后退出，释放内存（PaddleOCR-VL 运行时约占 5 GB）；配置页的说明按这个值显示 |
@@ -202,10 +216,11 @@ DSH 入口：插件页 → media look，分「本地和云端」「额度」「�
 | 云端费用上限（`cloud.maxCostPerDay`） | 10 元 / 天 | 估算值，实际费用以提供方账单为准 |
 | 每天上传分钟数（`cloud.maxMinutesPerDay`） | 30 分钟 | 云端转写上传的音视频时长 |
 | 时区（`cloud.timeZone`） | 跟随系统 | 每日 0 点重置 |
-| 云端转写引擎（`router.cloudAsr`） | MiMo | 自动模式下电池供电且在线时优先用它 |
+| 云端转写引擎（`router.cloudAsr`） | Gemini | 自动模式优先使用云端或改用云端时都使用此引擎 |
 | 本机慢任务阈值（`router.slowSeconds`） | 40 秒 | 电源供电时，预计超过这个时间可改用云端 |
-| 允许读取的目录（`allowedRoots`、`mcp.allowedRoots`） | DSH 工作区；MCP 为主目录 | 其他位置无法读取；插件自己写出的目录（截图、下载、解压）始终可读 |
-| 不读取的路径（`deniedPaths`） | `~/.ssh`、`~/.dsh/.credentials.yaml`、`~/Library/Cookies` 等 | 一律不读，包括指向这些位置的软链接 |
+| 允许读取的目录（`allowedRoots`、`mcp.allowedRoots`） | DSH 工作区；MCP 为主目录 | 其他位置无法读取；自动授权的截图、下载和解压目录同样受下述限制 |
+| `deniedPaths` | `[]` | 在默认清单（含 `~/.ssh`、`~/.aws` 等）之外禁止读写的路径，指向这些位置的符号链接同样受限 |
+| `defaultDeniedPathExceptions` | `[]` | 按完整路径移除默认项。明确禁止的路径、私有目录、暂存目录和使用中的凭据仍受保护。手动添加此项前，请先更新已安装的入口。 |
 | 文件夹最多列出项数（`look.folder.maxItems`） | 200 | 超过时写明还有多少项 |
 | 最大页数 / 页面图 DPI / 表格预览行数（`doc.maxPages`、`doc.renderDpi`、`doc.sheetPreviewRows`） | 1000 / 144 / 30 | |
 | 返回的图片数（`look.budget.lookImages`、`look.budget.zoomImages`） | 4 / 6 | `look` 和 `look_zoom` 每次返回的图片数上限 |
@@ -215,10 +230,33 @@ DSH 入口：插件页 → media look，分「本地和云端」「额度」「�
 | Cookie 副本（`web.cookies`、`download.cookiesFile`） | 空 | 需要登录的网站，登记 Netscape 格式的 cookie 副本文件；不读浏览器的 cookie 库 |
 | 下载用的浏览器 Cookie（`download.cookiesFromBrowser`） | 空 | 下载视频时使用浏览器的 Cookie，与 `download.cookiesFile` 只能选一个。写一个浏览器，或按检测顺序写几个，例如 `["ego lite", "chrome", "safari", "edge"]`：`ego lite`、`chrome`、`edge`、`safari` 由 media look 读取（仅 macOS），每次下载前依次检查有没有允许下载的网站的登录 Cookie（只看本机 Cookie 的名称和到期时间，哔哩哔哩看 SESSDATA），使用第一个有的浏览器，都没有时不带 Cookie；只导出允许下载的网站的 Cookie，写入私有临时文件交给 yt-dlp，下载结束后删除。`ego lite`、`chrome`、`edge` 可写成 `chrome:<个人资料名称>`，不写时用最近使用的个人资料；首次读取时钥匙串请求访问该浏览器的项目（如「Chrome Safe Storage」），选择「始终允许」后不再询问；`safari` 需要运行 media look 的应用有完全磁盘访问权限。其他浏览器名（如 `firefox`）只能单独写，交给 yt-dlp 读取。配置页「网页」中的「视频下载的 Cookie」显示每个浏览器的检查结果和下载时使用的那一个 |
 | 允许 Fake IP（`web.allowFakeIpRange`） | 开 | 允许域名解析到 198.18.0.0/15：这时只连这个 IPv4 地址，同时返回的 IPv6 假地址不检查也不连，所以 Clash、sing-box、Xray 等代理的 IPv6 网段（如 `2001:2::/48`、`fc00::/18`、`fdfe:dcba:9876::/64`）都不影响读取；只有 IPv6 答案时放行 2001:2::/48。继续拒绝私网、回环、其他保留地址和 Fake IP 字面量 |
-| 网页存档（`web.archive.enabled`） | 关 | 开启后，网页读取失败时只向 Internet Archive 查询已有快照，每天最多 20 次，不提交新存档 |
+| 网页存档（`web.archive.enabled`） | 关 | 仅当公开 HTTPS 网页返回 5xx 或读取超时且网址通过检查时，向 Internet Archive 查询已有快照，每天最多 20 次，不提交新存档 |
 | 微博、小红书读取（`web.social.enabled`、`web.social.sites`、`web.social.maxPerMinute`） | 关 / 都不选 / 每分钟 6 次 | 开启、选择网站并为该网站登记 Cookie 副本后，使用用户本人账号的 Cookie 读取单条微博和小红书笔记；`web.social.maxPerMinute` 是同一网站每分钟的读取次数上限（1–30），超过时等待。在 Claude Code、Codex 中用 MCP 入口的，先更新 `media-look-mcp` 再开启，旧版本读到这一组会无法启动。见下方「网页读取」。风险声明：读取微博、小红书时使用用户本人账号的 Cookie，属于两个平台条款禁止的程序访问。账号被限制、封禁或产生其他后果，由用户自行承担。media look 不绕过平台的验证和风控。 |
 
-其余字段（引擎地址、超时、并发等）见 `lib/config.js`；配置写错字段或类型时，启动就报错并写明字段。
+主目录下以点开头的文件和文件夹，以及 `~/Library/Application Support`、`~/Library/Containers`、`~/Library/Group Containers` 和它们的子目录，默认只允许读取图片、音频、视频和 PDF。要读取其他类型，请在 `allowedRoots`（DSH）或 `mcp.allowedRoots`（MCP）中明确列出所在目录。禁止清单仍然优先。
+
+**保存位置**
+
+MCP 默认允许将 `saveTo` 指定在 `~/Downloads`、`~/Documents`、`~/Desktop`、`~/Movies`、`~/Music`、`~/Pictures` 和启动时的工作目录中。工作目录是主目录或根目录时不计入。手动设置 `mcp.allowedRoots` 后，按指定的目录读取和保存。DSH 使用工作区和 `allowedRoots`。
+
+两个入口都会检查符号链接指向的实际位置。允许目录下的各级名称不能以点开头。主目录下以点开头的文件和文件夹以及 `~/Library` 禁止保存，云盘目录 `~/Library/Mobile Documents` 和 `~/Library/CloudStorage` 除外。数据目录中只有下载和媒体导出位置可用于保存，仍须符合上述规则。
+
+其余字段（引擎地址、超时、并发等）见 `lib/config.js`。
+
+配置项名称中的点表示层级。编辑 `config.json` 时，请写成嵌套对象。例如，以下设置让语音转写只用本机，并将 MCP 入口允许读取的目录设为“文稿”文件夹。
+
+```json
+{
+  "router": { "runLocation": "local" },
+  "mcp": { "allowedRoots": ["~/Documents"] }
+}
+```
+
+启动时如果 `config.json` 无效，两个入口仍能启动，四个工具都会返回配置错误和修复方法。请修复文件，或在 DSH 配置页恢复上一版。下次调用时，工具会重新读取配置。已经加载有效配置的入口会继续使用原设置，直到重新加载。
+
+无法识别的配置项会被忽略，名称会显示在首次工具结果、`media-look-mcp doctor` 和 DSH 配置页中。与同组已有名称只差一两个字符时，按拼写错误处理，工具暂停处理请求。
+
+手动添加新配置项前，请先更新已安装的入口。0.4.0 遇到无法识别的配置项会启动失败。配置页保存其他设置时保留文件中已有的字段。如果备份含有新版专用字段，请先更新已安装的入口，再手动恢复文件。
 
 ## 云端和密钥
 
@@ -226,12 +264,16 @@ DSH 入口：插件页 → media look，分「本地和云端」「额度」「�
 
 | 用途 | 提供方 | 默认模型 |
 | --- | --- | --- |
-| 语音转写 | MiMo、OpenAI、Gemini、MOSS Pro | MiMo 为默认云端引擎 |
+| 语音转写 | Gemini、OpenAI、MiMo、MOSS Pro | `gemini-3.5-transcribe`（Gemini）。其他提供方仅按配置或调用中明确指定的选择使用 |
 | 文字识别、版面解析 | Gemini（默认）、OpenAI（`ocr.cloud.provider` 设为 `openai`） | `gemini-3.1-flash-lite`、`gpt-6.1-terra` |
 
-- **DSH 入口**按配置页「API 密钥」一组的「密钥来源」（`dsh.keySource`）取密钥，默认是「DSH「模型」页」（`models`）：MiMo（模型页叫 Xiaomi）、OpenAI、Gemini 转写和文字识别都直接跟随 DSH「设置 → 模型」，按每次请求实时使用该提供方配置的 API 密钥和 API 地址（含 MiMo 的 Token Plan 路由或自定义地址），不读密钥文件，也不再使用已废弃的 `dsh.keys`。模型页没有那一家时，该提供方不可用，只用本机；用「登录」方式接入的提供方（如 `openai-codex`）暂不支持。MOSS Pro 不在模型页里，DSH 入口从 DSH 凭据库按 `asr['moss-pro'].apiKeyEnv`（默认 `MOSS_API_KEY`）读取，可直接在 media look 设置页保存或移除。
+在 DSH 中使用“模型”页的密钥时，首次向每个接收方上传前会显示接收方、内容类型、本次提交的估算费用和每日上限。选择“允许”或“只用本机”后，音频和页面图共用这一选择。可在 media look 配置页的“API 密钥 → 上传许可”中更改。接收方由提供方和 API 地址的协议、主机及端口确定。没有可用的提问界面、取消或等待超时时，本次只用本机，不保存回答。
+
+DSH 选择“密钥文件”时和 MCP 入口一样，使用专为 media look 配置的密钥，不询问，也不使用“模型”页的上传许可。两种来源都遵守运行位置、“仅本地处理”和每日上限。默认每日最多上传 30 分钟音频，估算费用上限为 10 元。MiMo、MOSS Pro 仅在配置或调用中明确指定时使用。
+
+- **DSH 入口**按配置页「API 密钥」一组的「密钥来源」（`dsh.keySource`）取密钥，默认使用 DSH「模型」页（`models`）。云端转写和文字识别默认使用 Gemini，也可选择 OpenAI。转写还可明确选择 MiMo（在模型页中名为 Xiaomi）。每次请求都从 DSH「设置 → 模型」读取对应提供方的 API 密钥和 API 地址（含 MiMo 的 Token Plan 路由或自定义地址），不读密钥文件，也不再使用已废弃的 `dsh.keys`。模型页没有那一家时，该提供方不可用，只用本机；用「登录」方式接入的提供方（如 `openai-codex`）暂不支持。MOSS Pro 不在模型页里，DSH 入口从 DSH 凭据库按 `asr['moss-pro'].apiKeyEnv`（默认 `MOSS_API_KEY`）读取，可直接在 media look 设置页保存或移除。
 - 「密钥来源」选「密钥文件」（`file`）时，DSH 入口和 MCP 入口完全一样：按配置里的凭据名从密钥文件取四家（含 MOSS Pro）的密钥，API 地址和模型用 `config.json` 里的，不读模型页。这样 DSH、Claude Code、Codex 共用同一份密钥。配置页这时多一行只显示的「API 地址」，密钥在页面底部「密钥文件」一组填写；切换后点「保存」，DSH 按新配置重新加载 media look。
-- **MCP 入口**一直从数据目录的 `private/keys.env`（可用顶层 `keysFile` 改）读，每行 `KEY=VALUE`，`#` 开头是注释，建议权限 600；API 地址使用配置中的默认值或自定义 `baseURL`。常用名称：`MIMO_API_KEY`、`OPENAI_API_KEY`、`GEMINI_API_KEY`、`MOSS_API_KEY`。文件修改后下次调用就生效，值不会写进日志和结果。
+- **MCP 入口**一直从数据目录的 `private/keys.env`（可用顶层 `keysFile` 改）读，每行 `KEY=VALUE`，`#` 开头是注释，建议权限 600；API 地址使用配置中的默认值或自定义 `baseURL`。默认的 Gemini 使用 `GEMINI_API_KEY`。其他提供方使用 `OPENAI_API_KEY`、`MIMO_API_KEY` 或 `MOSS_API_KEY`。文件修改后下次调用就生效，值不会写进日志和结果。
 - Gemini 请使用已开通结算的付费层密钥：免费层上传的内容会被用于改进模型。
 - MiMo 支持按量计费密钥和 Token Plan 密钥：跟随模型页时用模型页里选用的 Xiaomi 路由或自定义 API 地址；用密钥文件时（MCP 入口，以及选了「密钥文件」的 DSH 入口），Token Plan 密钥（以 `tp-` 开头）要把 `asr.mimo.baseURL` 改成 `https://token-plan-cn.xiaomimimo.com/v1`，配置页会提示。
 - 转写与文字识别共用 `cloud.maxCostPerDay`：转写按选中模型在 `asr.<引擎>.models` 中的每分钟报价扣减；文字识别按选中模型在 `ocr.cloud.<提供方>.prices` 中的每页估算单价（例如 `gemini-3.1-flash-lite` 0.02 元、`gpt-6.1-terra` 0.15 元）扣减。DSH 入口跟随模型页时，若选中的文字识别模型已从模型页移除或不支持图片输入，将自动改用推荐模型并按推荐模型单价计费；用密钥文件时照配置里选的模型调用，配置页的模型菜单列推荐模型和单价表里的模型。
@@ -240,12 +282,13 @@ DSH 入口：插件页 → media look，分「本地和云端」「额度」「�
 
 选「自动」时，按电源和网络选引擎：
 
-- 电源供电且在线：语音转写用本机（中文、英文、日文、韩文用 MOSS，其他欧洲语言用 Parakeet）。
-- 电池供电且在线：用云端（默认 MiMo），本机作备用。
+- 电源供电且在线：语音转写优先用本机（中文、英文、日文、韩文用 MOSS，其他欧洲语言用 Parakeet）；默认允许在本机预计耗时超过 `router.slowSeconds`（默认 40 秒）或转写失败时改用云端。续转写时保留已有文字，按剩余音频和必要的重叠时长估算耗时。选择引擎时优先使用本次指定的语言，未指定时沿用已有转写的语言。
+- 电池供电且在线：默认优先使用云端（Gemini），本机作为备用。关闭云端优先后先用本机。
+- 电源供电时，关闭 `router.pluggedCloudWhenSlow` 后不自动上传音频。关闭 `ocr.pluggedCloudWhenSlow` 后，自动模式下的文字识别和版面解析只用本机。明确指定 `assist="cloud"` 仍可请求云端版面解析。
 - 电源供电且离线：只用本机。
-- 电池供电且离线：不转写，只返回画面。
+- 电池供电且离线时暂停新转写。仍可查看画面、按时间读取已有对白或搜索已转写的内容。
 
-macOS 电池供电时，默认用 utility QoS 跑 ffmpeg 的抽帧和静音检测，更省电、更慢。MCP 入口的客户端仍会收到工具结果，页面图和文字会进入客户端的会话；「仅本地处理」只限制 media look 自己发起的云端请求。Windows 上没有本机语音转写、文字识别和版面解析引擎，这几项使用云端引擎；已通过配置接口确认云端模式与系统时区，Windows 桌面配置页还没验过。
+macOS 电池供电时，默认用 utility QoS 跑 ffmpeg 的抽帧和静音检测，更省电、更慢。DSH 和 MCP 仍会将文字和画面交给当前会话的模型（画面需要模型支持图片输入）。“仅本地处理”限制 media look 自己发起的联网请求。Windows 上没有本机语音转写、文字识别和版面解析引擎，这几项使用云端引擎；已通过配置接口确认云端模式与系统时区，Windows 桌面配置页还没验过。
 
 ## 网页读取
 
@@ -261,7 +304,7 @@ macOS 电池供电时，默认用 utility QoS 跑 ffmpeg 的抽帧和静音检�
 
 默认关闭。要读取单条微博或小红书笔记：
 
-1. 在 Claude Code、Codex 中用 MCP 入口的，先把 `media-look-mcp` 更新到带这项功能的版本（见 [mcp/README.md](mcp/README.md) 的「更新和卸载」）：旧版本不支持 `web.social`，读到这一组会无法启动。DSH 配置页在已装的 MCP 入口还是旧版时，拒绝保存这几项并提示先更新。
+1. 在 Claude Code、Codex 中用 MCP 入口的，先把 `media-look-mcp` 更新到带这项功能的版本（见 [mcp/README.md](mcp/README.md) 的「更新和卸载」）：旧版本不支持 `web.social`，读到这一组会无法启动。数据目录内的旧版 MCP 入口不支持这组设置时，DSH 配置页会拒绝保存或恢复这组设置。
 2. 在自己的浏览器里登录微博移动版（m.weibo.cn）或小红书网页版，把这个网站的 Cookie 导出成 Netscape 格式的文件，放在 `~/.media-look/private/` 下，权限设为 600。
 3. 在 `config.json` 的 `web.cookies` 中登记这个文件：微博登记 `weibo.cn`，小红书登记 `xiaohongshu.com`，例如 `{ "hosts": ["weibo.cn"], "file": "~/.media-look/private/weibo.cookies.txt" }`。
 4. 开启 `web.social.enabled`，在 `web.social.sites` 中选择 `weibo`、`xiaohongshu`。
