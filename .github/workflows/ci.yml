@@ -1,9 +1,7 @@
-# 推送分支和发起 PR 时运行两套完整测试；标签发布由 release.yml 在发版前运行同样的测试。
+# 发起 PR 时运行两套完整测试。推送分支不运行：推送前在本机完成，发版时由 release.yml 再运行一次。
 name: test
 
 on:
-  push:
-    branches: ['**']
   pull_request:
 
 permissions:
