@@ -373,7 +373,10 @@ test('页角裁图只含框完全在选区内的文字，显式辅助也不返�
       {text:'跨界机密',box:[88,92,95,92,95,98,88,98]}, {text:'无框机密'},
     ]:[{text:'裁区内证据',box:[1,1,8,1,8,8,1,8]},{text:'裁区无框机密'},{text:'界外猜测',box:[-2,0,9,0,9,9,-2,9]}]}
   }}
-  const {dir,docs,file}=await setup(t,reader,run)
+  const {dir,config,docs,file}=await setup(t,reader,run)
+  // 转换由上面的 run 模拟，但代码会先确认套件入口存在。没有安装 DSH App 的机器（例如 GitHub）上也要能运行。
+  const kitDir=join(dir,'node_modules/@deepseek-ai/libreoffice-kit/lib');await mkdir(kitDir,{recursive:true})
+  config.doc.office.kit=join(kitDir,'index.js');await writeFile(config.doc.office.kit,'')
   const pdf=join(dir,'p.pdf');await writeFile(pdf,'fixture')
   const image=join(dir,'i.png');await sharp({create:{width:100,height:100,channels:3,background:'white'}}).png().toFile(image)
   const slides=await zipFixture(t,'s.pptx',{'ppt/presentation.xml':'<p:presentation xmlns:p="urn:p" xmlns:r="'+rel+'"><p:sldIdLst><p:sldId r:id="s1"/></p:sldIdLst></p:presentation>',
