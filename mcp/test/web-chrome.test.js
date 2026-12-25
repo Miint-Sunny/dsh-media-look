@@ -2,6 +2,7 @@ import test from 'node:test'
 import assert from 'node:assert/strict'
 import http from 'node:http'
 import dgram from 'node:dgram'
+import { spawn } from 'node:child_process'
 import { once } from 'node:events'
 import { access, mkdir, mkdtemp, readdir, rm } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
@@ -322,6 +323,25 @@ test('HTTP起始页预装Secure cookie时只使用HTTPS设置来源，不改变�
     { name:'parent',value:'narrowed',path:'/sso',secure:true,httpOnly:true,domain:'.app.example.test' },
   ])
   assert.equal(navigated,'http://app.example.test:8080/article')
+})
+
+// macOS 上，进程组内的进程都已退出、尚未回收时，结束整组会返回 EPERM。浏览器关得慢的机器上，读完网页会因此失败。
+test('浏览器进程已退出、尚未回收时关闭浏览器，网页仍正常返回', { skip: process.platform === 'win32' }, async t => {
+  let child
+  const launch = async () => {
+    child = spawn('/bin/sleep', ['0.05'], { detached:true, stdio:'ignore' })
+    return { process:() => child,
+      // 同步等待期间 Node 不回收子进程，关闭浏览器时它已经退出，但还没有退出码。
+      async close() { Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 400) },
+      async newPage() { return {
+        async setViewport() {},async setBypassServiceWorker() {},async setRequestInterception() {},on() {},async setCookie() {},
+        async goto() { return { status:() => 200,headers:() => ({}) } },
+        async evaluate() { return 0 },async content() { return '<title>文章</title>' },async title() { return '文章' },url:() => 'https://article.example.test/',
+      } } }
+  }
+  const f = await fixture(t, { chrome:fakeChrome, launch, allowedPorts:[443] })
+  assert.equal((await f.instance.render('https://article.example.test/')).title, '文章')
+  assert.equal(child.exitCode, 0)
 })
 
 test('cookieScope 包含起始主机时，父域cookie交给登记的主机及其子域，不超过cookie自己的域；不传或不包含时照旧只给起始主机', async t => {

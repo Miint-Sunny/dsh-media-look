@@ -13,6 +13,7 @@ DSH 插件和 MCP 入口都在使用的，请将两者都更新到 0.4.1，并�
 - **配置有误时仍能启动**：以前配置文件中有一处错误，两个入口就都无法启动。现在结果中写明错误和修改方法，改正后再次调用即可，也可以在配置页恢复上一版。无法识别的设置会列出；疑似拼写错误，或把设置名直接写成 `"router.runLocation"` 的，会暂停处理并给出正确写法。
 - **转写时保留已有文字**：修复换引擎重听一小段时，前后几十秒的文字被删除的问题。现在显示两个版本，原稿不变。继续转写时只处理缺少的部分，底稿和字幕标出未转写的时段和原因。按时间点查找时不再转写或上传音频。
 - **开关按说明生效**：关闭文字识别的“本机过慢或不可用时改用云端”后，版面解析不再上传。接通电源后继续转写时，按当前的电源状态和设置重新选择引擎，不再沿用之前的云端引擎。打开“仅本地处理”后，DSH 仍会向支持图片的会话模型提供画面。
+- **读取网页**：修复关闭浏览器时偶尔报错 `kill EPERM`，导致已经读完的网页没有返回结果的问题。
 - **网页存档**：只有公开的 HTTPS 网页超时或服务器出错时才查询存档，不发送内网地址和含有未知参数的网址。
 
 ---
@@ -26,6 +27,7 @@ DSH 插件和 MCP 入口都在使用的，请将两者都更新到 0.4.1，并�
 - **Starts even when the settings file has a problem**: one mistake used to stop both entry points. Results now tell you what is wrong and how to fix it, and the next call works once it is fixed. You can also restore the previous version on the settings page. Settings that aren't recognized are listed. Likely typos, and keys written as `"router.runLocation"` instead of nested objects, pause processing and show the correct form.
 - **Transcription keeps the text you have**: listening again to a short part with another engine could delete text up to tens of seconds around it. It now shows both versions and leaves the original unchanged. Resuming processes only what is missing, and transcripts and subtitles mark the parts that were not transcribed and why. Looking up a point in time no longer transcribes or uploads audio.
 - **Switches do what they say**: with the cloud fallback for text recognition turned off, page parsing no longer uploads. When you plug in and resume a transcription, the engine for the rest is chosen again from the current power state and settings instead of staying on the cloud. With “Local-only processing” on, DSH still shows images to session models that support them.
+- **Reading web pages**: fixed an occasional `kill EPERM` error while closing the browser, which discarded a page that had already been read.
 - **Web archive**: the archive is only used when a public HTTPS page times out or returns a server error. Private addresses and URLs with unknown parameters are never sent.
 
 ## 0.4.0
