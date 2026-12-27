@@ -39,11 +39,11 @@ async function setup(t, control = {}, create = createPaddleVlCandidate) {
     return file
   }
   const candidate = create({ serverPython:await executable('bench-server'), python:await executable('bench-worker'),
-    layoutDir:join(dir, 'PP-DocLayoutV3'), modelDir:model, port:await freeLoopbackPort(), chart:false, killGraceMs:300, readySeconds:20, timeoutSeconds:20 })
+    layoutDir:join(dir, 'PP-DocLayoutV3'), modelDir:model, port:await freeLoopbackPort(), chart:false, killGraceMs:300, readySeconds:600, timeoutSeconds:600 })
   const events = async () => (await readFile(join(report, 'events.jsonl'), 'utf8').catch(() => '')).split('\n').filter(Boolean).map(line => JSON.parse(line))
   t.after(async () => {
-    // close 关不掉进程时（测试要拦的情况）最多等 5 秒，再用 SIGKILL 清掉留下的假进程。
-    await within(candidate.close(), 5000, '').catch(() => {})
+    // close 关不掉进程时（测试要拦的情况）最多等 60 秒，再用 SIGKILL 清掉留下的假进程。
+    await within(candidate.close(), 60000, '').catch(() => {})
     for (const { pid } of (await events()).filter(e => e.event === 'start')) {
       try {process.kill(pid, 'SIGKILL')} catch {/* 进程已经退出（ESRCH） */}
     }
@@ -55,31 +55,31 @@ async function setup(t, control = {}, create = createPaddleVlCandidate) {
 }
 
 // PaddlePaddle 的崩溃信号处理（glog 的 FailureSignalHandler）收到 SIGTERM 时会自己触发 SIGSEGV，每次关闭都在诊断报告目录留下 Python 崩溃报告。
-test('基准候选关闭时不发 SIGTERM：worker 在 stdin 关闭后自己退出，服务随后被 SIGKILL，两个进程都退出', { skip:sandboxSkip, timeout:30000 }, async t => {
+test('基准候选关闭时不发 SIGTERM：worker 在 stdin 关闭后自己退出，服务随后被 SIGKILL，两个进程都退出', { skip:sandboxSkip, timeout:120000 }, async t => {
   const f = await setup(t)
   const page = await f.candidate.recognize(f.image)
   assert.equal(page.truncated, false)
   const pids = (await f.events()).filter(e => e.event === 'start').map(e => e.pid)
   assert.equal(pids.length, 2)
-  await within(f.candidate.close(), 5000, '基准没有关掉两个进程')
+  await within(f.candidate.close(), 60000, '基准没有关掉两个进程')
   assert.ok(pids.every(gone))
   const all = await f.events()
   assert.deepEqual(all.filter(e => e.event === 'term').map(e => e.role), [])
   assert.ok(all.some(e => e.role === 'worker' && e.event === 'stdin-end'))
 })
 
-test('worker 关了 stdin 仍不退出时，基准在 killGraceMs 后 SIGKILL 它，也不发 SIGTERM', { skip:sandboxSkip, timeout:30000 }, async t => {
+test('worker 关了 stdin 仍不退出时，基准在 killGraceMs 后 SIGKILL 它，也不发 SIGTERM', { skip:sandboxSkip, timeout:120000 }, async t => {
   const f = await setup(t, { ignoreStop:true })
   await f.candidate.recognize(f.image)
   const pids = (await f.events()).filter(e => e.event === 'start').map(e => e.pid)
   const begun = Date.now()
-  await within(f.candidate.close(), 5000, '宽限期过后基准没有结束 worker')
+  await within(f.candidate.close(), 60000, '宽限期过后基准没有结束 worker')
   assert.ok(Date.now() - begun >= 250, 'worker 在宽限期内被结束')
   assert.ok(pids.every(gone))
   assert.deepEqual((await f.events()).filter(e => e.event === 'term').map(e => e.role), [])
 })
 
-test('含中文和空格的基准目录能找到 Python 脚本', {skip:sandboxSkip,timeout:30000}, async t => {
+test('含中文和空格的基准目录能找到 Python 脚本', {skip:sandboxSkip,timeout:120000}, async t => {
   const root = await mkdtemp(join(tmpdir(), '基准 测试-'))
   t.after(() => rm(root, { recursive:true, force:true }))
   const dir = join(root, 'scripts')
@@ -96,7 +96,7 @@ test('含中文和空格的基准目录能找到 Python 脚本', {skip:sandboxSk
 })
 
 for (const close of [false, true]) {
-  test('基准健康检查受' + (close ? '关闭信号' : '启动期限') + '约束', { skip: sandboxSkip, timeout: 10000 }, async t => {
+  test('基准健康检查受' + (close ? '关闭信号' : '启动期限') + '约束', { skip: sandboxSkip, timeout: 120000 }, async t => {
     const started = Promise.withResolvers()
     let aborted = false
     t.mock.method(globalThis, 'fetch', async (_url, { signal } = {}) => {

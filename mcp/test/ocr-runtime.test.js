@@ -59,6 +59,17 @@ function fakeEngine(recognize,{available=async()=>({ok:true}),close=async()=>{}}
   made.push(instance);return instance
  }}
 }
+/** 接管版面进程的空闲定时器：记下时长，由用例决定何时到期，结果与两页之间隔多久无关。 */
+const HELD_IDLE_SECONDS=617
+function holdIdleTimers(t){
+ const real=globalThis.setTimeout,timers=[]
+ t.mock.method(globalThis,'setTimeout',(callback,ms,...args)=>{
+  if(ms!==HELD_IDLE_SECONDS*1000) return real(callback,ms,...args)
+  timers.push(callback)
+  return real(()=>{},0)
+ })
+ return {timers,expire(){assert.ok(timers.length,'应已设置空闲定时器');timers.at(-1)()}}
+}
 const box=[0,0,10,0,10,10,0,10]
 const paddleVlPage=(extra={})=>({engine:'PaddleOCR-VL',model:'PaddleOCR-VL-1.8',width:10,height:10,text:'$$x^2$$',ms:1200,truncated:false,cold:false,attempts:1,calls:[{finish:'stop',tokens:7}],
  blocks:[{type:'formula',label:'display_formula',latex:'x^2',area:[0,0,1,1],box,anchor:'p1@0,0,1,1'}],...extra})
@@ -154,7 +165,7 @@ test('默认先用 PaddleOCR-VL；它未安装时改用 LightOnOCR-3，说明写
 test('版面进程按页串行；空闲不到 ocr.layout.idleSeconds 时下一页沿用同一进程，空闲满后关闭，之后的未缓存页新开一个进程',async t=>{
  const f=await fixture(t,{offlineOnly:true})
  // 文字行识别的空闲时间保持默认 300 秒：版面进程只按 ocr.layout.idleSeconds 关闭。PaddleOCR-VL 按真的检查未安装，每页都由 LightOnOCR-3 解析。
- const idleSeconds=0.5
+ const idleSeconds=HELD_IDLE_SECONDS,idleTimers=holdIdleTimers(t)
  const config=structuredClone(f.options.config);config.ocr.layout={...config.ocr.layout,enabled:true,idleSeconds,lighton:{...config.ocr.layout.lighton,python:process.execPath,modelsDir:config.cache.dir}};await writeFile(join(config.cache.dir,'config.json'),'{}')
  let made=0,active=0,max=0,closed;const idle=new Promise(done=>closed=done)
  let enter,release;const first=new Promise(done=>enter=done),gate=new Promise(done=>release=done)
@@ -163,9 +174,9 @@ test('版面进程按页串行；空闲不到 ocr.layout.idleSeconds 时下一�
  const r=runtime.readPage(f.a,{kind:'layout'});await first;let queued;const entered=new Promise(done=>queued=done)
  const second=runtime.readPage(f.b,{kind:'layout',progress:queued});await entered;release();await Promise.all([r,second]);assert.equal(max,1)
  // 换 lang 避开缓存：空闲期内的下一页不重新加载模型。
- await runtime.readPage(f.a,{kind:'layout',lang:'de'});const lastPage=Date.now();assert.equal(made,1)
- await Promise.race([idle,new Promise((_,reject)=>{const timer=setTimeout(()=>reject(Error('版面进程未闲置释放')),1500+idleSeconds*1000);t.after(()=>clearTimeout(timer))})])
- assert.ok(Date.now()-lastPage>=idleSeconds*800,'空闲不到 ocr.layout.idleSeconds 就关闭了进程')
+ await runtime.readPage(f.a,{kind:'layout',lang:'de'});assert.equal(made,1)
+ idleTimers.expire()
+ await within(idle,20000,'版面进程未闲置释放')
  await runtime.readPage(f.b,{kind:'layout',lang:'de'});assert.equal(made,2)
 })
 test('LightOnOCR-3 用 ocr.layout.lighton 的设置：进程用这一组的解释器和模型目录，每页请求带这一组的生成参数',async t=>{
@@ -402,13 +413,13 @@ test('两个版面引擎各自排队、一次一页，各自空闲 ocr.layout.id
  assert.equal(max,1,'同一个引擎一次只解析一页')
  assert.deepEqual(paddleVl.calls,[1,1])
  const closed=async(engine,id)=>{while(!engine.closed.includes(id)) await new Promise(done=>setTimeout(done,10))}
- await within(closed(paddleVl,1),2000,'PaddleOCR-VL 未在空闲后关闭')
+ await within(closed(paddleVl,1),20000,'PaddleOCR-VL 未在空闲后关闭')
  // 不同的语言是不同的缓存键，同一张图会重新解析。
  await runtime.readPage(f.a,{kind:'layout',lang:'de'})
  assert.deepEqual(paddleVl.calls,[1,1,2],'关闭以后下一页用新建的引擎')
  paddleVlOk=false
  assert.equal((await runtime.readPage(f.b,{kind:'layout',lang:'de'})).engine,'LightOnOCR')
- await within(closed(lightOn,1),2000,'LightOnOCR-3 未在空闲后关闭')
+ await within(closed(lightOn,1),20000,'LightOnOCR-3 未在空闲后关闭')
  await runtime.readPage(f.a,{kind:'layout',lang:'fr'})
  assert.deepEqual(lightOn.calls,[1,2],'LightOnOCR-3 关闭以后下一页也用新建的引擎')
 })
@@ -596,7 +607,8 @@ const sandboxSkip=(()=>{
  return probe.status===0?false:'无法运行 /usr/bin/sandbox-exec（'+(probe.error?.code??(probe.stderr.trim()||'退出码 '+probe.status))+'），例如测试本身在沙箱里，sandbox-exec 不能嵌套'
 })()
 const gone=pid=>{try{process.kill(pid,0);return false}catch(error){return error.code==='ESRCH'}}
-async function until(check,ms=5000){
+// 条件里含启动假进程，慢机器上要几十秒；期限只用于不一直等下去。
+async function until(check,ms=60000){
  const deadline=Date.now()+ms
  while(!await check()){
   if(Date.now()>deadline) throw Error('等待超过 '+ms+' 毫秒')
@@ -604,7 +616,7 @@ async function until(check,ms=5000){
  }
 }
 
-test('接上真的 PaddleOCR-VL 引擎：结果和速度记录写 PaddleOCR-VL / PaddleOCR-VL-1.8；重新解析后不截断的写缓存，仍截断的不写；进程报错时改用 LightOnOCR-3，原文只进日志；空闲后两个进程退出、临时目录删除',{skip:sandboxSkip,timeout:60000},async t=>{
+test('接上真的 PaddleOCR-VL 引擎：结果和速度记录写 PaddleOCR-VL / PaddleOCR-VL-1.8；重新解析后不截断的写缓存，仍截断的不写；进程报错时改用 LightOnOCR-3，原文只进日志；空闲后两个进程退出、临时目录删除',{skip:sandboxSkip,timeout:120000},async t=>{
  const dir=await mkdtemp(join(tmpdir(),'look-ocr-paddle-vl-'));t.after(()=>rm(dir,{recursive:true,force:true}))
  const model=join(dir,'PaddleOCR-VL-1.8'),layout=join(dir,'PP-DocLayoutV3'),report=join(dir,'report'),tmp=join(dir,'look-tmp')
  for(const path of [model,layout,report]) await mkdir(path)
@@ -617,8 +629,9 @@ test('接上真的 PaddleOCR-VL 引擎：结果和速度记录写 PaddleOCR-VL /
   await writeFile(file,`#!${process.execPath}\nimport(${JSON.stringify(pathToFileURL(join(paddleFixtures,name+'.mjs')).href)})\n`);await chmod(file,0o755)
   return file
  }
- // 空闲时间留 2 秒：前三页的块请求按同一个服务进程的计数取 finish，中途不能因为空闲重启。
- const config=createConfig(Schema).resolveConfig({cache:{dir:join(dir,'cache')},offlineOnly:true,process:{killGraceMs:300},ocr:{layout:{idleSeconds:2}}})
+ // 空闲定时器由用例触发：前三页的块请求按同一个服务进程的计数取 finish，中途不能因为空闲重启。
+ const idleTimers=holdIdleTimers(t)
+ const config=createConfig(Schema).resolveConfig({cache:{dir:join(dir,'cache')},offlineOnly:true,process:{killGraceMs:300},ocr:{layout:{idleSeconds:HELD_IDLE_SECONDS}}})
  Object.assign(config.ocr.layout['paddle-vl'],{python:await executable('fake-worker'),serverPython:await executable('fake-server'),modelDir:model,layoutModelDir:layout})
  const events=async()=>(await readFile(join(report,'events.jsonl'),'utf8').catch(()=>'')).split('\n').filter(Boolean).map(line=>JSON.parse(line))
  const completions=async()=>(await events()).filter(e=>e.event==='completion').length
@@ -662,7 +675,8 @@ test('接上真的 PaddleOCR-VL 引擎：结果和速度记录写 PaddleOCR-VL /
  const pids=(await events()).filter(e=>e.event==='start').map(e=>e.pid)
  assert.equal(pids.length,4,'第 1–4 页用同一套服务和版面检测进程，第 4 页报错后关闭，第 5 页新起一套')
  assert.equal(pids.every(gone),false)
- await until(async()=>pids.every(gone) && (await readdir(tmp)).length===0,10000)
+ idleTimers.expire()
+ await until(async()=>pids.every(gone) && (await readdir(tmp)).length===0)
 })
 
 test('取消排队的最后一页后版面进程仍按空闲时间退出',async t=>{
@@ -678,9 +692,9 @@ test('取消排队的最后一页后版面进程仍按空闲时间退出',async 
  await queued.promise
  cancel.abort(Error('取消排队'))
  const cancelled=assert.rejects(two,/取消排队/)
- const prompt=await Promise.race([cancelled.then(()=>true),new Promise(done=>setTimeout(()=>done(false),100))])
+ const prompt=await Promise.race([cancelled.then(()=>true),new Promise(done=>setTimeout(()=>done(false),20000).unref())])
  gate.resolve();await one;await cancelled
- await within(idle.promise,1000,'空闲进程未关闭')
+ await within(idle.promise,20000,'空闲进程未关闭')
  assert.ok(prompt,'取消的页仍在排队')
  assert.deepEqual(engine.calls,[1])
 })
@@ -749,9 +763,9 @@ for (const stage of ['进度回调', '可用性检查']) test('版面排队前�
     progress() { if (stage === '进度回调') cancel.abort(Error('取消第二页')) },
   })
   const cancelled = assert.rejects(two, /取消第二页/)
-  try { await within(cancelled, 250, '仍在等待第一页') }
+  try { await within(cancelled, 20000, '仍在等待第一页') }
   finally { gate.resolve(); await one; await cancelled }
-  await within(idle.promise, 1000, '未回收')
+  await within(idle.promise, 20000, '未回收')
   assert.deepEqual(engine.calls, [1])
 })
 

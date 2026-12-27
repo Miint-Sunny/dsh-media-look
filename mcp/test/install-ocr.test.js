@@ -26,7 +26,7 @@ globalThis.fetch = async url => {
 beforeEach(() => { fetches.length = 0; responder = undefined })
 
 async function runs(command, args) {
-  try { await exec(command, args, { timeout: 10000 }); return true } catch { return false }
+  try { await exec(command, args, { timeout: 60000 }); return true } catch { return false }
 }
 // 测试本身跑在沙箱里时不能再套 sandbox-exec；没有 Homebrew 的 Python 3.13 和 uv 时也建不了真的 venv。
 const sandboxSkip = await runs('/usr/bin/sandbox-exec', ['-p', '(version 1)(allow default)', '/usr/bin/true']) ? false : '这里不能运行 sandbox-exec（可能已在沙箱里）'

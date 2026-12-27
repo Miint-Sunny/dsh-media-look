@@ -23,12 +23,20 @@ test('子进程环境剔除凭据', () => {
 })
 
 for (const [interruption, label] of [['cancelled', '取消'], ['timeout', '超时'], ['output_limit', '输出超限']]) {
-  test(`${label}后主进程先退出，也会终止忽略 TERM 的后代再返回`, { skip: process.platform === 'win32', timeout: 15000 }, async t => {
+  test(`${label}后主进程先退出，也会终止忽略 TERM 的后代再返回`, { skip: process.platform === 'win32', timeout: 120000 }, async t => {
     const abort = new AbortController()
     let leader, descendant, resolveReady, rejectReady
     const ready = new Promise((resolve, reject) => { resolveReady = resolve; rejectReady = reject })
+    // 超时的一例接管总时限定时器，后代就绪后触发，结果与启动两个进程的快慢无关。
+    const held = 617_000, real = globalThis.setTimeout
+    let expire
+    if (interruption === 'timeout') t.mock.method(globalThis, 'setTimeout', (callback, ms, ...args) => {
+      if (ms !== held) return real(callback, ms, ...args)
+      expire = callback
+      return real(() => {}, 0)
+    })
     const work = runProcess(process.execPath, [fileURLToPath(new URL('./support/process-tree.mjs', import.meta.url)), interruption], {
-      env: {}, signal: abort.signal, timeoutMs: interruption === 'timeout' ? 3000 : 10000,
+      env: {}, signal: abort.signal, timeoutMs: interruption === 'timeout' ? held : 60000,
       killGraceMs: 50, maxBytes: 1024,
       spawn: (command, args, options) => {
         leader = spawn(command, args, options)
@@ -51,6 +59,7 @@ for (const [interruption, label] of [['cancelled', '取消'], ['timeout', '超�
     })
     await ready
     if (interruption === 'cancelled') abort.abort()
+    if (interruption === 'timeout') expire()
     const { error } = await work
     assert.equal(error?.code, 'PROCESS_INTERRUPTED')
     assert.equal(error.interruption, interruption)

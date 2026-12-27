@@ -20,7 +20,7 @@ import { createLookService } from '../../../lib/look/service.js'
 /** Real media/cache services; only the yt-dlp network boundary returns local synthetic media.
  * videoAudio puts a sound track into the downloaded video: 'same' muxes the packets of the audio-only download, 'other' a different recording.
  * opus makes the audio-only download Opus in WebM, as YouTube serves it, instead of AAC in M4A. */
-export async function downloadCacheFixture(t, { waitMs = 10000, beforeDownload, audioFormat = true, videoAudio, opus = false, seconds = 2, online = false, config: overrides = {} } = {}) {
+export async function downloadCacheFixture(t, { waitMs = 120000, beforeDownload, audioFormat = true, videoAudio, opus = false, seconds = 2, online = false, config: overrides = {} } = {}) {
   const dir = await realpath(await mkdtemp(join(tmpdir(), 'look-url-cache-'))), local = join(dir, 'local')
   let media, now = Date.now(), forbidDownload = false
   t.after(async () => { await media?.dispose(); await rm(dir, { recursive: true, force: true }) })

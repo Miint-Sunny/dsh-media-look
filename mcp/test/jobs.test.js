@@ -29,7 +29,7 @@ async function assertResultsReleased({ keepMs, idleMs, retainResult = true }) {
     }
     assert.equal(references.filter(reference => reference.deref()).length, 0, '任务表仍保留结果 Buffer')
     assert.equal(jobs.busy(), false)
-  `, JSON.stringify({ keepMs, idleMs, retainResult })], { timeout: 5000 })
+  `, JSON.stringify({ keepMs, idleMs, retainResult })], { timeout: 60000 })
 }
 
 test('做得完就直接给结果', async () => {

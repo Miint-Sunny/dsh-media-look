@@ -439,7 +439,7 @@ function systemIdentityProbe(unavailable = []) {
     console.log(JSON.stringify(findings.filter(item => item.rule === 'local-system-name').map(item => item.line)))
   `
   const result = spawnSync(process.execPath, ['--input-type=module', '-e', source], {
-    encoding: 'utf8', timeout: 10_000,
+    encoding: 'utf8', timeout: 60_000,
   })
   assert.equal(result.status, 0, 'isolated identity probe must complete')
   return JSON.parse(result.stdout)

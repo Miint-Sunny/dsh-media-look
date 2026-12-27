@@ -20,7 +20,7 @@ test('写入中断时最终文件尚不可见，重试能用同一个名字保�
     import { exclusiveFiles } from ${JSON.stringify(module.href)}
     async function* interrupted() { yield Buffer.from('未写完'); process.exit(73) }
     await exclusiveFiles([[process.argv[1], interrupted()]], p => p)
-  `, target], { timeout: 5000 })
+  `, target], { timeout: 60000 })
   assert.equal(child.status, 73, child.stderr?.toString())
   await assert.rejects(readFile(target), { code: 'ENOENT' })
   await exclusiveFiles([[target, '完整内容']], p => p)

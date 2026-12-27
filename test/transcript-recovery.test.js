@@ -90,7 +90,7 @@ test('待补跑区间合并重叠缺口，并限制在请求窗口内', () => {
   assert.deepEqual(missingRanges(transcript, 25, 60), [{ start: 25, end: 60 }])
 })
 
-test('随机窗口重听保留跨界句和窗口外文字，缺失区间与覆盖逐项一致', { timeout: 30000 }, () => {
+test('随机窗口重听保留跨界句和窗口外文字，缺失区间与覆盖逐项一致', { timeout: 120000 }, () => {
   const random = randomNumbers(40402)
   const engines = ['moss', 'mimo', 'openai', 'parakeet']
   for (let sample = 0; sample < 500; sample++) {

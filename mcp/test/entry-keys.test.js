@@ -29,7 +29,7 @@ for(const entry of ['MCP','DSH','DSH-file'])test(TITLES[entry]+'，同一进程�
   await writeFile(file,'MIMO_API_KEY=file-first')
   await writeFile(join(dir,'config.json'),JSON.stringify({keysFile:file,allowedRoots:[dir],mcp:{allowedRoots:[dir]},router:{power:'ac'},asr:{mimo:{baseURL:'http://127.0.0.1:'+port+'/v1'}},...(entry==='DSH-file'?{dsh:{keySource:'file'}}:{})}))
   const script=entry==='MCP'?new URL('../server.js',import.meta.url):new URL('./fixtures/ocr-keys-dsh.mjs',import.meta.url)
-  const child=spawn(process.execPath,[fileURLToPath(script)],{cwd:dir,timeout:20000,killSignal:'SIGKILL',stdio:['pipe','pipe','pipe'],env:{HOME:dir,PATH:'/usr/bin:/bin',DSH_HOME:join(dir,'dsh'),MEDIA_LOOK_HOME:dir,MIMO_API_KEY:'environment-fake-key',DSH_MODELS_PORT:String(port)}})
+  const child=spawn(process.execPath,[fileURLToPath(script)],{cwd:dir,timeout:60000,killSignal:'SIGKILL',stdio:['pipe','pipe','pipe'],env:{HOME:dir,PATH:'/usr/bin:/bin',DSH_HOME:join(dir,'dsh'),MEDIA_LOOK_HOME:dir,MIMO_API_KEY:'environment-fake-key',DSH_MODELS_PORT:String(port)}})
   const exited=once(child,'close');let stderr='';child.stderr.on('data',b=>stderr+=b)
   t.after(async()=>{if(child.exitCode===null&&!child.signalCode)child.kill('SIGKILL');await exited})
   if(entry==='MCP'){
@@ -67,7 +67,7 @@ for(const entry of ['MCP','DSH','DSH-file'])test(entry+' 入口：Gemini 拒绝�
   await writeFile(file,'GEMINI_API_KEY=file-refused')
   await writeFile(join(dir,'config.json'),JSON.stringify({keysFile:file,allowedRoots:[dir],mcp:{allowedRoots:[dir]},router:{power:'ac'},asr:{gemini:{baseURL:'http://127.0.0.1:'+port+'/v1beta'}},...(entry==='DSH-file'?{dsh:{keySource:'file'}}:{})}))
   const script=entry==='MCP'?new URL('../server.js',import.meta.url):new URL('./fixtures/ocr-keys-dsh.mjs',import.meta.url)
-  const child=spawn(process.execPath,[fileURLToPath(script)],{cwd:dir,timeout:20000,killSignal:'SIGKILL',stdio:['pipe','pipe','pipe'],env:{HOME:dir,PATH:'/usr/bin:/bin',DSH_HOME:join(dir,'dsh'),MEDIA_LOOK_HOME:dir,DSH_MODELS_PORT:String(port),REFUSED_TARGET:target}})
+  const child=spawn(process.execPath,[fileURLToPath(script)],{cwd:dir,timeout:60000,killSignal:'SIGKILL',stdio:['pipe','pipe','pipe'],env:{HOME:dir,PATH:'/usr/bin:/bin',DSH_HOME:join(dir,'dsh'),MEDIA_LOOK_HOME:dir,DSH_MODELS_PORT:String(port),REFUSED_TARGET:target}})
   const exited=once(child,'close');let stdout='',stderr='';child.stdout.on('data',b=>stdout+=b);child.stderr.on('data',b=>stderr+=b)
   t.after(async()=>{if(child.exitCode===null&&!child.signalCode)child.kill('SIGKILL');await exited})
   if(entry==='MCP'){

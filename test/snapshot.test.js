@@ -70,6 +70,15 @@ test('快照的目标已存在时拒绝复制并保留原内容', async t => {
 
 const MB = 1024 * 1024
 /** 副本放在 copies 目录；platform 取 linux 时按不能克隆处理，不必挂载另一个卷。 */
+/** 删除在后台进行：等到断言通过，期限只用于不一直等下去。 */
+async function eventually(check) {
+  for (const deadline = Date.now() + 20000; ;) {
+    try { return await check() }
+    catch (error) { if (Date.now() >= deadline) throw error }
+    await delay(10)
+  }
+}
+
 async function copyArea(t, options = {}) {
   const dir = await area(t), root = join(dir, 'copies'), work = join(dir, 'work')
   await mkdir(root); await mkdir(work)
@@ -112,8 +121,7 @@ test('不能克隆的大文件在保留期内共用一份副本，源文件改�
   assert.notEqual(updated.path, first.path)
   assert.equal(updated.sha256, sha(Buffer.alloc(3 * MB, 'b')))
   updated.release()
-  await delay(800)
-  assert.deepEqual(await f.held(), [])
+  await eventually(async () => assert.deepEqual(await f.held(), []))
 })
 
 test('同时查看同一文件只复制一次；先开始的一方取消后，另一方仍能取得副本', async t => {
@@ -137,15 +145,13 @@ test('空闲副本超过总量时先删除最久未用的；关闭后全部删�
     const copy = await f.acquire(await f.source(letter + '.mp4', letter))
     paths.push(copy.path); copy.release()
   }
-  await delay(50)
-  await assert.rejects(access(paths[0]), { code: 'ENOENT' })
+  await eventually(() => assert.rejects(access(paths[0]), { code: 'ENOENT' }))
   for (const path of paths.slice(1)) await access(path)
   const busy = await f.acquire(await f.source('d.mp4', 'd'))
   await f.copies.close()
   assert.equal((await f.held()).length, 1, '正在使用的副本等用完再删除')
   busy.release()
-  await delay(50)
-  assert.deepEqual(await f.held(), [])
+  await eventually(async () => assert.deepEqual(await f.held(), []))
 })
 
 test('小文件、刚修改的文件、不保留副本时和 Windows 上，每次单独复制', async t => {

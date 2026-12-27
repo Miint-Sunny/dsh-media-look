@@ -36,7 +36,7 @@ async function runScript(t, script, args, prepare) {
     return Response.json({choices:[{finish_reason:'stop',message:{content:'语音'}}]})
   }`)
   const result=spawnSync(process.execPath,['--import',fake,fileURLToPath(new URL('../../scripts/'+script,import.meta.url)),...args],
-    {cwd:home,env:{HOME:home,TMPDIR:home,PATH:process.env.PATH},encoding:'utf8',timeout:15000})
+    {cwd:home,env:{HOME:home,TMPDIR:home,PATH:process.env.PATH},encoding:'utf8',timeout:60000})
   assert.equal(result.status,0,result.stderr+result.stdout)
   return JSON.parse(result.stdout)
 }

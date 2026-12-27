@@ -19,7 +19,7 @@ test('串行目录查询取消时停止枚举，元数据超时和输出超限�
     const api=createFolderViews({config,probe:async(_path,options)=>{
       probes++
       if(kind==='cancelled') options.signal.throwIfAborted()
-      return runProcess(process.execPath,['-e',kind==='timeout'?'setTimeout(()=>{},5000)':"process.stdout.write('x'.repeat(8192))"],{timeoutMs:kind==='output_limit'?10_000:100,killGraceMs:5,maxBytes:32,...options})
+      return runProcess(process.execPath,['-e',kind==='timeout'?'setTimeout(()=>{},5000)':"process.stdout.write('x'.repeat(8192))"],{timeoutMs:kind==='output_limit'?60_000:100,killGraceMs:5,maxBytes:32,...options})
     }})
     await assert.rejects(api.lookFolder({realPath:dir},{denyFilter:async()=>async()=>false},{signal}),error=>kind==='cancelled'?error.name==='AbortError':error.interruption===kind)
     assert.ok(probes<=1,'中断后不能处理后续文件')

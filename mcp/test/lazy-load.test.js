@@ -6,7 +6,7 @@ import { fileURLToPath } from 'node:url'
 const child = fileURLToPath(new URL('./fixtures/import-runtime.mjs', import.meta.url))
 const heavy = ['sharp', 'puppeteer-core', 'defuddle', 'linkedom']
 const loaded = (urls, name) => urls.some(url => url.includes(`/node_modules/${name}/`))
-const inspect = mode => JSON.parse(execFileSync(process.execPath, [child, ...(mode ? [mode] : [])], { encoding: 'utf8', timeout: 30000 }))
+const inspect = mode => JSON.parse(execFileSync(process.execPath, [child, ...(mode ? [mode] : [])], { encoding: 'utf8', timeout: 60000 }))
 
 test('导入媒体处理入口时不加载图片和网页依赖', () => {
   const { imported } = inspect()

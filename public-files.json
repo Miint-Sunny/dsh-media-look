@@ -26,6 +26,7 @@
     "scripts/public-release.mjs",
     "scripts/pack-mcp.mjs",
     "scripts/test.mjs",
+    "scripts/test-failures.mjs",
     "scripts/privacy.mjs",
     "public-files.json",
     "CHANGELOG.md"

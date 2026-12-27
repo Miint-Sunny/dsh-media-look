@@ -13,7 +13,7 @@ import Schema from '@deepseek-ai/schemastery'
 import { MemoryStore } from '../../test/support/memory-store.js'
 import { nextCall } from './fixtures/tool-call.js'
 
-const options = { timeout: 20000, skip: !existsSync('/opt/homebrew/bin/ffmpeg') }
+const options = { timeout: 180000, skip: !existsSync('/opt/homebrew/bin/ffmpeg') }
 const url = 'https://www.bilibili.com/video/BVsynthetic/?p=1&spm_id_from=fixture'
 const zoom = target => ({ target, at: '0:00-0:01' })
 const find = target => ({ target, query: '0:00' })
@@ -167,7 +167,7 @@ for (const state of ['changed', 'downloading']) {
 }
 
 /** 按条件重复 look 直到不再是后台运行中，期限按时间算，不按次数赌。 */
-async function lookUntilSettled(service, timeoutMs = 15000) {
+async function lookUntilSettled(service, timeoutMs = 120000) {
   const deadline = Date.now() + timeoutMs
   for (;;) {
     const result = await service.look({ target: url })

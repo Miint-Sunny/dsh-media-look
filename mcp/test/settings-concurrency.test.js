@@ -59,7 +59,7 @@ async function peer(t, dir, separateProcess, hold = false) {
 
 for (const separate of [false, true]) {
   const name = separate ? '跨进程' : '同进程'
-  test(name + '两个页面同时保存：旧版本冲突，不覆盖已开启的仅本地处理', { timeout: 15000 }, async t => {
+  test(name + '两个页面同时保存：旧版本冲突，不覆盖已开启的仅本地处理', { timeout: 120000 }, async t => {
     const h = await fixture(t), first = await peer(t, h.dir, separate, true), second = await peer(t, h.dir, separate)
     const a = first.invoke('save', { version: h.version, changes: { offlineOnly: true } })
     await first.holding
@@ -73,7 +73,7 @@ for (const separate of [false, true]) {
     assert.deepEqual(JSON.parse(await readFile(h.file + '.prev', 'utf8')), h.initial)
   })
 
-  test(name + '保存后拒绝来自旧页面的恢复，主文件和上一版保持对应', { timeout: 15000 }, async t => {
+  test(name + '保存后拒绝来自旧页面的恢复，主文件和上一版保持对应', { timeout: 120000 }, async t => {
     const h = await fixture(t), first = await peer(t, h.dir, separate, true), second = await peer(t, h.dir, separate)
     const a = first.invoke('save', { version: h.version, changes: { offlineOnly: true } })
     await first.holding

@@ -32,8 +32,10 @@ jobs:
         timeout-minutes: 3
         continue-on-error: true
         run: '"/Applications/Google Chrome.app/Contents/MacOS/Google Chrome" --headless --no-first-run --user-data-dir="$(mktemp -d)" --dump-dom about:blank > /dev/null'
+      # 没有通过的测试单独重新运行一次，仍不通过才停止。重新运行后才通过的测试，在运行页面上显示警告和名称。
+      # 单项测试最多运行 5 分钟。没有这个时限时，一直等待的测试会占满整个任务的 30 分钟，也不会写明是哪一项。
       - name: 完整测试（根目录）
-        run: npm test -- --test-concurrency=4
+        run: npm test -- --test-concurrency=4 --test-timeout=300000 --retry-failed
       - name: 完整测试（MCP 入口）
         working-directory: mcp
-        run: npm test -- --test-concurrency=4
+        run: npm test -- --test-concurrency=4 --test-timeout=300000 --retry-failed

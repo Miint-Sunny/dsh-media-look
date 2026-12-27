@@ -35,6 +35,14 @@ const lastSegment = url => new URL(url).pathname.split('/').at(-1)
 const page = (html, url, status = 200, navigations = [url]) => ({ status, url, html, title: '', notes: [], navigations })
 const reasonOf = error => error.attempts?.[0]?.reason
 const deferred = () => { let resolve; const promise = new Promise(done => { resolve = done }); return { promise, resolve } }
+/** 等到条件成立；期限只用于不一直等下去。 */
+async function until(check) {
+  const deadline = Date.now() + 20000
+  while (!check()) {
+    assert.ok(Date.now() < deadline, '等待超过 20 秒')
+    await sleep(5)
+  }
+}
 const MODEL_RISK = `风险声明（请告知用户）：${SOCIAL_RISK}`, CARD_RISK = `风险声明：${SOCIAL_RISK}`
 const DAY = 86400000
 const VISITOR = 'https://visitor.passport.weibo.cn/visitor/visitor?entry=sinawap&a=enter'
@@ -803,7 +811,7 @@ test('同一网站同时只读取一条：并发的读取排队，前一条结�
   const second = s.read('https://m.weibo.cn/detail/5200000000000002', { signal: cancel.signal })
   const third = s.read('https://m.weibo.cn/detail/5200000000000003')
   const other = s.read(NOTE_URL)
-  await sleep(20)
+  await until(() => opened.length >= 2)
   // 两个网站各打开了一页，先后不定；微博的第二、三条在排队。
   assert.deepEqual([...opened].sort(), ['https://m.weibo.cn/detail/5200000000000001', NOTE_URL].sort())
   cancel.abort(new Error('已取消'))
@@ -812,7 +820,7 @@ test('同一网站同时只读取一条：并发的读取排队，前一条结�
   await other
   gates[opened.indexOf('https://m.weibo.cn/detail/5200000000000001')].resolve()
   await first
-  await sleep(20)
+  await until(() => opened.length >= 3)
   assert.deepEqual(opened.slice(2), ['https://m.weibo.cn/detail/5200000000000003'])
   gates[2].resolve()
   await third
@@ -839,7 +847,7 @@ test('两个读取器（两个进程）共用数据目录里的记录和文件�
 })
 
 /** 网页层加假的读取阶梯，外面套上服务层：看风险声明、截图和导出。blocked 是假的网站一级停止记录查询，render 是截图用的假浏览器。 */
-async function webSetup({ read, social = { enabled: true, sites: ['weibo'] }, get, blocked = async () => {}, challenged = async () => {}, render, waitMs = 30000 } = {}) {
+async function webSetup({ read, social = { enabled: true, sites: ['weibo'] }, get, blocked = async () => {}, challenged = async () => {}, render, waitMs = 30000, jobs = createJobs({ keepMs: 60000 }) } = {}) {
   const dir = await realpath(await tempDir('media-look-social-web-'))
   const config = createConfig(Schema).resolveConfig({ deniedPaths: [], web: { social, cookies: [{ hosts: ['weibo.cn'], file: '/fixture/weibo.cookies' }] } })
   const records = new Map(), reads = [], renders = [], checks = []
@@ -848,7 +856,7 @@ async function webSetup({ read, social = { enabled: true, sites: ['weibo'] }, ge
   const io = { root: dir, async saveArtifact(hash, name, bytes) { const path = join(dir, `${hash}-${name}`); await writeFile(path, bytes); return path } }
   const reader = { challenged, async blocked(site) { checks.push(site); return blocked(site) } }
   const web = createWeb({ config, ladder, fetcher: { async get(url, options) { if (!get) throw Error('不应请求'); return get(url, options) } }, chrome, social: reader, cache: { async get(key) { return records.get(key) }, async put(key, value) { records.set(key, structuredClone(value)) } }, io, sharp, run: async () => { throw Error('不应运行') }, tmpDir: join(dir, 'tmp') })
-  const service = createLookService({ config, sharp, run: async () => { throw Error('不应运行') }, jobs: createJobs({ keepMs: 60000 }), tmpDir: dir, waitMs, web })
+  const service = createLookService({ config, sharp, run: async () => { throw Error('不应运行') }, jobs, tmpDir: dir, waitMs, web })
   return { dir, config, web, service, reads, renders, checks, records }
 }
 const weiboRecord = () => {
@@ -915,7 +923,10 @@ test('风险声明在交出结果或报错时才记成已给：第一次调用�
 test('「进行中」时每次都给风险声明、不记成已给：后台做完以后，同一会话第一次交出的完成结果仍然带声明，之后不再给', async () => {
   const record = weiboRecord()
   const gate = deferred()
-  const s = await webSetup({ read: async () => { await gate.promise; return record }, waitMs: 20 })
+  // 前两次调用只等 20 毫秒就回「进行中」；后台做完以后的调用要读到完成的结果，改为等到做完。
+  const jobs = createJobs({ keepMs: 60000 })
+  let waitMs = 20
+  const s = await webSetup({ read: async () => { await gate.promise; return record }, jobs: { ...jobs, run: (key, task, options) => jobs.run(key, task, { ...options, waitMs }) } })
   for (let round = 0; round < 2; round++) {
     const waiting = await s.service.look({ target: WEIBO_POST }, session('session-pending'))
     assert.equal(waiting.kind, 'pending')
@@ -923,7 +934,8 @@ test('「进行中」时每次都给风险声明、不记成已给：后台做�
     assert.deepEqual(waiting.ui.notes, [CARD_RISK])
   }
   gate.resolve()
-  await sleep(100)
+  await until(() => !jobs.busy())
+  waitMs = 60000
   // 任务键不同的调用读到后台做完的结果：这是第一次交出完成的结果，带声明。
   const about = await s.service.look({ target: WEIBO_POST, about: '潮汐' }, session('session-pending'))
   assert.equal(about.kind, 'web')
@@ -1131,7 +1143,7 @@ test('HTTP 500 登录提示临界长度保留空节点和隐藏节点的分隔�
 test('笔记慢任务各入口的进行中提示不回显分享参数', async () => {
   const gate = deferred()
   const w = await webSetup({ waitMs: 2, read: async () => { await gate.promise; return weiboRecord() } })
-  const keep = setTimeout(() => gate.resolve(), 2000)
+  const keep = setTimeout(() => gate.resolve(), 20000)
   try {
     for (const [op, args] of [['look', {}], ['zoom', { at: 'sec1' }], ['find', { query: '记录' }], ['fetch', {}]]) {
       const result = await w.service[op]({ target: NOTE_URL, ...args })

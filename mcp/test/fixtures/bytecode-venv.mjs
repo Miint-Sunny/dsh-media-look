@@ -11,7 +11,7 @@ const env = { PATH: '/usr/bin:/bin', LANG: 'en_US.UTF-8' }
 export function bytecodePython() {
   if (process.platform === 'win32') return
   for (const python of candidates) {
-    const probe = spawnSync(python, ['-I', '-c', 'import sys;print(sys.flags.dont_write_bytecode)'], { encoding: 'utf8', timeout: 20000, env })
+    const probe = spawnSync(python, ['-I', '-c', 'import sys;print(sys.flags.dont_write_bytecode)'], { encoding: 'utf8', timeout: 60000, env })
     if (probe.status === 0 && probe.stdout.trim() === '0') return python
   }
 }

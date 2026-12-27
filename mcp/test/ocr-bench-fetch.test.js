@@ -199,7 +199,7 @@ function runPython(mode, url, port, proxy = '') {
     let stdout = '', stderr = ''
     child.stdout.setEncoding('utf8').on('data', chunk => { stdout += chunk })
     child.stderr.setEncoding('utf8').on('data', chunk => { stderr += chunk })
-    const timer = setTimeout(() => child.kill('SIGKILL'), 5000)
+    const timer = setTimeout(() => child.kill('SIGKILL'), 60000)
     child.once('error', error => { clearTimeout(timer); reject(error) })
     child.once('close', (status, signal) => {
       clearTimeout(timer)
@@ -208,7 +208,7 @@ function runPython(mode, url, port, proxy = '') {
   })
 }
 
-test('样张下载首次请求前也拒绝直接使用回环或内网地址', { timeout: 10000 }, async t => {
+test('样张下载首次请求前也拒绝直接使用回环或内网地址', { timeout: 90000 }, async t => {
   let hits = 0
   const server = createHttpServer((request, response) => {
     hits++
@@ -227,7 +227,7 @@ test('样张下载首次请求前也拒绝直接使用回环或内网地址', { 
   assert.match(parsed.results[1].message, /公网地址/)
 })
 
-test('样张 HTTPS 代理通过 CONNECT 连接到已校验并固定的目标 IP', { timeout: 10000 }, async t => {
+test('样张 HTTPS 代理通过 CONNECT 连接到已校验并固定的目标 IP', { timeout: 90000 }, async t => {
   const tunnels = []
   const proxy = createTcpServer(socket => {
     let buffer = '', replied = false
@@ -253,7 +253,7 @@ test('样张 HTTPS 代理通过 CONNECT 连接到已校验并固定的目标 IP'
   assert.equal(parsed.proxySystemResolution, '203.0.113.10', '系统解析指向另一地址，连接仍应使用已校验的代理 DNS 答案')
 })
 
-test('代理通过 HTTPS 下载 IPv6 目标时 CONNECT authority 保留完整地址和端口', { timeout: 10000 }, async t => {
+test('代理通过 HTTPS 下载 IPv6 目标时 CONNECT authority 保留完整地址和端口', { timeout: 90000 }, async t => {
   const requests = [], connectHeaders = []
   const proxy = createTcpServer(socket => {
     let phase = 'connect', buffer = ''
@@ -286,7 +286,7 @@ test('代理通过 HTTPS 下载 IPv6 目标时 CONNECT authority 保留完整地
   assert.deepEqual(JSON.parse(result.stdout).result, { bytes: 7 })
 })
 
-test('没有协议头的 HTTPS_PROXY 按明文 HTTP CONNECT 使用', { timeout: 10000 }, async t => {
+test('没有协议头的 HTTPS_PROXY 按明文 HTTP CONNECT 使用', { timeout: 90000 }, async t => {
   const requests = []
   const proxy = createTcpServer(socket => {
     let buffer = ''
@@ -311,7 +311,7 @@ test('没有协议头的 HTTPS_PROXY 按明文 HTTP CONNECT 使用', { timeout: 
   assert.deepEqual(requests, ['CONNECT 8.8.8.8:443 HTTP/1.1'])
 })
 
-test('首跳按已校验 DNS 地址连接；普通与 Range 请求都拒绝不安全重定向', { timeout: 10000 }, async t => {
+test('首跳按已校验 DNS 地址连接；普通与 Range 请求都拒绝不安全重定向', { timeout: 90000 }, async t => {
   let privateHits = 0
   const requests = []
   const privateServer = createHttpServer((request, response) => {

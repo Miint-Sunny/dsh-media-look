@@ -121,13 +121,19 @@ test('复用媒体快照时路由等待不占用下一阶段的内容锁租约',
   const { createAv } = await import('../lib/look/av.js')
   const { lens } = fixture()
   const dir = await tempDir('look-content-lease-')
-  const config = resolveConfig({ cache: { dir, lockSeconds: 1 } })
+  // 路由等待期间让已经设下的租约到期：此时持有内容锁的话会被中止。租约时长取别处没有用到的值。
+  const leaseSeconds = 617, leases = [], real = globalThis.setTimeout
+  t.mock.method(globalThis, 'setTimeout', (callback, ms, ...args) => {
+    if (ms === leaseSeconds * 1000) leases.push(callback)
+    return real(callback, ms, ...args)
+  })
+  const config = resolveConfig({ cache: { dir, lockSeconds: leaseSeconds } })
   const io = createIo(config)
   await io.initialize()
   lens.io.withLock = io.withLock
   const environment = {
     power: async () => 'battery',
-    online: async () => { await new Promise(done => setTimeout(done, 1150)); return false },
+    online: async () => { for (const expire of leases) expire(); return false },
   }
   const av = createAv({ config, media: lens, environment, platform: 'darwin' })
   const result = await av.find({ realPath: '/work/a.wav' }, '开场', { target: 'a.wav' }, { cwd: '/work' })

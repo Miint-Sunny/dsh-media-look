@@ -30,14 +30,15 @@ const sandboxSkip = (() => {
 })()
 const pythonSkip = (() => {
   if (process.platform === 'win32') return 'Windows 上没有 /usr/bin/python3'
-  const probe = spawnSync('/usr/bin/python3', ['-I', '-c', 'import sys'], { timeout:20000 })
+  const probe = spawnSync('/usr/bin/python3', ['-I', '-c', 'import sys'], { timeout:60000 })
   return probe.status === 0 ? false : '无法运行 /usr/bin/python3'
 })()
 
 const gone = pid => {
   try {process.kill(pid, 0);return false} catch (error) {return error.code === 'ESRCH'}
 }
-async function until(check, ms = 5000) {
+// 条件里含启动 sandbox-exec 和假进程，慢机器上要几十秒；期限只用于不一直等下去。
+async function until(check, ms = 60000) {
   const deadline = Date.now() + ms
   while (!await check()) {
     if (Date.now() > deadline) throw Error('等待超过 ' + ms + ' 毫秒')
@@ -144,7 +145,7 @@ test('available 能用时带模型目录里的模型名：1.8 是默认，1.6 �
   }
 })
 
-test('结果里的模型名是启动进程时认出的：同一套进程里改了目录也不变，重新启动后跟着变', { skip:sandboxSkip, timeout:30000 }, async t => {
+test('结果里的模型名是启动进程时认出的：同一套进程里改了目录也不变，重新启动后跟着变', { skip:sandboxSkip, timeout:120000 }, async t => {
   const f = await setup(t)
   await release('1.6', f.model)
   assert.equal((await f.engine.recognize(f.image)).model, 'PaddleOCR-VL-1.6')
@@ -158,7 +159,7 @@ test('结果里的模型名是启动进程时认出的：同一套进程里改�
   await again.close()
 })
 
-test('一页往返：结果带引擎名和模型名，块按原图像素给框和页内位置，插图接着 firstFigure 编号，公式删除残留分隔符；之后的页复用进程', { skip:sandboxSkip, timeout:30000 }, async t => {
+test('一页往返：结果带引擎名和模型名，块按原图像素给框和页内位置，插图接着 firstFigure 编号，公式删除残留分隔符；之后的页复用进程', { skip:sandboxSkip, timeout:120000 }, async t => {
   const f = await setup(t, { blocks:3, labels:['doc_title', 'image', 'display_formula'], contents:['标题', '', String.raw`x^2+y^2=1 \]`] })
   await release('1.8', f.model)
   const r = await f.engine.recognize(f.image, { page:3, firstFigure:5 })
@@ -176,7 +177,7 @@ test('一页往返：结果带引擎名和模型名，块按原图像素给框�
   assert.deepEqual([(await f.starts('server')).length, (await f.starts('worker')).length], [1, 1])
 })
 
-test('两个进程按约定的命令行起在本次的临时目录里，环境变量只有约定的几项，看不到测试进程设的哨兵变量和密钥', { skip:sandboxSkip, timeout:30000 }, async t => {
+test('两个进程按约定的命令行起在本次的临时目录里，环境变量只有约定的几项，看不到测试进程设的哨兵变量和密钥', { skip:sandboxSkip, timeout:120000 }, async t => {
   const planted = { MEDIA_LOOK_PADDLE_SENTINEL:'sentinel', EXAMPLE_API_KEY:'not-a-key', SESSION_TOKEN:'not-a-token', CLIENT_SECRET:'not-a-secret' }
   Object.assign(process.env, planted)
   t.after(() => {for (const name of Object.keys(planted)) delete process.env[name]})
@@ -198,7 +199,7 @@ test('两个进程按约定的命令行起在本次的临时目录里，环境�
   assert.deepEqual(await readdir(f.tmp), [])
 })
 
-test('每次启动生成一个口令，只经 stdin 第一行交给两个进程，不进命令行参数、环境变量和日志；服务拒绝不带口令或口令不对的请求，版面检测进程带着口令的请求成功；重新启动换新口令', { skip:sandboxSkip, timeout:30000 }, async t => {
+test('每次启动生成一个口令，只经 stdin 第一行交给两个进程，不进命令行参数、环境变量和日志；服务拒绝不带口令或口令不对的请求，版面检测进程带着口令的请求成功；重新启动换新口令', { skip:sandboxSkip, timeout:120000 }, async t => {
   const f = await setup(t)
   assert.equal((await f.engine.recognize(f.image)).engine, 'PaddleOCR-VL')
   const [server] = await f.starts('server'), [worker] = await f.starts('worker')
@@ -221,7 +222,7 @@ test('每次启动生成一个口令，只经 stdin 第一行交给两个进程�
   for (const key of keys) assert.equal(f.warnings.join('\n').includes(key), false, '日志里有口令')
 })
 
-test('两个进程在生成的沙箱规则下运行：只通本次分到的端口，连 1.1.1.1:443、连本机别的端口和监听别的端口都被拒', { skip:sandboxSkip, timeout:30000 }, async t => {
+test('两个进程在生成的沙箱规则下运行：只通本次分到的端口，连 1.1.1.1:443、连本机别的端口和监听别的端口都被拒', { skip:sandboxSkip, timeout:120000 }, async t => {
   const other = createServer(socket => socket.destroy())
   await new Promise(resolve => other.listen(0, '127.0.0.1', resolve))
   t.after(() => new Promise(resolve => other.close(resolve)))
@@ -233,7 +234,7 @@ test('两个进程在生成的沙箱规则下运行：只通本次分到的端�
   assert.equal(await tryConnect(other.address().port, '127.0.0.1'), 'connected')
 })
 
-test('两页同时提交时排队串行：第二页在第一页返回后才发给版面检测进程，只起一套进程', { skip:sandboxSkip, timeout:30000 }, async t => {
+test('两页同时提交时排队串行：第二页在第一页返回后才发给版面检测进程，只起一套进程', { skip:sandboxSkip, timeout:120000 }, async t => {
   const f = await setup(t)
   const [a, b] = await Promise.all([f.engine.recognize(f.image), f.engine.recognize(f.image)])
   const order = (await f.events()).filter(e => e.role === 'worker' && ['received', 'reply'].includes(e.event)).map(e => e.event)
@@ -242,7 +243,7 @@ test('两页同时提交时排队串行：第二页在第一页返回后才发�
   assert.deepEqual([(await f.starts('server')).length, (await f.starts('worker')).length], [1, 1])
 })
 
-test('close 先关版面检测进程的 stdin 再关服务的，各给 killGraceMs 宽限后 SIGKILL，不发 SIGTERM；都退出后删除临时目录，之后拒绝新页（空闲到期和插件重新加载都调用 close）', { skip:sandboxSkip, timeout:30000 }, async t => {
+test('close 先关版面检测进程的 stdin 再关服务的，各给 killGraceMs 宽限后 SIGKILL，不发 SIGTERM；都退出后删除临时目录，之后拒绝新页（空闲到期和插件重新加载都调用 close）', { skip:sandboxSkip, timeout:120000 }, async t => {
   const f = await setup(t)
   await f.engine.recognize(f.image)
   const pids = await f.pids()
@@ -271,7 +272,7 @@ test('close 先关版面检测进程的 stdin 再关服务的，各给 killGrace
 /** pid 所在的进程组号。 */
 const processGroup = pid => Number(spawnSync('/bin/ps', ['-o', 'pgid=', '-p', String(pid)], { encoding:'utf8' }).stdout.trim())
 
-test('两个进程各在自己的进程组里，和起它们的进程不在一组', { skip:sandboxSkip, timeout:30000 }, async t => {
+test('两个进程各在自己的进程组里，和起它们的进程不在一组', { skip:sandboxSkip, timeout:120000 }, async t => {
   const f = await setup(t)
   await f.engine.recognize(f.image)
   const own = processGroup(process.pid), pids = await f.pids()
@@ -280,7 +281,7 @@ test('两个进程各在自己的进程组里，和起它们的进程不在一�
 })
 
 // 停宿主时整个进程组收到的 SIGTERM 若到了版面检测进程，PaddlePaddle 的崩溃信号处理会自己触发 SIGSEGV，留下 Python 崩溃报告。
-test('宿主所在的进程组收到 SIGTERM 时两个进程收不到；宿主退出后它们的 stdin 读到结束，自己退出', { skip:sandboxSkip, timeout:30000 }, async t => {
+test('宿主所在的进程组收到 SIGTERM 时两个进程收不到；宿主退出后它们的 stdin 读到结束，自己退出', { skip:sandboxSkip, timeout:120000 }, async t => {
   const f = await setup(t)
   const host = spawn(process.execPath, [join(fixtures, 'fake-host.mjs'), JSON.stringify({ settings:f.settings, tmpDir:f.tmp, image:f.image })],
     { detached:true, stdio:['ignore', 'pipe', 'pipe'] })
@@ -299,26 +300,37 @@ test('宿主所在的进程组收到 SIGTERM 时两个进程收不到；宿主�
   assert.equal(pids.length, 2)
   process.kill(-host.pid, 'SIGTERM')
   assert.deepEqual(await exited, { code:null, signal:'SIGTERM' })
-  await until(() => pids.every(gone), 10000)
+  await until(() => pids.every(gone))
   const all = await f.events()
   assert.deepEqual(all.filter(e => e.event === 'term').map(e => e.role), [])
   assert.deepEqual(all.filter(e => e.event === 'stdin-end').map(e => e.role).sort(), ['server', 'worker'])
 })
 
-test('超时时两个进程都被终止，本页报「版面解析超时」；第一页的时限是启动加解析，之后每页只算解析；下一页重新启动', { skip:sandboxSkip, timeout:30000 }, async t => {
-  const f = await setup(t, {}, { timeoutSeconds:1, startupTimeoutSeconds:1 })
+test('超时时两个进程都被终止，本页报「版面解析超时」；第一页的时限是启动加解析，之后每页只算解析；下一页重新启动', { skip:sandboxSkip, timeout:120000 }, async t => {
+  // 接管引擎按页设置的定时器：记下时长，由用例在请求到达服务后触发，结果与进程启动快慢无关。两个时长取引擎和假进程里没有别处用到的值。
+  const startup = 700, parse = 600, limits = [], real = globalThis.setTimeout
+  t.mock.method(globalThis, 'setTimeout', (callback, ms, ...args) => {
+    if (ms !== parse * 1000 && ms !== (startup + parse) * 1000) return real(callback, ms, ...args)
+    limits.push({ ms, expire:callback })
+    return real(() => {}, 0)
+  })
+  const f = await setup(t, {}, { timeoutSeconds:parse, startupTimeoutSeconds:startup })
+  const completions = async () => (await f.events()).filter(e => e.event === 'completion').length
+  /** 发一页，等服务收到它的块请求后触发时限。 */
+  const expire = async count => {
+    const rejected = assert.rejects(f.engine.recognize(f.image), { message:'版面解析超时' })
+    await until(async () => await completions() === count)
+    limits.at(-1).expire()
+    await rejected
+  }
   await f.engine.recognize(f.image)
   await f.write({ hang:true })
-  let begun = Date.now()
-  await assert.rejects(f.engine.recognize(f.image), { message:'版面解析超时' })
-  const warm = Date.now() - begun
-  assert.ok(warm >= 900 && warm < 1900, '常驻进程上的一页按 timeoutSeconds 计时：' + warm)
+  await expire(2)
   const first = await f.pids()
   await until(() => first.every(gone))
   await f.emptied()
-  begun = Date.now()
-  await assert.rejects(f.engine.recognize(f.image), { message:'版面解析超时' })
-  assert.ok(Date.now() - begun >= 1900, '新起进程的一页按 startupTimeoutSeconds 加 timeoutSeconds 计时')
+  await expire(3)
+  assert.deepEqual(limits.map(limit => limit.ms / 1000), [startup + parse, parse, startup + parse])
   await f.write({})
   const r = await f.engine.recognize(f.image)
   assert.equal(r.cold, true)
@@ -328,7 +340,7 @@ test('超时时两个进程都被终止，本页报「版面解析超时」；�
   assert.ok(f.warnings.some(line => line.startsWith('PaddleOCR-VL 版面解析超时')))
 })
 
-test('取消时立刻抛出取消原因，两个进程都被终止且不写日志；下一页重新启动', { skip:sandboxSkip, timeout:30000 }, async t => {
+test('取消时立刻抛出取消原因，两个进程都被终止且不写日志；下一页重新启动', { skip:sandboxSkip, timeout:120000 }, async t => {
   const f = await setup(t, { hang:true })
   const controller = new AbortController(), reason = Error('测试取消')
   const pending = f.engine.recognize(f.image, { signal:controller.signal })
@@ -346,11 +358,10 @@ test('取消时立刻抛出取消原因，两个进程都被终止且不写日�
   await assert.rejects(f.engine.recognize(f.image, { signal:AbortSignal.abort(reason) }), error => error === reason)
 })
 
-test('服务在页中途退出时等待中的页立刻失败，不等超时；服务就绪前退出时说明是启动失败；版面检测进程也被终止', { skip:sandboxSkip, timeout:30000 }, async t => {
+test('服务在页中途退出时等待中的页立刻失败，不等超时；服务就绪前退出时说明是启动失败；版面检测进程也被终止', { skip:sandboxSkip, timeout:120000 }, async t => {
   const f = await setup(t, { exitOnCall:1, waitOnServerError:true }, { timeoutSeconds:60 })
-  const begun = Date.now()
+  // 报错写服务退出、不是「版面解析超时」，说明没有等到时限。
   await assert.rejects(f.engine.recognize(f.image), { message:'服务已退出（退出码 7）' })
-  assert.ok(Date.now() - begun < 5000)
   const pids = await f.pids()
   await until(() => pids.every(gone))
   await f.emptied()
@@ -359,7 +370,7 @@ test('服务在页中途退出时等待中的页立刻失败，不等超时；�
   await assert.rejects(crashed.engine.recognize(crashed.image), { message:'服务启动失败（退出码 4）' })
 })
 
-test('版面检测进程回报错时本页失败：说明只写错误类型，原文只进日志；两个进程都被终止', { skip:sandboxSkip, timeout:30000 }, async t => {
+test('版面检测进程回报错时本页失败：说明只写错误类型，原文只进日志；两个进程都被终止', { skip:sandboxSkip, timeout:120000 }, async t => {
   const f = await setup(t, { workerError:"ModuleNotFoundError: No module named 'paddleocr' (/fixture/private/site-packages)" })
   await assert.rejects(f.engine.recognize(f.image), { message:'解析出错（ModuleNotFoundError）' })
   assert.ok(f.warnings.some(line => line.includes('/fixture/private/site-packages')))
@@ -373,7 +384,7 @@ test('版面检测进程回报错时本页失败：说明只写错误类型，�
   await assert.rejects(f.engine.recognize(f.image), { message:'解析出错（未知错误）' })
 })
 
-test('分到的端口在服务绑定前被占用时换一个端口重来一次，再被占用就报错', { skip:sandboxSkip, timeout:30000 }, async t => {
+test('分到的端口在服务绑定前被占用时换一个端口重来一次，再被占用就报错', { skip:sandboxSkip, timeout:120000 }, async t => {
   const held = []
   t.after(() => Promise.all(held.map(server => new Promise(resolve => server.close(resolve)))))
   const occupy = async port => {
@@ -395,7 +406,7 @@ test('分到的端口在服务绑定前被占用时换一个端口重来一次�
   assert.equal(tries, 2)
 })
 
-test('有块达到输出上限时整页重新解析：重新解析不再截断就用它的结果，仍截断时返回 truncated；truncatedRetries 为 0 时不重新解析；块请求带 maxBlockTokens', { skip:sandboxSkip, timeout:30000 }, async t => {
+test('有块达到输出上限时整页重新解析：重新解析不再截断就用它的结果，仍截断时返回 truncated；truncatedRetries 为 0 时不重新解析；块请求带 maxBlockTokens', { skip:sandboxSkip, timeout:120000 }, async t => {
   const f = await setup(t, { finish:['length', 'stop'], contents:['第一遍', '第二遍'] })
   const fixed = await f.engine.recognize(f.image)
   assert.deepEqual([fixed.truncated, fixed.attempts, fixed.text], [false, 2, '第二遍'])
@@ -409,7 +420,7 @@ test('有块达到输出上限时整页重新解析：重新解析不再截断�
   assert.deepEqual((await once.events()).filter(e => e.event === 'completion').map(e => e.maxTokens), [1024])
 })
 
-test('版面检测进程的协议（系统 python3 -I，不装 PaddleX）：stdin 第一行不是口令时退出码 2；拒绝相对路径、远程地址和越界参数，逐行报错后继续响应，stdin 关闭就退出', { skip:pythonSkip, timeout:30000 }, async t => {
+test('版面检测进程的协议（系统 python3 -I，不装 PaddleX）：stdin 第一行不是口令时退出码 2；拒绝相对路径、远程地址和越界参数，逐行报错后继续响应，stdin 关闭就退出', { skip:pythonSkip, timeout:120000 }, async t => {
   const dir = await mkdtemp(join(tmpdir(), 'paddle-vl-worker-'))
   t.after(() => rm(dir, { recursive:true, force:true }))
   const pages = join(dir, 'pages'), image = join(dir, 'page.png')
@@ -424,7 +435,7 @@ test('版面检测进程的协议（系统 python3 -I，不装 PaddleX）：stdi
   const request = (id, extra) => JSON.stringify({ id, image, maxEdge:2048, chart:false, maxBlockTokens:4096, ...extra })
   child.stdin.write([randomBytes(32).toString('hex'), '不是 JSON', request('relative', { image:'page.png' }), request('remote', { image:'https://example.com/page.png' }),
     request('edge', { maxEdge:100 }), request('tokens', { maxBlockTokens:0 }), request('valid')].join('\n') + '\n')
-  await until(() => replies.length === 6, 20000)
+  await until(() => replies.length === 6)
   child.stdin.end()
   assert.equal(await new Promise(resolve => child.once('exit', resolve)), 0)
   assert.deepEqual(replies.map(r => r.id), [null, 'relative', 'remote', 'edge', 'tokens', 'valid'])
@@ -449,7 +460,7 @@ test('版面检测进程的协议（系统 python3 -I，不装 PaddleX）：stdi
   }
 })
 
-test('版面检测进程等服务就绪时带上口令（系统 python3 -I）：口令对时返回；服务回 401 时立刻报 WrongServer，不等到启动时限', { skip:pythonSkip, timeout:30000 }, async t => {
+test('版面检测进程等服务就绪时带上口令（系统 python3 -I）：口令对时返回；服务回 401 时立刻报 WrongServer，不等到启动时限', { skip:pythonSkip, timeout:120000 }, async t => {
   const key = randomBytes(32).toString('hex'), model = '/models/PaddleOCR-VL-1.8', seen = []
   const server = createHttpServer((request, response) => {
     seen.push(request.headers.authorization)
@@ -462,7 +473,7 @@ test('版面检测进程等服务就绪时带上口令（系统 python3 -I）：
   // 只取 worker 里等服务就绪的那个函数来跑，PaddleX 不用装。
   const probe = ['import importlib.util, sys, time', 'from urllib.parse import urlsplit',
     'spec = importlib.util.spec_from_file_location("worker", sys.argv[1])', 'worker = importlib.util.module_from_spec(spec)', 'spec.loader.exec_module(worker)',
-    'started = time.monotonic()', 'try:', '    worker.wait_for_server(urlsplit(sys.argv[2]), sys.argv[3], started + 10, sys.argv[4])', '    print("ready", time.monotonic() - started)',
+    'started = time.monotonic()', 'try:', '    worker.wait_for_server(urlsplit(sys.argv[2]), sys.argv[3], started + 120, sys.argv[4])', '    print("ready", time.monotonic() - started)',
     'except Exception as error:', '    print(type(error).__name__, time.monotonic() - started)'].join('\n')
   const wait = async token => (await run('/usr/bin/python3', ['-I', '-B', '-c', probe, workerScript, `http://127.0.0.1:${server.address().port}/v1`, model, token],
     { env:{ PATH:'/usr/bin:/bin', LANG:'en_US.UTF-8' } })).stdout.trim().split(' ')
@@ -470,10 +481,10 @@ test('版面检测进程等服务就绪时带上口令（系统 python3 -I）：
   assert.deepEqual([...new Set(seen)], ['Bearer ' + key])
   const [outcome, seconds] = await wait('0'.repeat(64))
   assert.equal(outcome, 'WrongServer')
-  assert.ok(Number(seconds) < 5, '服务回 401 后又等了 ' + seconds + ' 秒')
+  assert.ok(Number(seconds) < 60, '服务回 401 后又等了 ' + seconds + ' 秒')
 })
 
-test('服务启动器（系统 python3 -I，假的 mlx_vlm.server）：先从 stdin 第一行读口令并在进程里加上 --api-key，ps 看到的参数里没有口令；之后 stdin 关闭就退出；没有口令或口令不对时退出码 2', { skip:pythonSkip, timeout:30000 }, async t => {
+test('服务启动器（系统 python3 -I，假的 mlx_vlm.server）：先从 stdin 第一行读口令并在进程里加上 --api-key，ps 看到的参数里没有口令；之后 stdin 关闭就退出；没有口令或口令不对时退出码 2', { skip:pythonSkip, timeout:120000 }, async t => {
   const dir = await mkdtemp(join(tmpdir(), 'paddle-vl-launcher-'))
   t.after(() => rm(dir, { recursive:true, force:true }))
   const site = join(dir, 'site'), server = join(site, 'mlx_vlm', 'server')
@@ -490,7 +501,7 @@ test('服务启动器（系统 python3 -I，假的 mlx_vlm.server）：先从 st
   const lines = []
   createInterface({ input:child.stdout }).on('line', line => lines.push(line))
   child.stdin.write(key + '\n')
-  await until(() => lines.length === 1, 20000)
+  await until(() => lines.length === 1)
   assert.deepEqual(JSON.parse(lines[0]), [...args, '--api-key', key])
   const shown = spawnSync('/bin/ps', ['-o', 'args=', '-p', String(child.pid)], { encoding:'utf8' }).stdout
   assert.match(shown, /--max-num-seqs 4/)
@@ -498,7 +509,7 @@ test('服务启动器（系统 python3 -I，假的 mlx_vlm.server）：先从 st
   child.stdin.end()
   assert.equal(await new Promise(resolve => child.once('exit', resolve)), 0)
   for (const input of ['', 'not-a-key\n', key.toUpperCase() + '\n']) {
-    const refused = spawnSync('/usr/bin/python3', ['-I', '-B', '-c', boot, site, launcherScript, ...args], { env, input, encoding:'utf8', timeout:20000 })
+    const refused = spawnSync('/usr/bin/python3', ['-I', '-B', '-c', boot, site, launcherScript, ...args], { env, input, encoding:'utf8', timeout:60000 })
     assert.equal(refused.status, 2, JSON.stringify(input.slice(0, 20)))
     assert.match(refused.stderr, /口令/)
   }

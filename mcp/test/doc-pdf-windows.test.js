@@ -114,7 +114,7 @@ test('Windows 取消正在解析的 PDF 后等待解析进程退出', async t =>
   const options = await setup(t), pdfjsDir = await stalledParser(options.tmpDir), tracked = trackParser()
   const controller = new AbortController(), reason = Error('取消样张')
   t.after(() => controller.abort(reason))
-  const deadline = AbortSignal.timeout(5000)
+  const deadline = AbortSignal.timeout(60000)
   const parsed = createPdf({ ...options, pdfjsDir, run: tracked.run }).open(sample('mixed'), { signal: controller.signal })
   const rejected = assert.rejects(parsed, error => error === reason)
   while (!await stat(join(pdfjsDir, 'started')).catch(error => {
