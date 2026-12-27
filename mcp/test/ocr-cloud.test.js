@@ -18,7 +18,7 @@ async function fixture(t,respond,{limit=1,offlineOnly=false}={}) {
   const server=createServer(async(req,res)=>{
     const bytes=[];for await(const part of req)bytes.push(part)
     calls.push({url:req.url,key:req.headers['x-goog-api-key'],body:JSON.parse(Buffer.concat(bytes).toString())})
-    const [code,body]=respond(calls.length);res.writeHead(code,{'Content-Type':'application/json'});res.end(JSON.stringify(body))
+    const [code,body,headers]=respond(calls.length);res.writeHead(code,{'Content-Type':'application/json',...headers});res.end(JSON.stringify(body))
   })
   server.listen(0,'127.0.0.1');await once(server,'listening')
   t.after(()=>new Promise(done=>{server.closeAllConnections();server.close(done)}))
@@ -45,7 +45,7 @@ test('Gemini 收一页高分辨率图并返回归一化块、原图像素区域�
  await assert.rejects(f.ocr.recognize(f.image),/今日.*0\.02/);assert.equal(f.calls.length,1)
 })
 test('401、429、500 列出 HTTP 状态且不回显服务器返回的凭据，同一实例下次发送新 key',async t=>{
- const statuses=[401,429,500],f=await fixture(t,n=>[statuses[n-1],{error:'reflected-fixture-secret'}])
+ const statuses=[401,429,500],f=await fixture(t,n=>[statuses[n-1],{error:'reflected-fixture-secret'},{'Retry-After':'3600'}])
  for(const [i,status] of statuses.entries()){
    await f.key('fixture-rotation-'+i)
    await assert.rejects(f.ocr.recognize(f.image),e=>e.message.includes('HTTP '+status)&&!e.message.includes('fixture')&&e.estimatedCost.estimatedYuan===0.02)

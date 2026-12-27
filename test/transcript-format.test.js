@@ -67,6 +67,20 @@ test('英文底稿和字幕使用 verbatim 与 Speaker N 标签', () => {
   assert.doesNotMatch(result.srt, /S9|S3|model\/|chunk\//)
 })
 
+test('Gemini 转写中词间用空格的语言，底稿合段时句子之间也留空格；中文和日文不加', () => {
+  for (const [language, texts, expected] of [
+    ['ko', ['안녕하세요.', '반갑습니다.'], '안녕하세요. 반갑습니다.'],
+    ['de', ['Guten Tag.', 'Wie geht es?'], 'Guten Tag. Wie geht es?'],
+    ['ja', ['こんにちは。', '元気ですか？'], 'こんにちは。元気ですか？'],
+    ['zh', ['用的是 OK。', 'Then 继续。'], '用的是 OK。Then 继续。'],
+  ]) {
+    const source = manifest({ durationSec: 20 }, language, texts.map((text, i) => ({ start: i * 5, end: i * 5 + 5, text })))
+    source.transcript.engine = 'gemini'
+    const { transcript } = exportTimeline(source)
+    assert.ok(transcript.includes(`[00:00] ${expected}\n`), transcript)
+  }
+})
+
 test('缺失的说话人编号保持无标签，不占用新的公开编号', () => {
   const result = exportTimeline(manifest({ durationSec: 40 }, 'en', [
     { start: 0, end: 10, text: 'Alpha.', speaker: 'S9' },

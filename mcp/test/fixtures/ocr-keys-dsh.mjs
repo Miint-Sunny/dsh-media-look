@@ -62,6 +62,15 @@ const ctx = {
 }
 try {
   await apply(ctx, {})
+  if (process.env.REFUSED_TARGET) {
+    // 提供方拒绝密钥：只查看一次，把结果交给测试核对。
+    currentProviders = { google: { baseURL: `http://127.0.0.1:${port}/v1beta` } }
+    keyValues = { GOOGLE_API_KEY: 'host-refused' }
+    const data = await registry.get('look').execute({ target: process.env.REFUSED_TARGET, engine: 'gemini' }, { signal: new AbortController().signal })
+    for (const fn of dispose.reverse()) await fn?.()
+    process.stdout.write(JSON.stringify(data), () => process.exit(0))
+    await new Promise(() => {})
+  }
   const steps = [
     { providers: { xiaomi: { baseURL: `http://127.0.0.1:${port}/models-p1/v1` } }, keys: { XIAOMI_API_KEY: 'host-first' } },
     { providers: { 'xiaomi-token-plan-cn': {} }, keys: { XIAOMI_TOKEN_PLAN_CN_API_KEY: 'host-second' } },

@@ -13,7 +13,7 @@ test('未闭合对象的大 PDF 不阻塞目录元数据扫描',async t=>{
     import Schema from '@deepseek-ai/schemastery';
     import {createConfig} from ${JSON.stringify(new URL('../../lib/config.js',import.meta.url).href)};
     const config=createConfig(Schema).resolveConfig({});
-    const result=await createFolderViews({config}).lookFolder({realPath:process.argv[1]},{isDenied:async()=>false},{});
+    const result=await createFolderViews({config}).lookFolder({realPath:process.argv[1]},{denyFilter:async()=>async()=>false},{});
     console.log(JSON.stringify(result.material));`
   const child=spawnSync(process.execPath,['--input-type=module','-e',code,dir],{timeout:3000,encoding:'utf8'})
   assert.equal(child.error,undefined,'有界输入必须在子进程测试的安全期限内完成')

@@ -1,5 +1,37 @@
 # 更新说明 / Changelog
 
+## 0.4.2
+
+更新 DeepSeek Harness 到 0.4.0 之前，请先更新 media look，否则 DSH 会跳过它。DSH 插件和 MCP 入口都在使用的，请将两者都更新到 0.4.2，并重启仍在运行的会话。
+
+- **支持 DeepSeek Harness 0.4.0**：同一个版本也继续支持 0.3.0，可用的版本范围为 `>=0.3.0-rc.1 <0.5.0-0`。
+- **长视频打开更快**：超过 30 分钟的视频第一次查看时不再检测场景切换，改为均匀取帧。需要检测时，可以调大 `frames.sceneMaxMinutes`。
+- **处理期间不用排队**：视频正在转写时，按时间放大，或者用其他参数查看同一个视频，会先返回画面和已有的文字，不再等待 30 秒后报错。同一会话中参数完全相同的再次调用，仍会等待原来的任务完成。扫描件的不同页可以同时识别。
+- **云端转写更快**：录音分段转写，第一段成功后，其余分段可以同时提交，默认最多同时 3 段，可用 `asr.<引擎>.concurrency` 修改。每段的长度由首选引擎和备用引擎中较短的上限决定。使用默认设置自动选择 Gemini 时，录音超过 18 分钟才会同时提交，最多 2 段；调用时指定了德语、法语等由 Parakeet 备用的语言的，每段不超过 30 秒，较短的录音也会同时提交。提供方返回请求过多时会稍后重发，最多两次；密钥被拒绝时不再提交其余分段。上传前的询问和费用上限不变。
+- **读大文件时 DSH 不再停顿**：查看、放大和查找网页、Office 文档、电子书和大文本时，改在后台线程中解析，期间其他会话和界面照常响应，也可以随时取消。用 `look_fetch` 导出大文本和大表格时仍会短暂停顿，文件越大停顿越长。20 秒内识别不出正文范围的网页，会改为返回整页文字，并在结果中说明。
+- **文件夹和压缩包**：文件很多的文件夹和条目很多的 ZIP 打开更快。
+- **不支持图片的模型只下载音频**：在 DSH 中使用不支持图片的模型查看视频网站的链接时，优先只下载音频，不再下载用不到的画面；没有单独音频的视频，下载低清晰度版本。换成支持图片的模型后，再次查看同一链接会下载画面，音轨相同时沿用已有的转写，不再次上传。MCP 入口无法判断模型是否支持图片，只需要语音时，请调用 `look_fetch` 并设置 `focus: 'audio'`。
+- **移动硬盘上的文件**：其他卷上的大文件只复制一次，副本在最后一次使用 10 分钟后删除。可以用 `cache.sourceCopyMinutes` 修改，0 表示用完即删。副本另外占用磁盘空间，不计入 2 GB 的缓存上限，空闲的副本合计最多 4 GB。Windows 上仍然每次复制，用完即删。
+- **网页截图**：修复有图片一直加载不完时没有截图的问题，例如英文维基百科的条目。现在等待几秒后照常截图，并说明有几张图片没有加载完。截图最高 16,384 像素，修复超出这个高度的部分重复显示网页顶部的问题。
+- **云端转写的断句**：修复连续说话、没有长停顿时，Gemini 的转写合成几分钟一大句的问题。现在遇到句末标点就断句，查找能定位到实际说话的时间，跨分段的说话人编号也能对上。已经转写过的录音不会重新上传，仍保留原来的断句。Gemini 转写的韩语、德语等语言，转写稿的句子之间不再缺少空格。
+- **云端额度**：Gemini 开始上传音频之前就被拒绝（例如密钥无效）或取消的请求，不再扣除当天的额度，也不再显示已经上传。密钥被拒绝时写明在哪里更新：DSH“模型”页、media look 配置页或密钥文件。
+
+---
+
+Update media look before you update DeepSeek Harness to 0.4.0; otherwise DSH skips it. If you use both the DSH plugin and the MCP server, update both to 0.4.2 and restart sessions that are still running.
+
+- **Works with DeepSeek Harness 0.4.0**: the same version still works with 0.3.0. The supported range is `>=0.3.0-rc.1 <0.5.0-0`.
+- **Long videos open faster**: videos over 30 minutes no longer go through scene detection the first time you look at them. Frames are spaced evenly instead. Raise `frames.sceneMaxMinutes` if you want scene detection on longer videos.
+- **No more waiting in line**: while a video is being transcribed, zooming in on a time range or looking at the video with different parameters returns the images and the text so far, instead of failing after 30 seconds. Repeating a call with exactly the same parameters in the same session still waits for the original one. Different pages of a scanned document can be recognized at the same time.
+- **Faster cloud transcription**: recordings are transcribed in segments. Once the first one succeeds, the rest can be sent in parallel, up to 3 at a time by default. Change this with `asr.<engine>.concurrency`. Segments are as long as the shorter limit of the chosen engine and its fallback allows. With the default settings and Gemini chosen automatically, only recordings over 18 minutes are sent in parallel, at most 2 segments at a time. When the call specifies a language that falls back to Parakeet, such as German or French, segments are at most 30 seconds, so shorter recordings are sent in parallel too. If the provider is limiting requests, media look tries again up to twice. If the key is rejected, the remaining segments aren't sent. The upload question and spending limits work as before.
+- **DSH stays responsive with large files**: when you look at, zoom into or search web pages, Office documents, e-books and large text files, they are now parsed on a background thread. Other sessions and the interface keep working, and you can cancel at any time. Exporting large text files and spreadsheets with `look_fetch` still causes a short pause, longer for larger files. If the article can't be found within 20 seconds, the text of the whole page is returned and the result says so.
+- **Folders and archives**: folders with many files and ZIP archives with many entries open faster.
+- **Audio only for models that can't see images**: in DSH, looking at a link to a video site with a model that can't see images downloads only the audio, not video the model can't use. If the video has no separate audio, a low-resolution version is downloaded. After you switch to a model that supports images, looking at the same link downloads the video. If the sound track is the same, the existing transcript is reused and nothing is uploaded again. The MCP server can't tell whether a model supports images; when you only need the speech, call `look_fetch` with `focus: 'audio'`.
+- **Files on external drives**: a large file on another volume is copied once and the copy is deleted 10 minutes after its last use. Change this with `cache.sourceCopyMinutes`; 0 deletes it after each use. These copies take extra disk space: they don't count toward the 2 GB cache limit, and copies not in use take up to 4 GB in total. On Windows, files are still copied every time and deleted right after use.
+- **Web page screenshots**: fixed missing screenshots on pages where an image never finishes loading, such as articles on English Wikipedia. media look now waits a few seconds, takes the screenshot and tells you how many images didn't load. Screenshots are at most 16,384 pixels tall; the part below that used to show the top of the page again.
+- **Sentences in cloud transcripts**: fixed Gemini transcripts running together into one sentence several minutes long when someone speaks without a long pause. Text now breaks at the end of each sentence, so searches point to the right time and speaker labels line up across segments. Recordings you've already transcribed aren't uploaded again and keep their old sentence breaks. Gemini transcripts in languages such as Korean and German no longer miss the space between sentences.
+- **Cloud limits**: a Gemini request that is cancelled or rejected before any audio is uploaded, for example because the key isn't valid, no longer counts toward the daily limits and is no longer reported as an upload. When a key is rejected, the message says where to update it: the DSH Models page, media look settings or the key file.
+
 ## 0.4.1
 
 建议所有用户更新。0.4.0 使用 DSH“模型”页的密钥上传音频或页面图之前没有询问；MCP 入口默认可以读取主目录中未列入禁止清单的文本和 JSON 文件，其中可能有密钥。

@@ -541,6 +541,58 @@ test('扫描件首页持续失败时优先搜索尚未尝试的页面并限制�
   assert.ok(!last.next.some(step => step.includes('继续识别')))
 })
 
+/** 每页都没有文字层的 PDF；识别每页用 20 毫秒，页码越小越慢，记下同时识别的最大页数。 */
+async function scanned(t, pages, options = {}) {
+  const seen = { now: 0, peak: 0, calls: [] }
+  const list = Array.from({ length: pages }, (_, i) => i + 1)
+  const run = fakePdfRun({ pages, outline: [], sizes: list.map(() => [30, 30]) }, list.map(page => ({ page, text: '' })))
+  const f = await setup(t, { readPage: async (_, { page, kind }) => {
+    seen.calls.push(page); seen.peak = Math.max(seen.peak, ++seen.now)
+    await new Promise(done => setTimeout(done, 20 + (pages - page) * 8))
+    seen.now--
+    if (options.fails?.includes(page)) throw Error('示例失败')
+    return { engine: 'local', width: 30, height: 30, lines: [{ text: `code ${page}` }], notes: [`第 ${page} 页的说明`], blocks: kind === 'layout' ? [{ type: 'figure', text: '图' + page, area: [0, 0, 1, 1] }] : [] }
+  } }, run)
+  const path = join(f.dir, 'scan.pdf')
+  await writeFile(path, 'fixture')
+  return { ...f, seen, source: await f.file(path) }
+}
+
+test('同一份文档的不同页同时识别，各页结果都保留，插图编号不重复', async t => {
+  const { docs, source, seen } = await scanned(t, 3)
+  const see = page => docs.zoom(source, parseAnchor('p' + page), { images: false, assist: 'layout' }, {})
+  const results = await Promise.all([1, 2, 3].map(see))
+  assert.equal(seen.peak, 3)
+  for (const [i, result] of results.entries()) assert.match(result.material.join(' '), new RegExp('图' + (i + 1)))
+  const overview = (await docs.look(source, { images: false }, {})).material.join(' ')
+  for (const id of ['img1', 'img2', 'img3']) assert.equal(overview.match(new RegExp(id + ' p', 'g')).length, 1, overview)
+  await see(2)
+  assert.deepEqual(seen.calls.toSorted(), [1, 2, 3], '再次查看复用已识别的页')
+})
+
+test('同一页同时要求识别两次时只识别一次，后到的复用结果', async t => {
+  const { docs, source, seen } = await scanned(t, 1)
+  const results = await Promise.all([1, 1].map(() => docs.zoom(source, parseAnchor('p1'), { images: false, assist: 'ocr' }, {})))
+  assert.deepEqual(seen.calls, [1])
+  for (const result of results) assert.match(result.material.join(' '), /code 1/)
+  assert.equal(results.filter(result => result.lines.some(line => line.includes('复用第 1 页'))).length, 1)
+})
+
+test('查找扫描件时同时识别几页，匹配结果和说明按页码顺序排列，进度不超过总页数', async t => {
+  const { docs, source, seen } = await scanned(t, 7, { fails: [2, 5] })
+  const progress = []
+  const found = await docs.find(source, 'code', {}, { progress: event => progress.push(event) })
+  assert.equal(seen.peak, 3)
+  assert.deepEqual(found.ui.hits.items.map(hit => hit.anchor), ['p1', 'p3', 'p4', 'p6', 'p7'])
+  const notes = found.lines.map(line => /^第 (\d) 页/.exec(line)?.[1]).filter(Boolean)
+  assert.deepEqual(notes, notes.toSorted())
+  assert.ok(progress.every((event, i) => event.total === 7 && event.done >= (progress[i - 1]?.done ?? 1) && event.done <= 7), JSON.stringify(progress))
+  assert.match(found.lines.join(' '), /2 页识别失败/)
+  await docs.find(source, 'code', {}, {})
+  await docs.find(source, 'code', {}, {})
+  assert.equal(seen.calls.length, 9, '失败的两页各重试一次，之后不再识别')
+})
+
 test('文档汇总被淘汰后按相反顺序复用单页缓存，插图编号仍唯一', async t => {
   const data = new Map()
   const cache = { get: key => data.get(key), put: (key, value) => data.set(key, value) }

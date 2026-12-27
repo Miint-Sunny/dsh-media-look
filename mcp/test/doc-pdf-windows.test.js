@@ -207,7 +207,7 @@ test('Windows PDF 搜索按识别页数批量渲染，复用已识别页，解�
     }
     return { stdout: JSON.stringify({ result: { images } }) }
   }
-  const recognized = []
+  const recognized = [], sorted = pages => [...pages].sort((a, b) => a - b) // 各页同时识别，先后不固定
   const ocr = { async readPage(path, { page }) {
     assert.deepEqual(await readFile(path), png)
     recognized.push(page)
@@ -217,11 +217,11 @@ test('Windows PDF 搜索按识别页数批量渲染，复用已识别页，解�
   const first = await docs.find(file, 'marker', { images: false }, {})
   assert.match(first.lines.join(' '), /尚有 1 页待识别/)
   assert.deepEqual(rendered, [[2,3]])
-  assert.deepEqual(recognized, [2,3])
+  assert.deepEqual(sorted(recognized), [2,3])
   const second = await docs.find(file, 'marker', { images: false }, {})
   assert.deepEqual(second.ui.hits.items.map(item => item.anchor), ['p2','p3','p4'])
   assert.deepEqual(rendered, [[2,3],[4]])
-  assert.deepEqual(recognized, [2,3,4])
+  assert.deepEqual(sorted(recognized), [2,3,4])
   assert.deepEqual(new Set(envs.map(({ program }) => program)), new Set(['pdfjs-worker.mjs','office-worker.mjs']))
   for (const { cwd, env } of envs) {
     assert.ok(env.SystemRoot)
@@ -234,8 +234,9 @@ test('Windows PDF 搜索按识别页数批量渲染，复用已识别页，解�
   rendered.length = 0
   recognized.length = 0
   const recovered = await createDocs({ ...options, sharp, run, ocr }).find(file, 'marker', { images: false }, {})
-  assert.deepEqual(rendered, [[2,3],[2],[3]])
-  assert.deepEqual(recognized, [2,3])
+  assert.deepEqual(rendered[0], [2,3])
+  assert.deepEqual(sorted(rendered.slice(1).flat()), [2,3])
+  assert.deepEqual(sorted(recognized), [2,3])
   assert.deepEqual(recovered.ui.hits.items.map(item => item.anchor), ['p2','p3'])
 })
 

@@ -50,7 +50,7 @@ async function fixture(t, { metadataConcurrency = 2, maxItems = 5 } = {}) {
     dir, names, gates, closed, started, controller,
     active: () => active, peak: () => peak,
     look() {
-      const operation = api.lookFolder({ realPath: dir }, { isDenied: async () => false }, { signal: controller.signal })
+      const operation = api.lookFolder({ realPath: dir }, { denyFilter: async () => async () => false }, { signal: controller.signal })
       operations.push(operation)
       operation.catch(() => {})
       return operation

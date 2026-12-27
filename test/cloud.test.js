@@ -131,6 +131,56 @@ test('Gemini 合并日语词时保留日文标点和英文词间空格，已有�
   }
 })
 
+/** 每个词 0.5 秒、中间没有停顿的 Gemini 返回，合并后只取文字。 */
+const sentencesOf = texts => parseGeminiTranscript({ status: 'completed', steps: [{ content: [{ annotations: texts.map((text, i) => ({ type: 'word_info', text, speaker: 'spk:0', start_offset: `${i * 0.5}s`, end_offset: `${i * 0.5 + 0.5}s` })) }] }] }).segments.map(s => s.text)
+const split = text => text.split(' ')
+
+test('Gemini 连续说话没有停顿时按句末标点断句，每句的时间取自己的词', () => {
+  const annotations = ['今天', '下雨。', '明天', '放晴！', '后天呢？'].map((text, i) => ({ type: 'word_info', text, speaker: 'spk:0', start_offset: `${i}s`, end_offset: `${i + 1}s` }))
+  assert.deepEqual(parseGeminiTranscript({ status: 'completed', steps: [{ content: [{ annotations }] }] }).segments, [
+    { start: 0, end: 2, speaker: 'spk:0', text: '今天下雨。' }, { start: 2, end: 4, speaker: 'spk:0', text: '明天放晴！' }, { start: 4, end: 5, speaker: 'spk:0', text: '后天呢？' },
+  ])
+  for (const [texts, expected] of [
+    [split('The oven is hot. Flour covers the table! Is it ready? Yes.'), ['The oven is hot.', 'Flour covers the table!', 'Is it ready?', 'Yes.']],
+    [['안녕하세요.', '반갑습니다.'], ['안녕하세요.', '반갑습니다.']],
+    [['こんにちは', '。', '元気', 'です', 'か？'], ['こんにちは。', '元気ですか？']],
+    [['مرحبا؟', 'نعم'], ['مرحبا؟', 'نعم']],
+  ]) assert.deepEqual(sentencesOf(texts), expected)
+})
+
+test('Gemini 断句时，后引号和后括号归入上一句，前引号和前括号归入下一句', () => {
+  for (const [texts, expected] of [
+    [['他说：“', '走吧。”', '大家', '都', '起来了。'], ['他说：“走吧。”', '大家都起来了。']],
+    [['他说：“', '走吧。', '”', '大家', '都', '起来了。'], ['他说：“走吧。”', '大家都起来了。']],
+    [['他说：“', '走吧。', '”大家', '都', '起来了。'], ['他说：“走吧。”', '大家都起来了。']],
+    [['（', '完。', '）', '下', '一', '章。'], ['（完。）', '下一章。']],
+    [['「', 'はい。', '」', '「', 'いいえ。', '」'], ['「はい。」', '「いいえ。」']],
+    [['开始吧。', '“', '好。”'], ['开始吧。', '“好。”']],
+    [split('She said "Go." "Why?" I asked.'), ['She said "Go."', '"Why?"', 'I asked.']],
+    [split('He agreed. ’Tis true.'), ['He agreed.', '’Tis true.']],
+  ]) assert.deepEqual(sentencesOf(texts), expected, texts.join('|'))
+})
+
+test('Gemini 断句时，省略号、英文缩写、小数、序号和网址不断开', () => {
+  for (const text of [
+    'Dr. Smith met Mr. Lee and Mrs. Wong in St. Louis',
+    'The U.S. Army and J. K. Rowling met at 9 a.m. Monday',
+    'Bring fruit, e.g. apples, i.e. Anything sweet', 'It was Ali vs. Frazier', 'Apple Inc. CEO spoke', 'She has a Ph.D. In physics',
+    'It costs 3.5 dollars', 'It costs 3. 5 dollars', 'Open example.com or www.example.org/a.b today', 'See No. 5 and Fig. 2 and Dec. 25',
+    'am 3. Oktober', 'Well... Maybe not', 'So… Then what', '"Stop!" he said', 'Yahoo! is old',
+  ]) assert.deepEqual(sentencesOf(split(text)), [text])
+  assert.deepEqual(sentencesOf(['嗯……', '我', '再', '想想。']), ['嗯…… 我再想想。'.replace(' ', '')])
+  assert.deepEqual(sentencesOf(['等等。。。', '不对。']), ['等等。。。不对。'])
+  // 同样的字面，确实说完的仍然断开。
+  assert.deepEqual(sentencesOf(split('No. That was in 1999. Visit example.com. Bring cups, plates, etc. Then rest.')), ['No.', 'That was in 1999.', 'Visit example.com.', 'Bring cups, plates, etc.', 'Then rest.'])
+})
+
+test('Gemini 很长的一段没有句末标点时仍合成一句，处理时间不随长度急剧增加', () => {
+  const started = performance.now(), [text] = sentencesOf(Array.from({ length: 20_000 }, () => '啊'))
+  assert.equal(text.length, 20_000)
+  assert.ok(performance.now() - started < 3000)
+})
+
 test('服务端错误中的 key 和原始响应体不会出现在异常文本', async () => {
   const { config, client } = context(undefined, async () => new Response('secret-value echoed by server', { status: 401 }), 'secret-value')
   await assert.rejects(createMimo(client).transcribe({ audioPath: '/audio', language: 'auto', chunk: { start: 0, end: 1 }, config: config.asr.mimo }), error => error.message.includes('401') && !error.message.includes('secret-value'))
@@ -315,4 +365,160 @@ test('OCR 复核跨日后先检查新日已有用量，余额不足不写入也�
   await assert.rejects(budget.run({ minutes: 0, yuan: 0.5 }, () => { sent = true }, undefined, async () => { time += 2000 }), /上限/)
   assert.equal(sent, false)
   assert.equal(await store.read('2026-12-11'), undefined)
+})
+
+/** 按 replies 依次应答的 OpenAI 转写；onWait 在每次限流等待时调用。 */
+function limited(replies, onWait = () => {}) {
+  const config = resolveConfig({}), waits = [], state = { sent: 0, accounted: 0, key: 'sk-one' }
+  const budget = new CloudBudget({ store: new MemoryStore(), withLock: async (_k, _s, fn) => fn(), now: () => Date.UTC(2026, 10, 2), config: config.cloud })
+  const client = createCloudClient({
+    config, budget, readAudio: async () => audio, sleep: async ms => { waits.push(ms); onWait(state) },
+    resolveKey: async () => ({ name: 'OPENAI_API_KEY', value: state.key, baseURL: config.asr.openai.baseURL, missing: '未配置凭据' }),
+    fetch: async () => { const { status, after } = replies[state.sent++]; return status === 200 ? json({ text: '你好' }) : new Response('', { status, headers: after ? { 'retry-after': after } : {} }) },
+  })
+  return { waits, state, budget, run: () => createOpenai(client).transcribe({ audioPath: '/audio', chunk: { start: 0, end: 60 }, config: config.asr.openai, account: () => { state.accounted++ } }) }
+}
+
+test('云端限流时等待后重发同一次提交，最多重发两次，额度只记一次', async () => {
+  const f = limited([{ status: 429, after: '4' }, { status: 429 }, { status: 200 }])
+  assert.equal((await f.run()).segments[0].text, '你好')
+  assert.deepEqual(f.waits, [4000, 6000], '先按 Retry-After，没有给时按默认间隔')
+  assert.equal(f.state.accounted, 1)
+  assert.equal((await f.budget.usage(1))[0].minutes, 1)
+  const busy = limited([{ status: 429 }, { status: 429 }, { status: 429 }, { status: 200 }])
+  await assert.rejects(busy.run(), /HTTP 429/)
+  assert.equal(busy.state.sent, 3)
+})
+
+test('限流的等待要求写成日期时，按到那一刻的时间计算，同样不超过半分钟', async () => {
+  const at = seconds => new Date(Date.now() + seconds * 1000).toUTCString()
+  const near = limited([{ status: 429, after: at(20) }, { status: 200 }])
+  assert.equal((await near.run()).segments[0].text, '你好')
+  assert.ok(near.waits[0] > 17_000 && near.waits[0] <= 20_000, String(near.waits))
+  const far = limited([{ status: 429, after: at(90) }, { status: 200 }])
+  await assert.rejects(far.run(), /HTTP 429/)
+  assert.deepEqual([far.state.sent, far.waits], [1, []])
+  for (const after of [at(-60), 'soon']) {
+    const f = limited([{ status: 429, after }, { status: 200 }])
+    await f.run()
+    assert.deepEqual(f.waits, [2000], '日期已过或无法识别时按默认间隔')
+  }
+})
+
+test('限流要求等待超过半分钟时直接报错；其他错误和等待期间移除的密钥都不重发', async () => {
+  for (const [replies, onWait, message] of [
+    [[{ status: 429, after: '3600' }, { status: 200 }], undefined, /HTTP 429/],
+    [[{ status: 500 }, { status: 200 }], undefined, /HTTP 500/],
+    [[{ status: 429 }, { status: 200 }], state => { state.key = '' }, /未配置凭据/],
+  ]) {
+    const f = limited(replies, onWait)
+    await assert.rejects(f.run(), message)
+    assert.equal(f.state.sent, 1)
+  }
+})
+
+/** Gemini 转写依次有四步：start 登记上传（不含音频）、upload 传音频、recognize 识别、remove 删除。respond(step, 第几次转写) 返回应答时用它，否则这一步成功。 */
+function gemini(respond, { now = () => Date.UTC(2026, 10, 2), store = new MemoryStore(), where } = {}) {
+  const config = resolveConfig({}), steps = [], accounted = []
+  let queue = Promise.resolve(), runs = 0
+  // 和真实的锁一样逐个执行，同时进行的扣减和退还不会互相覆盖。
+  const withLock = (_key, signal, work) => { const next = queue.then(() => { signal?.throwIfAborted(); return work() }); queue = next.catch(() => {}); return next }
+  const budget = new CloudBudget({ store, withLock, now, config: config.cloud })
+  const run = (minutes = 5, signal) => {
+    const order = ++runs
+    const client = createCloudClient({ config, budget, readAudio: async () => audio, sleep: async () => {},
+      resolveKey: async (_provider, name) => ({ name, value: 'fixture-key', missing: '', ...(where ? { where } : {}) }),
+      fetch: async (url, options) => {
+        const step = url.includes('/upload/') ? 'start' : url.endsWith('/resumable') ? 'upload' : url.endsWith('/interactions') ? 'recognize' : 'remove'
+        steps.push(step)
+        const reply = await respond(step, order)
+        options.signal?.throwIfAborted()
+        if (reply) return reply
+        if (step === 'start') return new Response('', { headers: { 'x-goog-upload-url': 'https://generativelanguage.googleapis.com/resumable' } })
+        if (step === 'upload') return json({ file: { name: 'files/f1', state: 'ACTIVE', uri: 'https://generativelanguage.googleapis.com/v1beta/files/f1' } })
+        if (step === 'recognize') return json({ status: 'completed', steps: [{ content: [{ text: '好', annotations: [{ type: 'word_info', text: '好', start_offset: '0s', end_offset: '1s' }] }] }] })
+        return new Response(null, { status: 204 })
+      } })
+    return createGemini(client).transcribe({ audioPath: '/a.wav', signal, chunk: { start: 0, end: minutes * 60 }, config: config.asr.gemini, account: entry => accounted.push(entry.audioMinutes) })
+  }
+  return { steps, accounted, budget, run, minutes: async () => (await budget.usage(1))[0].minutes }
+}
+const refused = status => new Response(JSON.stringify({ error: { message: 'echoed fixture-key' } }), { status })
+
+test('Gemini 在音频传出之前拒绝请求或连接失败时，不扣额度，也不记为已上传', async () => {
+  for (const reply of [() => refused(401), () => refused(403), () => refused(500), () => { throw Error('连接失败') }, () => new Response('', { headers: { 'x-goog-upload-url': 'https://other.example/put' } })]) {
+    const f = gemini((step, order) => order === 2 && step === 'start' ? reply() : undefined)
+    await f.run(5)
+    const error = await f.run(7).then(() => null, e => e)
+    assert.ok(error)
+    assert.deepEqual((await f.budget.usage(1)).map(row => [row.minutes, row.yuan]), [[5, 0.12]])
+    assert.deepEqual(f.accounted, [5])
+    assert.equal(error.estimatedCost, undefined)
+    assert.equal(error.destination, undefined)
+    assert.deepEqual(f.steps.slice(4), ['start'])
+  }
+})
+
+test('Gemini 已经开始传音频之后的失败，仍扣额度并记为已上传', async () => {
+  for (const failing of ['upload', 'recognize']) {
+    const f = gemini(step => step === failing ? refused(500) : undefined)
+    const error = await f.run(5).then(() => null, e => e)
+    assert.equal(error.estimatedCost.audioMinutes, 5)
+    assert.equal(error.destination, 'generativelanguage.googleapis.com')
+    assert.equal(await f.minutes(), 5)
+    assert.deepEqual(f.accounted, [5])
+  }
+})
+
+test('几段同时提交时，只退还没有传出音频的那一段', async () => {
+  const f = gemini((step, order) => order === 2 && step === 'start' ? refused(401) : undefined)
+  const results = await Promise.allSettled([f.run(3), f.run(4), f.run(5)])
+  assert.deepEqual(results.map(r => r.status), ['fulfilled', 'rejected', 'fulfilled'])
+  assert.equal(await f.minutes(), 8)
+  assert.deepEqual(f.accounted.sort(), [3, 5])
+})
+
+test('取消时音频还没有传出就退还额度，已经在传的不退', async () => {
+  for (const [step, left] of [['start', 0], ['upload', 5]]) {
+    const controller = new AbortController(), reason = new Error('用户取消')
+    const f = gemini(at => { if (at === step) controller.abort(reason) })
+    await assert.rejects(f.run(5, controller.signal), error => error === reason)
+    assert.equal(await f.minutes(), left)
+  }
+  // 登记已经成功，在开始传音频之前取消。
+  const controller = new AbortController(), reason = new Error('用户取消')
+  const registered = () => new Response(new ReadableStream({ cancel: () => controller.abort(reason) }), { headers: { 'x-goog-upload-url': 'https://generativelanguage.googleapis.com/resumable' } })
+  const f = gemini(step => step === 'start' ? registered() : undefined)
+  await assert.rejects(f.run(5, controller.signal), error => error === reason)
+  assert.equal(await f.minutes(), 0)
+  assert.deepEqual([f.steps, f.accounted], [['start'], []])
+})
+
+test('退还额度时跨过午夜，退到扣额的那一天；账本无法写入时保留已扣的额度，仍报原来的错误', async () => {
+  let time = Date.parse('2026-11-02T10:00:00Z')
+  const night = gemini(step => { if (step === 'start') { time += 86400000; return refused(401) } }, { now: () => time })
+  await assert.rejects(night.run(5), /HTTP 401/)
+  assert.deepEqual((await night.budget.usage(2)).map(row => row.minutes), [0, 0])
+  const store = new MemoryStore(), write = store.write.bind(store)
+  const broken = gemini(step => { if (step === 'start') { store.write = async () => { throw Error('磁盘已满') }; return refused(401) } }, { store })
+  await assert.rejects(broken.run(5), /HTTP 401/)
+  store.write = write
+  assert.equal(await broken.minutes(), 5)
+})
+
+test('密钥被拒绝时写明在哪里更新，不回显服务器的内容；Gemini 对无效密钥返回 400，按原因代码识别', async () => {
+  const where = '密钥文件 /data/private/keys.env 中的 GEMINI_API_KEY'
+  const invalid = () => json({ error: { code: 400, message: 'API key not valid: fixture-key', details: [{ '@type': 'type.googleapis.com/google.rpc.ErrorInfo', reason: 'API_KEY_INVALID' }] } })
+  for (const [reply, message] of [
+    [() => refused(401), `API 密钥被拒绝（HTTP 401），请更新${where}，再用相同参数调用`],
+    [() => new Response(invalid().body, { status: 400 }), `API 密钥被拒绝（HTTP 400），请更新${where}，再用相同参数调用`],
+    [() => refused(403), `请求被拒绝（HTTP 403），可能是 API 密钥没有权限，请检查${where}，再用相同参数调用`],
+    [() => refused(400), 'gemini 请求失败（HTTP 400）'],
+    [() => new Response('x'.repeat(100_000), { status: 400 }), 'gemini 请求失败（HTTP 400）'],
+  ]) {
+    const error = await gemini(step => step === 'start' ? reply() : undefined, { where }).run().then(() => null, e => e)
+    assert.equal(error.message, message)
+  }
+  const host = await gemini(step => step === 'start' ? refused(401) : undefined, { where: 'DSH「模型」页中 OpenAI 的 API 密钥' }).run().then(() => null, e => e)
+  assert.match(host.message, /请更新 DSH「模型」页中 OpenAI 的 API 密钥，/)
 })

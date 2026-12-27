@@ -617,7 +617,7 @@ test('真的Chrome：截图说明范围内加载失败的图片和字体', { ski
   assert.ok(result.notes.some(note => /1.*字体.*未.*加载/.test(note)))
 })
 
-test('真的Chrome：截图懒加载资源挂起仍遵守总超时并清理进程', { skip:!chromeAvailable }, async t => {
+test('真的Chrome：图片一直没有响应时，等待几秒后照常截图并写明，进程照常清理', { skip:!chromeAvailable }, async t => {
   let imageRequested = false
   const port = await serve(t,(req,res) => {
     if (req.url === '/hang.png') { imageRequested = true; return }
@@ -625,11 +625,118 @@ test('真的Chrome：截图懒加载资源挂起仍遵守总超时并清理进�
     res.end('<style>body{height:6000px}img{position:absolute;top:5000px;width:80px;height:60px}</style><img loading="lazy" src="/hang.png">')
   })
   const records = []
-  const f = await fixture(t,{ allowedPorts:[port],lookup:localLookup,chrome:{ pageTimeoutSeconds:3,maxScreenshotHeight:6000,viewportWidth:400 },launch:recordingLaunch(records) })
-  await assert.rejects(f.instance.render(`http://article.test:${port}/`,{ screenshot:true }),error => error.code === 'fetch_failed' && /超时/.test(error.message))
+  const f = await fixture(t,{ allowedPorts:[port],lookup:localLookup,chrome:{ pageTimeoutSeconds:10,maxScreenshotHeight:6000,viewportWidth:400 },launch:recordingLaunch(records) })
+  const result = await f.instance.render(`http://article.test:${port}/`,{ screenshot:true })
   assert.equal(imageRequested,true)
+  assert.equal(result.screenshot.readUInt32BE(20),6000)
+  assert.ok(result.notes.some(note => /有 1 张图片未完成加载/.test(note)),result.notes.join('；'))
   dead(records[0].process)
   assert.deepEqual(await readdir(f.tmpRoot),[])
+})
+
+test('真的Chrome：首屏四张图片一直不响应，页面等不到网络空闲，仍在时限内截图；脚本跳转后的页面、状态和之后插入的正文都正确', { skip:!chromeAvailable }, async t => {
+  const port = await serve(t,(req,res) => {
+    if (req.url.startsWith('/hang')) return
+    if (req.url === '/late.txt') { setTimeout(() => res.end('稍后插入的正文'),1500); return }
+    res.writeHead(req.url === '/' ? 200 : 203,{ 'content-type':'text/html; charset=utf-8' })
+    res.end(req.url === '/' ? "<script>location.replace('/article')</script>" : `<title>文章</title><p>已经加载的正文</p>${[1,2,3,4].map(n => `<img width="80" height="60" src="/hang${n}.png">`).join('')}
+      <script>fetch('/late.txt').then(reply => reply.text()).then(text => document.body.append(text))</script>`)
+  })
+  const f = await fixture(t,{ allowedPorts:[port],lookup:localLookup,chrome:{ pageTimeoutSeconds:14 } })
+  const started = Date.now(), result = await f.instance.render(`http://article.test:${port}/`,{ screenshot:true })
+  assert.ok(result.screenshot.length > 0)
+  assert.match(result.html,/已经加载的正文/)
+  assert.match(result.html,/稍后插入的正文/)
+  assert.ok(result.notes.some(note => /有 4 张图片未完成加载/.test(note)),result.notes.join('；'))
+  assert.deepEqual([result.status,result.url,result.title],[203,`http://article.test:${port}/article`,'文章'])
+  assert.ok(Date.now()-started < 13_000,`用了 ${Date.now()-started} 毫秒`)
+})
+
+test('真的Chrome：首屏图片只是加载慢时等它们加载完再截图', { skip:!chromeAvailable }, async t => {
+  const port = await serve(t,(req,res) => {
+    if (req.url.endsWith('.svg')) { setTimeout(() => { res.writeHead(200,{ 'content-type':'image/svg+xml' }); res.end('<svg xmlns="http://www.w3.org/2000/svg" width="80" height="60"><rect width="80" height="60" fill="#00aa00"/></svg>') },2500); return }
+    res.writeHead(200,{ 'content-type':'text/html' })
+    res.end(`<style>body{margin:0}img{display:block}</style>${[1,2,3,4].map(n => `<img width="80" height="60" src="/${n}.svg">`).join('')}`)
+  })
+  const f = await fixture(t,{ allowedPorts:[port],lookup:localLookup })
+  const result = await f.instance.render(`http://article.test:${port}/`,{ screenshot:true })
+  assert.deepEqual(result.notes,[])
+  for (const top of [20,200]) assert.deepEqual([...await sharp(result.screenshot).extract({ left:20,top,width:1,height:1 }).removeAlpha().raw().toBuffer()],[0,170,0])
+})
+
+test('真的Chrome：很高的页面里多屏都有不响应的图片时，合计等待时间也有上限', { skip:!chromeAvailable }, async t => {
+  const tops = [4000,4400,4800,5200,5600,6000,6400,6800]
+  const port = await serve(t,(req,res) => {
+    if (req.url !== '/') return
+    res.writeHead(200,{ 'content-type':'text/html' })
+    res.end(`<style>body{height:7200px}img{position:absolute;width:80px;height:60px}</style>${tops.map(top => `<img loading="lazy" style="top:${top}px" src="/hang-${top}.png">`).join('')}`)
+  })
+  const f = await fixture(t,{ allowedPorts:[port],lookup:localLookup,chrome:{ pageTimeoutSeconds:10,maxScreenshotHeight:7200,viewportWidth:400 } })
+  const result = await f.instance.render(`http://article.test:${port}/`,{ screenshot:true })
+  assert.equal(result.screenshot.readUInt32BE(20),7200)
+  assert.ok(result.notes.some(note => /有 8 张图片未完成加载/.test(note)),result.notes.join('；'))
+})
+
+test('真的Chrome：折叠内容里的懒加载图片不会加载，截图不等它们，也不算作未加载', { skip:!chromeAvailable }, async t => {
+  const requested = new Set()
+  const port = await serve(t,(req,res) => {
+    if (req.url !== '/') { requested.add(req.url); res.writeHead(200,{ 'content-type':'image/svg+xml' }); res.end('<svg xmlns="http://www.w3.org/2000/svg" width="40" height="30"/>'); return }
+    res.writeHead(200,{ 'content-type':'text/html' })
+    res.end('<p>正文</p><img loading="lazy" width="40" height="30" src="/shown.svg"><div style="content-visibility:hidden"><img loading="lazy" width="40" height="30" src="/folded.svg"></div>')
+  })
+  const f = await fixture(t,{ allowedPorts:[port],lookup:localLookup,chrome:{ pageTimeoutSeconds:10 } })
+  const started = Date.now()
+  const result = await f.instance.render(`http://article.test:${port}/`,{ screenshot:true })
+  assert.ok(result.screenshot.length > 0)
+  assert.deepEqual(result.notes,[])
+  assert.ok(requested.has('/shown.svg'))
+  assert.ok(Date.now()-started < 8000,'折叠内容里的图片不应占用等待时间')
+})
+
+test('真的Chrome：响应慢的懒加载图片，截图等它加载完', { skip:!chromeAvailable }, async t => {
+  const port = await serve(t,(req,res) => {
+    if (req.url === '/slow.svg') {
+      setTimeout(() => { res.writeHead(200,{ 'content-type':'image/svg+xml' }); res.end('<svg xmlns="http://www.w3.org/2000/svg" width="80" height="60"><rect width="80" height="60" fill="#00aa00"/></svg>') },1200)
+      return
+    }
+    res.writeHead(200,{ 'content-type':'text/html' })
+    res.end('<style>body{margin:0;height:6000px}img{position:absolute;left:0;top:5000px;width:80px;height:60px}</style><img loading="lazy" src="/slow.svg">')
+  })
+  const f = await fixture(t,{ allowedPorts:[port],lookup:localLookup,chrome:{ viewportWidth:400,maxScreenshotHeight:6000 } })
+  const result = await f.instance.render(`http://article.test:${port}/`,{ screenshot:true })
+  assert.deepEqual(result.notes,[])
+  const pixel = await sharp(result.screenshot).extract({ left:20,top:5020,width:1,height:1 }).removeAlpha().raw().toBuffer()
+  assert.deepEqual([...pixel],[0,170,0])
+})
+
+test('真的Chrome：一直没有开始加载的懒加载图片不占用等待时间，截图写明有图片未加载', { skip:!chromeAvailable }, async t => {
+  const requested = new Set()
+  const port = await serve(t,(req,res) => {
+    if (req.url.endsWith('.svg')) requested.add(req.url)
+    res.writeHead(200,{ 'content-type':'text/html' })
+    // 图片在页面范围内，但被外层的固定高度裁掉，Chrome 不会开始加载。
+    res.end('<style>body{margin:0;height:6000px}.clip{position:absolute;top:0;height:100px;overflow:hidden}.inner{height:5600px;padding-top:5000px}</style><div class="clip"><div class="inner"><img loading="lazy" width="80" height="60" src="/never.svg"></div></div>')
+  })
+  const f = await fixture(t,{ allowedPorts:[port],lookup:localLookup,chrome:{ viewportWidth:400,maxScreenshotHeight:6000 } })
+  const started = Date.now()
+  const result = await f.instance.render(`http://article.test:${port}/`,{ screenshot:true })
+  assert.deepEqual([...requested],[])
+  assert.ok(result.notes.some(note => /有 1 张图片未完成加载/.test(note)),result.notes.join('；'))
+  assert.ok(Date.now()-started < 7000,'没有图片正在加载时不应用完等待时限')
+})
+
+test('真的Chrome：很高的网页最多截取 16384 像素并说明，后面不会重复网页顶部', { skip:!chromeAvailable }, async t => {
+  const port = await serve(t,(_req,res) => {
+    res.writeHead(200,{ 'content-type':'text/html' })
+    res.end('<style>body{margin:0;height:18000px;background:#fff}div{height:2000px;background:#00aa00}</style><div>正文</div>')
+  })
+  const f = await fixture(t,{ allowedPorts:[port],lookup:localLookup,chrome:{ viewportWidth:400,maxScreenshotHeight:20000 } })
+  const result = await f.instance.render(`http://article.test:${port}/`,{ screenshot:true })
+  const { width,height } = await sharp(result.screenshot).metadata()
+  const pixel = await sharp(result.screenshot).extract({ left:200,top:height-1,width:1,height:1 }).removeAlpha().raw().toBuffer()
+  assert.deepEqual([...pixel],[255,255,255])
+  assert.deepEqual([width,height],[400,16384])
+  assert.ok(result.notes.some(note => /页面高 18000 像素，只保留顶部 16384 像素/.test(note)))
 })
 
 const transparentPixel = 'data:image/svg+xml,%3Csvg xmlns="http://www.w3.org/2000/svg" width="1" height="1"/%3E'.replaceAll('"','%22')

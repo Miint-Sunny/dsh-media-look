@@ -190,8 +190,12 @@ test('并发搜索按每次请求所用引擎的转写定位', async () => {
   f.lens.registerAsr({ id: 'parakeet', location: 'local', transcribe: async ({ chunk }) => ({
     timing: 'chunk', segments: [{ start: 0, end: chunk.end - chunk.start, text: 'alternate wording' }],
   }) })
-  let queue = Promise.resolve()
-  f.lens.io.withLock = (_key, signal, work) => (queue = queue.then(() => work(signal)))
+  const queues = new Map()
+  f.lens.io.withLock = (key, signal, work) => {
+    const turn = (queues.get(key) ?? Promise.resolve()).then(() => work(signal))
+    queues.set(key, turn)
+    return turn
+  }
   const av = createAv({ media: f.lens, config: f.lens.config, platform: 'darwin', environment: { power: async () => 'ac' } })
   const file = { realPath: '/synthetic.wav' }
   const results = await Promise.all([['moss', 'recovered'], ['parakeet', 'alternate']].map(([engine, query]) =>

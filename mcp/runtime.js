@@ -73,6 +73,7 @@ export async function createRuntime({ config, warn }) {
     ], { intervalMs: config.download.cleanupIntervalSeconds * 1000, warn: message => warn('到期清理时' + message) })
     const close = async () => {
       await Promise.allSettled([maintenance.stop(), docs.close(), web.close(), lens.dispose()])
+      await io.sourceCopies.close()
       await rm(tmpDir, { recursive: true, force: true })
     }
     return { service, tmpDir, close }

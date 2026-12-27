@@ -5,6 +5,7 @@ import { resolveConfig } from '../lib/dsh-config.js'
 import { Cache } from '../lib/cache.js'
 import { CloudBudget, createCloudClient } from '../lib/cloud.js'
 import { createMimo } from '../lib/asr/mimo.js'
+import { createGemini } from '../lib/asr/gemini.js'
 import { locate } from '../lib/locate.js'
 import { createIo } from '../lib/io.js'
 import { detectScenes } from '../lib/frames.js'
@@ -52,6 +53,19 @@ test('云端分段提交后失败，结果仍写明音频去了哪家和估算�
   assert.deepEqual(result.destinations, ['api.xiaomimimo.com'])
   assert.equal(records.filter(r => r.type === 'asr-dispatch').length, 2)
   assert.deepEqual(Object.keys(records[0].data).sort(), ['audioMinutes', 'destination', 'end', 'engine', 'estimatedCostYuan', 'start'])
+})
+
+test('云端在音频传出之前拒绝请求时，结果不写上传和费用，当天额度不变', async () => {
+  const { lens, config } = fixture()
+  const { client, ledger } = cloud(config, async () => new Response('{}', { status: 401 }))
+  await ledger.write('1970-01-01', JSON.stringify({ minutes: 2, yuan: 0.05 }))
+  lens.registerAsr(createGemini(client))
+  const records = []
+  const result = await lens.transcribe({ path: '/work/a.wav', engine: 'gemini' }, { cwd: '/work', record: r => records.push(r) })
+  assert.ok(result.manifest.transcript.chunks.every(c => c.status === 'failed' && /HTTP 401/.test(c.error)))
+  assert.deepEqual([result.uploadedAudioMinutes, result.estimatedCostYuan, result.destinations, result.asrUploadDestinations], [0, 0, [], []])
+  assert.deepEqual(records, [])
+  assert.deepEqual(JSON.parse(await ledger.read('1970-01-01')), { minutes: 2, yuan: 0.05 })
 })
 
 test('显式降级时，失败的云端引擎和成功的本机引擎都算进目的地', async () => {

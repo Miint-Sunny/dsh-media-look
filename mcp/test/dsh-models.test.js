@@ -156,6 +156,7 @@ test('凭据查找遵循 显式 apiKeyEnv > 派生名 > nativeAuth.env，且写�
     keys: { GOOGLE_API_KEY: 'gk-derived', GEMINI_API_KEY: 'gk-native' },
   })
   assert.equal((await derivedHit.dsh.resolveKey('gemini', defaultConfig())).name, 'GOOGLE_API_KEY')
+  assert.equal((await derivedHit.dsh.resolveKey('gemini', defaultConfig())).where, 'DSH「模型」页中 Google（Gemini）的 API 密钥')
 
   const nativeHit = makeHost({
     providers: { google: {} },
@@ -320,6 +321,7 @@ test('MOSS Pro 走 DSH 凭据服务读写与移除，异常不泄露密钥原文
   const k = await host.dsh.resolveKey('moss-pro', cfg)
   assert.equal(k.name, 'CUSTOM_MOSS_KEY')
   assert.equal(k.value, 'secret-moss-fixture')
+  assert.equal(k.where, 'media look 配置页中 MOSS Pro 的 API 密钥')
   assert.equal(k.baseURL, 'https://api.mosi.cn/v1')
 
   await host.dsh.writeDshKeys({ set: {}, unset: ['CUSTOM_MOSS_KEY'] })

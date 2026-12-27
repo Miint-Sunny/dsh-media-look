@@ -27,10 +27,10 @@ test('文件夹元数据并发默认 4，可设置正整数，拒绝无效并发
 
 test('网页配置补全请求、缓存、Chrome 和 Ego 的预算与默认值', () => {
   assert.deepEqual(resolveWeb({}).web, {
-    timeoutSeconds: 15, maxPageMB: 10, maxDownloadMB: 200, maxRedirects: 5, allowFakeIpRange: true, allowedPorts: [80, 443],
+    timeoutSeconds: 15, maxPageMB: 10, extractTimeoutSeconds: 20, maxDownloadMB: 200, maxRedirects: 5, allowFakeIpRange: true, allowedPorts: [80, 443],
     userAgent: 'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/155.0.0.0 Safari/537.36 media-look/0.1',
     minTextChars: 200, cacheMinutes: 60, siteMemoryDays: 7, cookies: [],
-    chrome: { path: '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome', maxBrowsers: 2, pageTimeoutSeconds: 30, viewportWidth: 1280, maxScreenshotHeight: 20000 },
+    chrome: { path: '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome', maxBrowsers: 2, pageTimeoutSeconds: 30, viewportWidth: 1280, maxScreenshotHeight: 16384 },
     ego: { command: '/fixture/.local/bin/ego-browser', sites: [], timeoutSeconds: 60 },
     archive: { enabled: false, maxPerDay: 20, timeoutSeconds: 15 },
     social: { enabled: false, sites: [], maxPerMinute: 6 },

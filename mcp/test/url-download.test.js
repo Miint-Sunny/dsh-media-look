@@ -235,6 +235,52 @@ test('缓存命中保留标题和来源，完整查看会延长保留期', optio
   assert.ok((await f.downloads.read()).records[0].expiresAt > record.expiresAt)
 })
 
+test('当前模型不能看图时只下载音频，换成能看图的模型后再下载画面', options, async t => {
+  const f = await downloadCacheFixture(t), text = { images: false }
+  const plan = await f.service.look({ target: url, dryRun: true }, text)
+  assert.match(plan.lines.join('\n'), /计划下载音频/)
+  const heard = await f.service.look({ target: url }, text)
+  succeeds(heard)
+  assert.match(heard.title, /音频/)
+  assert.match(heard.lines.join('\n'), /^当前会话模型不支持图片输入，只下载了音频，未下载画面/m)
+  assert.deepEqual([...new Set(f.formats)], ['bestaudio'])
+  assert.equal(f.calls.filter(call => call === 'download').length, 1)
+  // 尚未取得画面时，放大和查找仍使用已有的音频。
+  succeeds(await f.makeService().find(find(url)))
+  succeeds(await f.makeService().look({ target: url }, text))
+  assert.equal(f.calls.filter(call => call === 'download').length, 1)
+  const seen = await f.makeService().look({ target: url })
+  succeeds(seen)
+  assert.match(seen.title, /视频/)
+  assert.ok(seen.images.length)
+  assert.equal(f.calls.filter(call => call === 'download').length, 2)
+  // 已有画面时，两种模型都直接使用。
+  f.forbidDownload()
+  assert.ok((await f.makeService().zoom(zoom(url))).images.length)
+  succeeds(await f.makeService().look({ target: url }))
+  succeeds(await f.makeService().look({ target: url }, text))
+})
+
+test('视频没有单独的音频流时，不能看图的模型改为下载低清晰度视频', options, async t => {
+  const f = await downloadCacheFixture(t, { audioFormat: false })
+  const looked = await f.service.look({ target: url }, { images: false })
+  succeeds(looked)
+  assert.match(looked.title, /视频/)
+  assert.doesNotMatch(looked.lines.join('\n'), /只下载了音频/)
+  assert.match(f.formats.at(-1), new RegExp(`height<=${f.config.download.speechHeight}`))
+  f.forbidDownload()
+  assert.ok((await f.makeService().look({ target: url })).images.length)
+})
+
+test('明确只下载音频后，对同一链接调用 look 转写该音频，不再下载画面', options, async t => {
+  const f = await downloadCacheFixture(t)
+  succeeds(await f.service.fetch({ target: url, focus: 'audio' }))
+  f.forbidDownload()
+  const looked = await f.makeService().look({ target: url })
+  succeeds(looked)
+  assert.match(looked.title, /音频/)
+})
+
 test('下载文件被普通目录替代后，重新下载并保留替代目录', options, async t => {
   const f = await downloadCacheFixture(t)
   succeeds(await f.service.look({ target: url }))

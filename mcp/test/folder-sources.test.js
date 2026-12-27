@@ -8,6 +8,7 @@ import Schema from '@deepseek-ai/schemastery'
 import {createConfig} from '../../lib/config.js'
 import {createLookService} from '../../lib/look/service.js'
 import {createPathGuard} from '../../lib/look/paths.js'
+import {readFolderEntries} from '../../lib/look/folder.js'
 import {createJobs} from '../../lib/look/jobs.js'
 import {probeMedia} from '../../lib/probe.js'
 import {runProcess} from '../../lib/process.js'
@@ -27,6 +28,20 @@ async function fixture(t, platform = process.platform) {
   return {root,allowed,denied,guard,service:createLookService({config,guard,sharp,run,probe,platform,jobs:createJobs({keepMs:0}),tmpDir:tmp,waitMs:2000,av:{}})}
 }
 
+/** 某一项刚通过禁止路径核对就改动文件，复现核对与读取之间的更换。 */
+function changeAfterCheck(guard,target,change) {
+  const original=guard.denyFilter
+  guard.denyFilter=async previous=>{
+    if(previous) return previous
+    const isDenied=await original()
+    return async value=>{
+      const result=await isDenied(value)
+      if(value===target) await change()
+      return result
+    }
+  }
+}
+
 test('目录元数据不读取在检查后更换的链接或多个路径共用的图片',async t=>{
   for(const mode of ['symlink','hardlink']) {
     const {allowed,denied,guard,service}=await fixture(t)
@@ -35,12 +50,7 @@ test('目录元数据不读取在检查后更换的链接或多个路径共用�
     if(mode==='hardlink') await link(other,path)
     else {
       await sharp({create:{width:2,height:2,channels:3,background:'blue'}}).png().toFile(path)
-      const original=guard.isDenied
-      guard.isDenied=async value=>{
-        const result=await original(value)
-        if(value===path) {await unlink(path);await symlink(other,path)}
-        return result
-      }
+      changeAfterCheck(guard,path,async()=>{await unlink(path);await symlink(other,path)})
     }
     const result=await service.look({target:allowed})
     assert.equal(result.kind,'doc',JSON.stringify(result))
@@ -65,12 +75,8 @@ test('子目录在元数据检查后变为链接时不返回链接目标的项�
   const child=join(allowed,'child'), parked=join(allowed,'parked')
   await mkdir(child)
   await writeFile(join(denied,'one.txt'),'synthetic')
-  const {rename}=await import('node:fs/promises'), original=guard.isDenied
-  guard.isDenied=async value=>{
-    const result=await original(value)
-    if(value===child) {await rename(child,parked);await symlink(denied,child)}
-    return result
-  }
+  const {rename}=await import('node:fs/promises')
+  changeAfterCheck(guard,child,async()=>{await rename(child,parked);await symlink(denied,child)})
   const result=await service.look({target:allowed})
   assert.equal(result.kind,'doc',JSON.stringify(result))
   assert.match(result.material.join('\n'),/child｜文件夹｜读取期间被移动或替换，未统计项数/)
@@ -79,16 +85,37 @@ test('子目录在元数据检查后变为链接时不返回链接目标的项�
 
 test('子文件夹在概览期间增删文件时照常计数，不让整次概览失败',async t=>{
   const {allowed,guard,service}=await fixture(t)
-  const child=join(allowed,'downloads'),original=guard.isDenied
+  const child=join(allowed,'downloads')
   await mkdir(child); await writeFile(join(child,'one.part'),'synthetic')
-  guard.isDenied=async value=>{
-    const result=await original(value)
-    if(value===child) await writeFile(join(child,'two.part'),'synthetic')
-    return result
-  }
+  changeAfterCheck(guard,child,()=>writeFile(join(child,'two.part'),'synthetic'))
   const result=await service.look({target:allowed})
   assert.equal(result.kind,'doc',JSON.stringify(result))
   assert.match(result.material.join('\n'),/downloads｜文件夹｜2 项/)
+})
+
+test('项数再多，禁止路径也只解析固定次数；期间改了指向时按新的指向重新核对',async t=>{
+  const {realpath:resolve,stat,lstat,readlink}=await import('node:fs/promises')
+  const root=await realpath(await mkdtemp(join(tmpdir(),'look-deny-filter-')))
+  t.after(()=>rm(root,{recursive:true,force:true}))
+  const dir=join(root,'dir'), alias=join(root,'restricted')
+  for(const name of ['a','b']) await mkdir(join(dir,name),{recursive:true})
+  await symlink(join(dir,'a'),alias)
+  let resolved=0
+  const guard=createPathGuard({allowedRoots:[root],deniedPaths:[alias],configFile:'fixture',
+    fs:{stat,lstat,readlink,realpath:async path=>{resolved++;return resolve(path)}}})
+  const names=async denyFilter=>(await readFolderEntries(dir,{denyFilter})).map(row=>row.name)
+  assert.deepEqual(await names(guard.denyFilter),['b'])
+  const few=resolved
+  for(let n=0;n<50;n++) await writeFile(join(dir,'file-'+n),'synthetic')
+  resolved=0
+  assert.equal((await names(guard.denyFilter)).length,51)
+  assert.equal(resolved,few,'解析次数不随项数增加')
+  const retarget=async previous=>{
+    const filter=await guard.denyFilter(previous)
+    if(!previous) {await unlink(alias);await symlink(join(dir,'b'),alias)}
+    return filter
+  }
+  assert.ok(!(await names(retarget)).includes('b'),'开始时允许、随后被禁止的项不能列出')
 })
 
 test('没有权限读取的子文件夹只标出，不让整次概览失败',async t=>{

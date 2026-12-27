@@ -1,6 +1,6 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { readFile,rename,writeFile } from 'node:fs/promises'
+import { open,readFile,rename,writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
 import { archive,temp } from './fixtures/doc/archive-fixture.js'
 import { createWord } from '../../lib/look/doc/word.js'
@@ -36,6 +36,33 @@ test('ZIP 拒绝数量、总大小、虚报中央目录大小、重复名、路�
  }
  await assert.rejects(readZipEntry(path,'two',{limits,maxBytes:3}),{code:'too_large'})
 })
+test('读取目录的次数不随条目数增长；条目较大或顺序打乱时不多读数据',async t=>{
+  const path=join(await temp(t),'many.zip'), budget={maxZipEntries:1000,maxUnzippedMB:10}
+  const measured=async()=>{
+    const handle=await open(path,'r'), used={reads:0,bytes:0}
+    const file={stat:()=>handle.stat(),read:async(...args)=>{const result=await handle.read(...args);used.reads++;used.bytes+=result.bytesRead;return result}}
+    try {used.names=(await listZip(file,{limits:budget})).map(entry=>entry.name)} finally {await handle.close()}
+    return used
+  }
+  const names=Array.from({length:600},(_,n)=>'d/'+String(n).padStart(4,'0')+'.txt')
+  const small=windowsZip(names.map((name,n)=>({name,data:'第 '+n+' 项',descriptor:n%2?'signed':undefined})))
+  await writeFile(path,small)
+  const together=await measured()
+  assert.deepEqual(together.names,names)
+  assert.ok(together.reads<20,'实际读取 '+together.reads+' 次')
+  // 中央目录倒序，本地头要往回跳着读。
+  const end=small.length-22, start=small.readUInt32LE(end+16), length=46+names[0].length
+  const records=names.map((_,n)=>small.subarray(start+n*length,start+(n+1)*length))
+  await writeFile(path,Buffer.concat([small.subarray(0,start),...records.reverse(),small.subarray(end)]))
+  const shuffled=await measured()
+  assert.deepEqual(shuffled.names,[...names].reverse())
+  assert.ok(shuffled.bytes<600*4096+200000,'实际读取 '+shuffled.bytes+' 字节')
+  await writeFile(path,windowsZip(names.slice(0,20).map(name=>({name,method:0,data:Buffer.alloc(200000,7)}))))
+  const large=await measured()
+  assert.deepEqual(large.names,names.slice(0,20))
+  assert.ok(large.bytes<400000,'实际读取 '+large.bytes+' 字节')
+})
+
 test('目录谎报比实际小的长度也不能绕过读取上限',async t=>{
   const dir=await temp(t), path=archive(join(dir,'lie.zip'),{payload:'x'.repeat(80000)})
   const data=await readFile(path), central=data.indexOf(Buffer.from([80,75,1,2]));data.writeUInt32LE(8,central+24)

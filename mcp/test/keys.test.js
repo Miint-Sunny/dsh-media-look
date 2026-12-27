@@ -4,7 +4,7 @@ import assert from 'node:assert/strict'
 import { mkdtemp, writeFile, chmod } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { loadKeys } from '../../lib/look/keys.js'
+import { fileKeys, loadKeys } from '../../lib/look/keys.js'
 
 test('读 KEY=VALUE、export 和带引号的值，跳过注释', async () => {
   const dir = await tempDir('media-look-keys-')
@@ -43,4 +43,11 @@ test('凭据解析器只从指定文件取值，创建、更换和删除立即�
   assert.equal(await resolveKey('VALUE'),'other')
   await writeFile(file,'VALUE=updated');assert.equal(await resolveKey('VALUE'),'updated')
   await rm(file);assert.equal(await resolveKey('VALUE'),undefined)
+})
+
+test('密钥文件的查询结果写明密钥在哪个文件、叫什么名字，密钥被拒绝时提示更新这里', async () => {
+  const file = join(await tempDir('media-look-keys-'), 'keys.env')
+  await writeFile(file, 'GEMINI_API_KEY=fixture\n')
+  const found = await fileKeys(file)('gemini', 'GEMINI_API_KEY')
+  assert.equal(found.where, `密钥文件 ${file} 中的 GEMINI_API_KEY`)
 })

@@ -12,12 +12,13 @@ import { MediaLens } from '../../lib/service.js'
 import { createSettings } from '../../lib/look/settings.js'
 import { createUploads } from '../../lib/look/uploads.js'
 import { createCloudOcr } from '../../lib/look/ocr/cloud.js'
+import { createGemini } from '../../lib/asr/gemini.js'
 import { decideUpload } from '../../lib/look/router.js'
 import { MemoryStore } from '../../test/support/memory-store.js'
 import { tempDir } from '../../test/support/temp-dir.js'
 
 const reply = (q,label) => ({answers:[{id:q.id,selected:[label]}]})
-async function setup({answer = q=>reply(q,'允许'),keySource='models',root}={}) {
+async function setup({answer = q=>reply(q,'允许'),keySource='models',root,fetch,sleep}={}) {
   root ??= await tempDir('look-permissions-')
   const config = createConfig(Schema).resolveConfig({dsh:{keySource},cache:{dir:root}})
   config.dataDir = root
@@ -34,8 +35,10 @@ async function setup({answer = q=>reply(q,'允许'),keySource='models',root}={})
     config,budget,resolveKey:async()=>({value:'fixture',baseURL:origin}),
     resolveOcr:async()=>({baseURL:origin,model:config.ocr.cloud.gemini.model,yuanPerPage:0.02}),
     readAudio:async()=>Buffer.from('audio'),
+    ...(sleep?{sleep}:{}),
     fetch:async url=>{
       sent.push(url)
+      if(fetch) return fetch(url)
       return Response.json({candidates:[{finishReason:'STOP',content:{parts:[{text:JSON.stringify({blocks:[{type:'text',text:'fixture',area:[0,0,1,1]}]})}]}}]})
     },
   })
@@ -118,6 +121,15 @@ test('拒绝按接收方保留，无法提问、超时、取消和无效答案�
       assert.equal(again.questions.length,1)
     }
   }
+})
+
+test('获得许可后，提供方在音频传出之前拒绝请求，额度同样退还',async()=>{
+  const f=await setup({fetch:()=>new Response('{}',{status:401})}),accounted=[]
+  await assert.rejects(createGemini(f.client).transcribe({config:f.config.asr.gemini,audioPath:'fixture',chunk:{start:0,end:60},account:entry=>accounted.push(entry)}),/HTTP 401/)
+  assert.equal(f.questions.length,1)
+  assert.equal(f.sent.length,1)
+  assert.deepEqual([...f.usage.rows.values()].map(text=>JSON.parse(text)),[{minutes:0,yuan:0}])
+  assert.deepEqual(accounted,[])
 })
 
 test('已取消的调用不保存迟到的回答，确认期间接收方改变不发送、不扣额',async()=>{
@@ -221,6 +233,19 @@ test('扣费前重新核对上传许可，等待期间改为只用本机就不�
   assert.equal(f.questions.length,0)
   await assert.rejects(change('allow','allow'),{code:'conflict'})
   assert.equal((await f.uploads.recipients())[0].value,'local')
+})
+
+test('被限流等待期间改为只用本机，音频和页面图都不再重发',async()=>{
+  for(const kind of ['audio','page']) {
+    let f
+    f=await setup({fetch:async()=>new Response('',{status:429}),
+      sleep:async()=>writeFile(f.record,JSON.stringify({version:1,choices:{'gemini https://api.example':'local'}}))})
+    const audio=()=>f.client.audio('gemini',{config:f.config.asr.gemini,audioPath:'fixture',chunk:{start:0,end:30}},100,
+      (_,baseURL,request)=>request.json('gemini',{...f.config.asr.gemini,baseURL},baseURL+'/interactions',{method:'POST'}))
+    await assert.rejects(f.uploads.run({},kind==='audio' ? audio : f.page),{code:'upload_declined'})
+    assert.equal(f.sent.length,1,kind)
+    assert.equal(f.questions.length,1)
+  }
 })
 
 test('上传许可记录损坏时不从旧费用或工具参数推断同意',async()=>{

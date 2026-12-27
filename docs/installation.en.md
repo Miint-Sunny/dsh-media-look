@@ -7,7 +7,7 @@
 ### Before installation
 
 - Supports macOS (verified on Apple silicon; Intel Macs do not support local layout parsing and other features are unverified) and Windows (verified on Windows 11 for PDF, PNG images, audio duration, fetching web body text with the fixed address guard, and the Cloud-only mode interface and system time zone; transcription, text recognition and layout parsing use cloud engines, with macOS-only features and items not yet verified on Windows listed under [Known limitations](../README.en.md#known-limitations)).
-- DSH App must satisfy `>=0.3.0-rc.1 <0.4.0-0`.
+- DSH App must satisfy `>=0.3.0-rc.1 <0.5.0-0`.
 - The plugin uses the App's runtime, so you do not need a separate Node.js installation.
 
 ### Install from the Plugins page

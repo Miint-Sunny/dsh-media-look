@@ -9,6 +9,9 @@ const chunks = [{ index: 0, start: 0, end: 540, status: 'ok' }, { index: 1, star
 test('段内编号的作用域：尾部重新转写的编号单独成一个作用域', () => {
   assert.equal(speakerScope('c3:S01'), 'c3')
   assert.equal(speakerScope('c3:r1:S01'), 'c3:r1')
+  // Gemini 的编号自己带冒号。
+  assert.equal(speakerScope('c3:spk:0'), 'c3')
+  assert.equal(speakerScope('c12:r1:spk:0'), 'c12:r1')
 })
 
 test('重叠部分：结束不晚于分段开始的句子只作对齐依据，跨过分段开始的句子留在正文', () => {

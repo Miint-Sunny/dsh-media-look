@@ -86,10 +86,10 @@ test('禁止路径后来创建或更换链接目标时，读取、保存和目�
   for (const path of [join(alias,'plain.txt'),join(a,'plain.txt')]) await assert.rejects(guard.resolve(path),{code:'denied'})
   await assert.rejects(guard.resolveEntry(alias),{code:'denied'})
   await assert.rejects(guard.resolveWritable(join(alias,'new.txt')),{code:'denied'})
-  assert.equal(await guard.isDenied(join(a,'plain.txt')),true)
+  assert.equal(await (await guard.denyFilter())(join(a,'plain.txt')),true)
   await unlink(alias); await symlink(b,alias)
   await assert.rejects(guard.resolve(join(b,'plain.txt')),{code:'denied'})
-  assert.equal(await guard.isDenied(join(b,'plain.txt')),true)
+  assert.equal(await (await guard.denyFilter())(join(b,'plain.txt')),true)
   assert.equal((await guard.resolve(join(a,'plain.txt'))).realPath,join(a,'plain.txt'))
 })
 
@@ -311,7 +311,7 @@ test('Windows 拒绝凭据、SSH、浏览器数据和指向它们的别名，允
     await assert.rejects(guard.resolve(path), { code: 'denied' }, path)
   }
   await assert.rejects(guard.resolveWritable(win32.join(local, 'MICROSOFT', 'CREDENTIALS', 'new')), { code: 'denied' })
-  assert.equal(await guard.isDenied(denied[9]), true)
+  assert.equal(await (await guard.denyFilter())(denied[9]), true)
   assert.equal((await guard.resolve(allowed)).realPath, allowed)
 })
 
@@ -568,7 +568,7 @@ test('默认允许的主目录和 DSH 工作区对隐藏项和应用数据只开
       await writeFile(file, 'synthetic')
       for (const guard of [defaults, workspace]) {
         const restricted = !/^[abcd]\./.test(name)
-        assert.equal(await guard.isDenied(file), restricted)
+        assert.equal(await (await guard.denyFilter())(file), restricted)
         if (restricted) {
           await assert.rejects(guard.resolve(file), { code: 'denied' })
           await assert.rejects(guard.resolveEntry(file), { code: 'denied' })

@@ -60,7 +60,7 @@ speech transcribe /System/Library/Sounds/Glass.aiff --engine moss --backend mlx
 
 ## 需要什么
 
-- **DeepSeek Harness**：`>=0.3.0-rc.1 <0.4.0-0`（见 `package.json` 的 `engines.dsh`，范围外版本不加载），已在 0.3.0-rc.5 上验证。插件使用 App 自带的运行时。
+- **DeepSeek Harness**：`>=0.3.0-rc.1 <0.5.0-0`（见 `package.json` 的 `engines.dsh`，范围外版本不加载），已在 0.3.0-rc.5 和 0.4.0-rc.1 上验证。插件使用 App 自带的运行时。
 - **MCP 入口**：目前只支持 Mac。
 - **系统**：Mac 已在 Apple 芯片上验证；Intel Mac 不支持本机版面解析，其余功能尚未验证。Windows 使用 DeepSeek Harness 插件入口，转写和文字识别走云端，已验证和没验证的项见[已知限制](#已知限制)。
 - **网页**：可以直接请求；需要浏览器渲染时使用本机的 Chrome 或 Edge。
@@ -90,7 +90,7 @@ speech transcribe /System/Library/Sounds/Glass.aiff --engine moss --backend mlx
 
 `@x,y,w,h` 的四个数是 0 到 1 的相对坐标，以图片或页面左上角为原点。一节超过 3,000 个字（`doc.textChunkChars`）会切成续段 `secN#2`、`secN#3`。加密的 PDF 和 zip 会提示需要密码。`.tar`、`.7z`、`.rar` 暂不支持。扩展名不属于以上几类的文件，先用 ffprobe 判断是不是音视频，不是再按图片处理。
 
-视频下载只允许 `download.allowedHosts` 里的网站，默认是 B 站（bilibili.com、b23.tv）。仅需语音内容时，调用 `look_fetch` 并设置 `focus: 'audio'`，只下载音频；音频的时长上限单独设置（`download.maxAudioMinutes`，默认 600 分钟；视频为 `download.maxDurationMinutes`，默认 120 分钟），下载后对同一链接调用 `look` 即转写这份音频。下载的视频、屏幕截图和解压出的 ZIP 条目保留 24 小时，帧图、转写、网页正文和截图等缓存保留 14 天，缓存总量上限 2 GB。
+视频下载只允许 `download.allowedHosts` 里的网站，默认是 B 站（bilibili.com、b23.tv）。仅需语音内容时，调用 `look_fetch` 并设置 `focus: 'audio'`，只下载音频；音频的时长上限单独设置（`download.maxAudioMinutes`，默认 600 分钟；视频为 `download.maxDurationMinutes`，默认 120 分钟），下载后对同一链接调用 `look` 即转写这份音频。在 DSH 中，当前模型不支持图片输入时，`look` 也优先只下载音频；没有单独音频的视频，下载低清晰度版本。MCP 入口无法判断模型是否支持图片，`look` 始终下载画面。下载的视频、屏幕截图和解压出的 ZIP 条目保留 24 小时，帧图、转写、网页正文和截图等缓存保留 14 天，缓存总量上限 2 GB。移动硬盘等其他卷上的音视频和文档要先复制到本机。2 MB 以上的副本在最后一次使用 10 分钟后删除（`cache.sourceCopyMinutes`，0 表示用完即删；Windows 上用完即删）。这些副本不计入缓存总量上限，空闲的副本合计最多另占 4 GB（`maxInputGB`）。
 
 ## 四个工具
 
@@ -225,7 +225,7 @@ DSH 入口：插件页 → media look，分「本地和云端」「额度」「�
 | 最大页数 / 页面图 DPI / 表格预览行数（`doc.maxPages`、`doc.renderDpi`、`doc.sheetPreviewRows`） | 1000 / 144 / 30 | |
 | 返回的图片数（`look.budget.lookImages`、`look.budget.zoomImages`） | 4 / 6 | `look` 和 `look_zoom` 每次返回的图片数上限 |
 | 素材文字上限（`look.budget.textChars`） | 6000 字 | 每次结果 |
-| 网页请求超时 / 页面大小上限（`web.timeoutSeconds`、`web.maxPageMB`） | 15 秒 / 10 MB | |
+| 网页请求超时 / 页面大小上限 / 正文识别时限（`web.timeoutSeconds`、`web.maxPageMB`、`web.extractTimeoutSeconds`） | 15 秒 / 10 MB / 20 秒 | 超过识别时限时改为提取整页文字，并在结果中说明 |
 | 网页正文缓存 / 读取级别记忆（`web.cacheMinutes`、`web.siteMemoryDays`） | 60 分钟 / 7 天 | 微博、小红书读取的停止记录也保留 `web.siteMemoryDays` 天，但至少 1 天，设为 0 也照样保留 1 天 |
 | Cookie 副本（`web.cookies`、`download.cookiesFile`） | 空 | 需要登录的网站，登记 Netscape 格式的 cookie 副本文件；不读浏览器的 cookie 库 |
 | 下载用的浏览器 Cookie（`download.cookiesFromBrowser`） | 空 | 下载视频时使用浏览器的 Cookie，与 `download.cookiesFile` 只能选一个。写一个浏览器，或按检测顺序写几个，例如 `["ego lite", "chrome", "safari", "edge"]`：`ego lite`、`chrome`、`edge`、`safari` 由 media look 读取（仅 macOS），每次下载前依次检查有没有允许下载的网站的登录 Cookie（只看本机 Cookie 的名称和到期时间，哔哩哔哩看 SESSDATA），使用第一个有的浏览器，都没有时不带 Cookie；只导出允许下载的网站的 Cookie，写入私有临时文件交给 yt-dlp，下载结束后删除。`ego lite`、`chrome`、`edge` 可写成 `chrome:<个人资料名称>`，不写时用最近使用的个人资料；首次读取时钥匙串请求访问该浏览器的项目（如「Chrome Safe Storage」），选择「始终允许」后不再询问；`safari` 需要运行 media look 的应用有完全磁盘访问权限。其他浏览器名（如 `firefox`）只能单独写，交给 yt-dlp 读取。配置页「网页」中的「视频下载的 Cookie」显示每个浏览器的检查结果和下载时使用的那一个 |
@@ -269,7 +269,7 @@ MCP 默认允许将 `saveTo` 指定在 `~/Downloads`、`~/Documents`、`~/Deskto
 
 在 DSH 中使用“模型”页的密钥时，首次向每个接收方上传前会显示接收方、内容类型、本次提交的估算费用和每日上限。选择“允许”或“只用本机”后，音频和页面图共用这一选择。可在 media look 配置页的“API 密钥 → 上传许可”中更改。接收方由提供方和 API 地址的协议、主机及端口确定。没有可用的提问界面、取消或等待超时时，本次只用本机，不保存回答。
 
-DSH 选择“密钥文件”时和 MCP 入口一样，使用专为 media look 配置的密钥，不询问，也不使用“模型”页的上传许可。两种来源都遵守运行位置、“仅本地处理”和每日上限。默认每日最多上传 30 分钟音频，估算费用上限为 10 元。MiMo、MOSS Pro 仅在配置或调用中明确指定时使用。
+DSH 选择“密钥文件”时和 MCP 入口一样，使用专为 media look 配置的密钥，不询问，也不使用“模型”页的上传许可。两种来源都遵守运行位置、“仅本地处理”和每日上限。默认每日最多上传 30 分钟音频，估算费用上限为 10 元，音频没有传出的请求不计入。MiMo、MOSS Pro 仅在配置或调用中明确指定时使用。
 
 - **DSH 入口**按配置页「API 密钥」一组的「密钥来源」（`dsh.keySource`）取密钥，默认使用 DSH「模型」页（`models`）。云端转写和文字识别默认使用 Gemini，也可选择 OpenAI。转写还可明确选择 MiMo（在模型页中名为 Xiaomi）。每次请求都从 DSH「设置 → 模型」读取对应提供方的 API 密钥和 API 地址（含 MiMo 的 Token Plan 路由或自定义地址），不读密钥文件，也不再使用已废弃的 `dsh.keys`。模型页没有那一家时，该提供方不可用，只用本机；用「登录」方式接入的提供方（如 `openai-codex`）暂不支持。MOSS Pro 不在模型页里，DSH 入口从 DSH 凭据库按 `asr['moss-pro'].apiKeyEnv`（默认 `MOSS_API_KEY`）读取，可直接在 media look 设置页保存或移除。
 - 「密钥来源」选「密钥文件」（`file`）时，DSH 入口和 MCP 入口完全一样：按配置里的凭据名从密钥文件取四家（含 MOSS Pro）的密钥，API 地址和模型用 `config.json` 里的，不读模型页。这样 DSH、Claude Code、Codex 共用同一份密钥。配置页这时多一行只显示的「API 地址」，密钥在页面底部「密钥文件」一组填写；切换后点「保存」，DSH 按新配置重新加载 media look。
