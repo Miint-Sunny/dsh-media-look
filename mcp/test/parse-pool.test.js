@@ -110,11 +110,11 @@ test('超过识别时限时改取整页文字并写明，保留小节、图片�
 })
 
 test('读取流程在识别超时后改用整页文字，结果写明原因和配置项', async () => {
-  // 识别用时随网页大小成倍增长。用足够大的网页，在较快的机器上也必然超过时限。
-  const result = await ladder(webPage(16000), { extractTimeoutSeconds: 1.5 }).read('https://example.com/a')
+  // 识别正文和取整页文字使用同一个时限。这个网页识别正文要十几秒，取整页文字不到一秒，时限取在两者之间，机器快几倍或慢几倍结果都一样。
+  const result = await ladder(webPage(40000), { extractTimeoutSeconds: 5 }).read('https://example.com/a')
   assert.equal(result.kind, 'page')
-  assert.match(result.warnings.join(''), /1\.5 秒内未能识别正文范围（web\.extractTimeoutSeconds）/)
-  assert.match(result.page.text, /第 16000 段的正文/)
+  assert.match(result.warnings.join(''), /5 秒内未能识别正文范围（web\.extractTimeoutSeconds）/)
+  assert.match(result.page.text, /第 40000 段的正文/)
 })
 
 test('大工作簿分批交给主线程，格子、合并范围和查找结果不变', async t => {

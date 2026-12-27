@@ -39,6 +39,11 @@ jobs:
           npm ci --prefix mcp --ignore-scripts
       - name: 安装 ffmpeg
         run: brew list --versions ffmpeg > /dev/null 2>&1 || brew install ffmpeg
+      - name: 先启动一次 Chrome
+        # 新机器第一次启动 Chrome 可能要几十秒，会用完测试里的时限。先启动一次，之后每次只要一两秒。启动失败时不拦，由测试报告。
+        timeout-minutes: 3
+        continue-on-error: true
+        run: '"/Applications/Google Chrome.app/Contents/MacOS/Google Chrome" --headless --no-first-run --user-data-dir="$(mktemp -d)" --dump-dom about:blank > /dev/null'
       - name: 完整测试（根目录）
         run: npm test -- --test-concurrency=4
       - name: 完整测试（MCP 入口）
