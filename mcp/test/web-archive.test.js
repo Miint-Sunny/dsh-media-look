@@ -276,8 +276,9 @@ test('只有明确传输错误标记归为网络或超时，其他异常不回�
   }
 })
 
-test('整次read超时覆盖两个请求，取消传递且预先取消不扣额', { timeout: 5000 }, async () => {
-  const s = setup({ archive: { timeoutSeconds: 0.02 }, respond: (url, options, count) => count === 1 ? found() : new Promise(() => {}) })
+test('整次read超时覆盖两个请求，取消传递且预先取消不扣额', { timeout: 20000 }, async () => {
+  // 时限内要走完第一个请求并发出第二个，留 1 秒。
+  const s = setup({ archive: { timeoutSeconds: 1 }, respond: (url, options, count) => count === 1 ? found() : new Promise(() => {}) })
   await assert.rejects(s.reader.read(source), reason('timeout'))
   assert.equal(s.calls.length, 2)
   assert.equal(s.calls[1].options.signal.aborted, true)

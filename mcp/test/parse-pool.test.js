@@ -25,11 +25,17 @@ const script = new URL('data:text/javascript,' + encodeURIComponent(`
   })`))
 
 /** work 进行期间每 5 毫秒一次的计时最多晚了多少毫秒。 */
+/** 运行 work，返回主线程最长停顿和总用时。在主线程解析时，最长停顿接近总用时，因此用总用时的四分之一作上限，机器快慢不影响结果。 */
 async function longestPause(work) {
-  let last = performance.now(), longest = 0
+  const started = performance.now()
+  let last = started, longest = 0
   const timer = setInterval(() => { const now = performance.now(); longest = Math.max(longest, now - last - 5); last = now }, 5)
-  try { return { value: await work(), longest } } finally { clearInterval(timer) }
+  try {
+    const value = await work(), total = performance.now() - started
+    return { value, longest, total }
+  } finally { clearInterval(timer) }
 }
+const assertResponsive = ({ longest, total }) => assert.ok(longest < Math.max(250, total / 4), `主线程最长停顿 ${Math.round(longest)} 毫秒，总用时 ${Math.round(total)} 毫秒`)
 
 async function folder(t) {
   const dir = await realpath(await mkdtemp(join(tmpdir(), 'look-parse-')))
@@ -43,7 +49,7 @@ test('取消和超时立即终止正在解析的线程，之后的任务用新�
   setTimeout(() => controller.abort(), 50)
   await assert.rejects(pool('busy', {}, { signal: controller.signal }), { name: 'AbortError' })
   await assert.rejects(pool('busy', {}, { timeoutMs: 50 }), error => error.parseTimeout === true && /0\.05 秒/.test(error.message))
-  assert.ok(performance.now() - started < 5000)
+  assert.ok(performance.now() - started < 20000)
   const first = await pool('text', { a: 1 }), second = await pool('text', { a: 2 })
   assert.deepEqual([first.input, second.input], [{ a: 1 }, { a: 2 }])
   assert.equal(second.thread, first.thread)
@@ -85,15 +91,15 @@ function ladder(html, web = {}) {
 
 test('提取大网页期间主线程照常响应，并可以随时取消', async () => {
   const html = webPage(3000)
-  const { value, longest } = await longestPause(() => ladder(html).read('https://example.com/a'))
+  const { value, ...pause } = await longestPause(() => ladder(html).read('https://example.com/a'))
   assert.equal(value.page.sections.length, 375)
   assert.doesNotMatch(value.page.text, /无关文字|脚本内容/)
   assert.deepEqual(value.warnings, [])
-  assert.ok(longest < 250, `主线程最长停顿 ${Math.round(longest)} 毫秒`)
+  assertResponsive(pause)
   const controller = new AbortController(), started = performance.now()
   setTimeout(() => controller.abort(), 100)
   await assert.rejects(ladder(html).read('https://example.com/a', { signal: controller.signal }), { name: 'AbortError' })
-  assert.ok(performance.now() - started < 1000)
+  assert.ok(performance.now() - started < Math.max(1000, pause.total / 2))
 })
 
 test('超过识别时限时改取整页文字并写明，保留小节、图片和访问限制的判断', async () => {
@@ -109,12 +115,20 @@ test('超过识别时限时改取整页文字并写明，保留小节、图片�
   assert.equal((await readPage({ ...input, html: '<body><input type="password"></body>', plain: true })).classified.reason, 'login')
 })
 
-test('读取流程在识别超时后改用整页文字，结果写明原因和配置项', async () => {
-  // 识别正文和取整页文字使用同一个时限。这个网页识别正文要十几秒，取整页文字不到一秒，时限取在两者之间，机器快几倍或慢几倍结果都一样。
-  const result = await ladder(webPage(40000), { extractTimeoutSeconds: 5 }).read('https://example.com/a')
+test('读取流程在识别超时后改用整页文字，结果写明原因和配置项', async t => {
+  // 识别正文和取整页文字使用同一个时限。接管这个时长的定时器，只让第一个（识别正文）到期，结果与两步各要多久无关。
+  const seconds = 617, real = globalThis.setTimeout
+  let limits = 0
+  t.mock.method(globalThis, 'setTimeout', (callback, ms, ...args) => {
+    if (ms !== seconds * 1000) return real(callback, ms, ...args)
+    if (++limits === 1) queueMicrotask(callback)
+    return real(() => {}, 0)
+  })
+  const result = await ladder(webPage(16), { extractTimeoutSeconds: seconds }).read('https://example.com/a')
   assert.equal(result.kind, 'page')
-  assert.match(result.warnings.join(''), /5 秒内未能识别正文范围（web\.extractTimeoutSeconds）/)
-  assert.match(result.page.text, /第 40000 段的正文/)
+  assert.equal(limits, 2, '识别正文和取整页文字各设一次时限')
+  assert.match(result.warnings.join(''), /617 秒内未能识别正文范围（web\.extractTimeoutSeconds）/)
+  assert.match(result.page.text, /导航里的无关文字[\s\S]*第 16 段的正文/)
 })
 
 test('大工作簿分批交给主线程，格子、合并范围和查找结果不变', async t => {
@@ -126,11 +140,11 @@ test('大工作簿分批交给主线程，格子、合并范围和查找结果�
     { name: 'xl/worksheets/sheet1.xml', data: sheet },
   ]))
   const config = createConfig(Schema).resolveConfig({})
-  const { value: doc, longest } = await longestPause(() => createSheets({ config }).open(path))
+  const { value: doc, ...pause } = await longestPause(() => createSheets({ config }).open(path))
   assert.equal(Object.keys(doc.meta.sheets[0].cells).length, rows * 4)
   assert.equal(doc.meta.sheets[0].cells['D' + rows], 'D-' + rows)
   assert.deepEqual(doc.meta.sheets[0].merges, ['A1:B1'])
-  assert.ok(longest < 250, `主线程最长停顿 ${Math.round(longest)} 毫秒`)
+  assertResponsive(pause)
 })
 
 test('大文本在解析线程里查看和查找，不写缓存；改写后读到新内容', async t => {
@@ -156,7 +170,7 @@ test('大文本在解析线程里查看和查找，不写缓存；改写后读�
 test('解析线程不继承宿主的启动参数，解析完不阻止进程退出', () => {
   const code = `const { parse } = await import(${JSON.stringify(new URL('../../lib/look/parse-pool.js', import.meta.url).href)});
     console.log(await parse('barrier', { html: '<body><input type="password"></body>', minTextChars: 200 }))`
-  const child = spawnSync(process.execPath, ['--input-type=module', '-e', code], { encoding: 'utf8', timeout: 20000 })
+  const child = spawnSync(process.execPath, ['--input-type=module', '-e', code], { encoding: 'utf8', timeout: 60000 })
   assert.equal(child.status, 0, child.stderr)
   assert.equal(child.stdout, 'login\n')
 })

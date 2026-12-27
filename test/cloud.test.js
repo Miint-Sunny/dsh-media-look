@@ -176,9 +176,14 @@ test('Gemini 断句时，省略号、英文缩写、小数、序号和网址不�
 })
 
 test('Gemini 很长的一段没有句末标点时仍合成一句，处理时间不随长度急剧增加', () => {
-  const started = performance.now(), [text] = sentencesOf(Array.from({ length: 20_000 }, () => '啊'))
-  assert.equal(text.length, 20_000)
-  assert.ok(performance.now() - started < 3000)
+  const timed = length => {
+    const started = performance.now(), [text] = sentencesOf(Array.from({ length }, () => '啊'))
+    assert.equal(text.length, length)
+    return performance.now() - started
+  }
+  // 长度是 10 倍时，线性处理的用时约为 10 倍，平方级约为 100 倍。慢机器上按本机的短段用时放宽上限。
+  const short = timed(2000), long = timed(20_000)
+  assert.ok(long < Math.max(3000, short * 40), `2000 字用时 ${Math.round(short)} 毫秒，20000 字用时 ${Math.round(long)} 毫秒`)
 })
 
 test('服务端错误中的 key 和原始响应体不会出现在异常文本', async () => {

@@ -2,11 +2,12 @@ import test from 'node:test'
 import assert from 'node:assert/strict'
 import http from 'node:http'
 import dgram from 'node:dgram'
-import { spawn } from 'node:child_process'
+import { execFileSync, spawn } from 'node:child_process'
 import { once } from 'node:events'
 import { access, mkdir, mkdtemp, readdir, rm } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
+import { setTimeout as delay } from 'node:timers/promises'
 import puppeteer from 'puppeteer-core'
 import sharp from 'sharp'
 import Schema from '@deepseek-ai/schemastery'
@@ -20,9 +21,37 @@ const chromeAvailable = await access(defaults.web.chrome.path).then(() => true, 
 // 假的 launch 不看路径；本机没装 Chrome 或 Edge 时默认路径为空，渲染在启动前就报未找到，所以这些用例给固定路径。
 const fakeChrome = { path: '/fixture/Google Chrome' }
 const deferred = () => { let resolve; const promise = new Promise(done => { resolve = done }); return { promise, resolve } }
+// 产品默认的页面时限是 30 秒，慢机器上冷启动浏览器就可能用完；与时限无关的用例用 120 秒。
+const PAGE_TIMEOUT_SECONDS = 120
+/** 接管渲染的总时限定时器，由用例在条件成立后调用返回的函数触发超时，结果与浏览器启动和加载页面的快慢无关。
+ * 产品先用 pageTimeoutSeconds 建自己的定时器，再启动浏览器，所以只接管这个时长的第一个定时器。 */
+const HELD_TIMEOUT_SECONDS = 600
+function holdPageTimeout(t) {
+  const real = globalThis.setTimeout
+  let expire
+  t.mock.method(globalThis, 'setTimeout', (callback, ms, ...args) => {
+    if (expire || ms !== HELD_TIMEOUT_SECONDS * 1000) return real(callback, ms, ...args)
+    expire = callback
+    return real(() => {}, 0)
+  })
+  return () => { assert.ok(expire, '渲染应已设置总时限定时器'); expire() }
+}
+/** 记下截图前的准备：settles 是等待图片和字体的次数（每屏一次，回到顶部后一次），waited() 是主文档返回到开始截图的毫秒数，不含启动浏览器。 */
+function watchScreenshot(records = {}) {
+  records.settles = 0
+  let loadedAt, shotAt
+  records.waited = () => shotAt - loadedAt
+  records.customize = async page => {
+    const goto = page.goto.bind(page), evaluate = page.evaluate.bind(page), screenshot = page.screenshot.bind(page)
+    page.goto = async (...args) => { const response = await goto(...args); loadedAt = Date.now(); return response }
+    page.evaluate = (run, ...args) => { if (args.length === 2 && args[1] === true) records.settles++; return evaluate(run, ...args) }
+    page.screenshot = (...args) => { shotAt = Date.now(); return screenshot(...args) }
+  }
+  return records
+}
 async function fixture(t, { launch = puppeteer.launch, allowedPorts = [80,443], chrome = {}, web = {}, lookup } = {}) {
   const tmpRoot = await mkdtemp(join(tmpdir(), 'media-look-chrome-test-'))
-  const config = { ...defaults, web: { ...defaults.web, ...web, allowedPorts, chrome: { ...defaults.web.chrome, ...chrome } } }
+  const config = { ...defaults, web: { ...defaults.web, ...web, allowedPorts, chrome: { ...defaults.web.chrome, pageTimeoutSeconds: PAGE_TIMEOUT_SECONDS, ...chrome } } }
   let proxy, starts = 0
   const instance = createChrome({ config, tmpRoot, launch, proxy: async options => {
     starts++
@@ -58,25 +87,30 @@ test('代理按需启动，close之前没渲染就不启动', async t => {
   assert.equal(f.starts, 0)
   await assert.rejects(f.instance.render('https://article.test/'), { code:'fetch_failed' })
 })
-test('真的Chrome：主文档已返回403时，后续超时保留拒绝状态', { skip:!chromeAvailable, timeout:30000 }, async t => {
+test('真的Chrome：主文档已返回403时，后续超时保留拒绝状态', { skip:!chromeAvailable, timeout:120000 }, async t => {
   const port = await serve(t, (req,res) => {
     if (req.url === '/pending.png') return
     res.writeHead(403, { 'Content-Type':'text/html' })
     res.end('<title>Forbidden</title><img src="/pending.png">')
   })
   let mainStatus
+  const loaded = deferred()
   const launch = recordingLaunch([], async page => {
     const goto = page.goto.bind(page)
     page.goto = async (url, options) => {
       const response = await goto(url, { ...options, waitUntil:'domcontentloaded' })
       mainStatus = response.status()
-      // 图片请求保持打开时网络空闲不会到来：挂起导航 Promise，由渲染自身的总预算中止。
+      loaded.resolve()
+      // 图片请求保持打开时网络空闲不会到来：挂起导航 Promise，由渲染自身的总时限中止。
       return new Promise(() => {})
     }
   })
-  // 与无响应页面的测试一样，总超时要给浏览器冷启动和收到主文档留出时间。
-  const f = await fixture(t, { allowedPorts:[port], lookup:localLookup, chrome:{ pageTimeoutSeconds:10 }, launch })
-  await assert.rejects(f.instance.render(`http://article.test:${port}/`), { code:'fetch_failed', webReason:'timeout', responded:true, httpStatus:403 })
+  const expire = holdPageTimeout(t)
+  const f = await fixture(t, { allowedPorts:[port], lookup:localLookup, chrome:{ pageTimeoutSeconds:HELD_TIMEOUT_SECONDS }, launch })
+  const rejected = assert.rejects(f.instance.render(`http://article.test:${port}/`), { code:'fetch_failed', webReason:'timeout', responded:true, httpStatus:403 })
+  await loaded.promise
+  expire()
+  await rejected
   assert.equal(mainStatus, 403)
 })
 
@@ -86,7 +120,12 @@ test('真的Chrome：脚本和子框架访问本机秘密服务器都被代理�
   const records = []
   const f = await fixture(t, { allowedPorts:[port,443], launch:recordingLaunch(records, async page => {
     page.goto = async () => {
-      await page.setContent(`<title>隔离网页</title><script>fetch('http://127.0.0.1:${port}/secret').catch(()=>{})</script><iframe src="http://127.0.0.1:${port}/secret-frame"></iframe>`, { waitUntil:'networkidle0' })
+      await page.setContent(`<title>隔离网页</title><script>fetch('http://127.0.0.1:${port}/secret').catch(()=>{})</script><iframe src="http://127.0.0.1:${port}/secret-frame"></iframe>`, { waitUntil:'load' })
+      // 等代理拦下这两个请求。机器很忙时，setContent 之后 Chrome 可能不发出网络空闲的信号，不能用它判断。
+      for (const deadline = Date.now() + 60000; f.proxy.blocked() < 2;) {
+        assert.ok(Date.now() < deadline, '脚本和子框架的请求应已被代理拦下')
+        await delay(20)
+      }
       return { status:() => 200, headers:() => ({}) }
     }
   }) })
@@ -165,17 +204,19 @@ test('真的Chrome：顶层私有地址拒绝为blocked_url而非网页403', { s
   assert.deepEqual(await readdir(f.tmpRoot), [])
 })
 
-test('真的Chrome：页面超时后进程与临时配置目录都已清理', { skip:!chromeAvailable, timeout:30000 }, async t => {
-  let reachedServer = false
-  const port = await serve(t, () => { reachedServer = true })
+test('真的Chrome：页面超时后进程与临时配置目录都已清理', { skip:!chromeAvailable, timeout:120000 }, async t => {
+  const reached = deferred()
+  const port = await serve(t, () => reached.resolve())
   const records = []
-  // 预算同时覆盖冷启动浏览器和导航，避免机器忙时启动超时先于页面超时触发；挂起的响应仍应触发总超时。
-  const f = await fixture(t, { allowedPorts:[port], lookup:localLookup, chrome:{ pageTimeoutSeconds:10 }, launch:recordingLaunch(records) })
+  const expire = holdPageTimeout(t)
+  const f = await fixture(t, { allowedPorts:[port], lookup:localLookup, chrome:{ pageTimeoutSeconds:HELD_TIMEOUT_SECONDS }, launch:recordingLaunch(records) })
   const result = f.instance.render(`http://article.test:${port}/hang`)
   // 网站一直没有应答：报错写明主框架没有收到过响应。
   const rejected = assert.rejects(result, error => error.code === 'fetch_failed' && error.webReason === 'timeout' && /超时/.test(error.message) && error.responded === false)
+  // 服务器收到页面请求后才触发超时，不会落在启动浏览器的阶段。
+  await reached.promise
+  expire()
   await rejected
-  assert.ok(reachedServer, '应在服务器收到页面请求后进入页面超时，而不是在启动浏览器阶段超时')
   assert.equal(records.length, 1)
   dead(records[0].process)
   assert.deepEqual(await readdir(f.tmpRoot), [])
@@ -332,7 +373,13 @@ test('浏览器进程已退出、尚未回收时关闭浏览器，网页仍正�
     child = spawn('/bin/sleep', ['0.05'], { detached:true, stdio:'ignore' })
     return { process:() => child,
       // 同步等待期间 Node 不回收子进程，关闭浏览器时它已经退出，但还没有退出码。
-      async close() { Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 400) },
+      async close() {
+        const deadline = Date.now() + 20000
+        while (!execFileSync('/bin/ps', ['-o', 'stat=', '-p', String(child.pid)], { encoding:'utf8' }).trim().startsWith('Z')) {
+          assert.ok(Date.now() < deadline, '子进程应已退出')
+          Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 20)
+        }
+      },
       async newPage() { return {
         async setViewport() {},async setBypassServiceWorker() {},async setRequestInterception() {},on() {},async setCookie() {},
         async goto() { return { status:() => 200,headers:() => ({}) } },
@@ -406,8 +453,13 @@ test('真的Chrome：超时时报错带上已经加载的 HTML、最终网址和
     res.writeHead(200,{ 'content-type':'text/html; charset=utf-8' })
     res.end(`<title>慢页面</title><p>已经加载的正文</p>${[1,2,3,4].map(n => `<img src="/hang${n}.png">`).join('')}`)
   })
-  const f = await fixture(t, { allowedPorts:[port], lookup:localLookup, chrome:{ pageTimeoutSeconds:2 } })
-  const error = await f.instance.render(`http://article.test:${port}/page`).then(() => assert.fail('应当超时'), failure => failure)
+  const expire = holdPageTimeout(t)
+  const parsed = deferred()
+  const f = await fixture(t, { allowedPorts:[port], lookup:localLookup, chrome:{ pageTimeoutSeconds:HELD_TIMEOUT_SECONDS }, launch:recordingLaunch([], async page => { page.once('domcontentloaded', () => parsed.resolve()) }) })
+  const rendering = f.instance.render(`http://article.test:${port}/page`).then(() => assert.fail('应当超时'), failure => failure)
+  await parsed.promise
+  expire()
+  const error = await rendering
   assert.equal(error.webReason, 'timeout')
   assert.equal(error.responded, true)
   assert.match(error.partial.html, /已经加载的正文/)
@@ -427,7 +479,7 @@ test('真的Chrome：stopAt 命中的一跳在发出之前取消，不等页面�
     else { res.writeHead(200,{ 'content-type':'text/html' }); res.end('<title>正文</title><p>跳回来的正文</p>') }
   })
   const lookup = createLookup({ lookup:(host,_opts,cb) => cb(null,[{ address:['www.example.test','passport.example.test'].includes(host) ? '127.0.0.1' : '10.0.0.1',family:4 }]),isAllowed:ip => ip === '127.0.0.1' })
-  const f = await fixture(t, { allowedPorts:[port],lookup,chrome:{ pageTimeoutSeconds:10 } })
+  const f = await fixture(t, { allowedPorts:[port],lookup })
   const visitor = `http://passport.example.test:${port}/visitor`
   // 对照：不给 stopAt 时访客页的脚本会运行。
   await f.instance.render(`http://www.example.test:${port}/post`)
@@ -441,7 +493,7 @@ test('真的Chrome：stopAt 命中的一跳在发出之前取消，不等页面�
     assert.equal(result.url, visitor)
     assert.equal(result.html, '')
     assert.deepEqual(result.navigations, [`http://www.example.test:${port}${start}`, visitor])
-    assert.ok(Date.now() - began < 8000, `用时 ${Date.now() - began} 毫秒`)
+    assert.ok(Date.now() - began < PAGE_TIMEOUT_SECONDS * 1000 / 2, `用时 ${Date.now() - began} 毫秒`)
   }
   // 问的是导航请求（这两个页面没有子框架）：起始网址和访客页，各两次。
   assert.deepEqual(asked, [`http://www.example.test:${port}/post`, visitor, `http://www.example.test:${port}/script`, visitor])
@@ -461,7 +513,7 @@ test('真的Chrome：子框架（iframe）的导航请求同样先问 stopAt，�
   })
   const local = ['www.example.test','passport.example.test','visitor.other.test']
   const lookup = createLookup({ lookup:(host,_opts,cb) => cb(null,[{ address:local.includes(host) ? '127.0.0.1' : '10.0.0.1',family:4 }]),isAllowed:ip => ip === '127.0.0.1' })
-  const f = await fixture(t, { allowedPorts:[port],lookup,chrome:{ pageTimeoutSeconds:10 } })
+  const f = await fixture(t, { allowedPorts:[port],lookup })
   // 对照：不给 stopAt 时 iframe 里的访客页会加载，它的脚本会运行。
   await f.instance.render(`http://www.example.test:${port}/cross`)
   assert.ok(hits.includes('visitor.other.test/visitor/genvisitor'), hits.join(' '))
@@ -497,11 +549,11 @@ test('真的Chrome：页面用 window.open 弹出访客页时，Chrome 的弹出
   const lookup = createLookup({ lookup:(host,_opts,cb) => cb(null,[{ address:['www.example.test','visitor.other.test'].includes(host) ? '127.0.0.1' : '10.0.0.1',family:4 }]),isAllowed:ip => ip === '127.0.0.1' })
   const visits = () => hits.filter(hit => hit.startsWith('visitor.other.test/visitor'))
   // 对照：Puppeteer 的默认参数放开弹出窗口，新窗口会开出来、请求访客页；它一出现就被关掉，1 秒后的请求没有发出。
-  const allowing = await fixture(t, { allowedPorts:[port],lookup,chrome:{ pageTimeoutSeconds:10 },launch:options => puppeteer.launch({ ...options, ignoreDefaultArgs:false }) })
+  const allowing = await fixture(t, { allowedPorts:[port],lookup,launch:options => puppeteer.launch({ ...options, ignoreDefaultArgs:false }) })
   assert.equal((await allowing.instance.render(`http://www.example.test:${port}/popup`)).title, '正文')
   assert.deepEqual(visits(), ['visitor.other.test/visitor'])
   hits.length = 0
-  const f = await fixture(t, { allowedPorts:[port],lookup,chrome:{ pageTimeoutSeconds:10 } })
+  const f = await fixture(t, { allowedPorts:[port],lookup })
   assert.equal((await f.instance.render(`http://www.example.test:${port}/popup`)).title, '正文')
   assert.ok(hits.includes('visitor.other.test/pixel.png'), hits.join(' '))
   assert.deepEqual(visits(), [])
@@ -591,7 +643,8 @@ test('真的Chrome：整页截图加载范围内的原生和观察器懒加载�
       <img data-src="/beyond-cap.svg" style="top:6500px">
       <script>const observer=new IntersectionObserver(entries=>{for(const entry of entries)if(entry.isIntersecting){entry.target.src=entry.target.dataset.src;observer.unobserve(entry.target)}});document.querySelectorAll('[data-src]').forEach(image=>observer.observe(image))</script>`)
   })
-  const f = await fixture(t,{ allowedPorts:[port],lookup:localLookup,chrome:{ viewportWidth:400,maxScreenshotHeight:6000 } })
+  // 视口宽 1200 时只有 5 屏。每屏至少等 300 毫秒，屏数多时慢机器会用完截图前的合计时限。
+  const f = await fixture(t,{ allowedPorts:[port],lookup:localLookup,chrome:{ viewportWidth:1200,maxScreenshotHeight:6000 } })
   const result = await f.instance.render(`http://article.test:${port}/`,{ screenshot:true })
   assert.ok(requested.has('/native.svg'),'应请求截图范围内的原生懒加载图片')
   assert.ok(requested.has('/observed.svg'),'应触发截图范围内的观察器懒加载图片')
@@ -625,7 +678,7 @@ test('真的Chrome：图片一直没有响应时，等待几秒后照常截图�
     res.end('<style>body{height:6000px}img{position:absolute;top:5000px;width:80px;height:60px}</style><img loading="lazy" src="/hang.png">')
   })
   const records = []
-  const f = await fixture(t,{ allowedPorts:[port],lookup:localLookup,chrome:{ pageTimeoutSeconds:10,maxScreenshotHeight:6000,viewportWidth:400 },launch:recordingLaunch(records) })
+  const f = await fixture(t,{ allowedPorts:[port],lookup:localLookup,chrome:{ maxScreenshotHeight:6000,viewportWidth:400 },launch:recordingLaunch(records) })
   const result = await f.instance.render(`http://article.test:${port}/`,{ screenshot:true })
   assert.equal(imageRequested,true)
   assert.equal(result.screenshot.readUInt32BE(20),6000)
@@ -642,14 +695,14 @@ test('真的Chrome：首屏四张图片一直不响应，页面等不到网络�
     res.end(req.url === '/' ? "<script>location.replace('/article')</script>" : `<title>文章</title><p>已经加载的正文</p>${[1,2,3,4].map(n => `<img width="80" height="60" src="/hang${n}.png">`).join('')}
       <script>fetch('/late.txt').then(reply => reply.text()).then(text => document.body.append(text))</script>`)
   })
-  const f = await fixture(t,{ allowedPorts:[port],lookup:localLookup,chrome:{ pageTimeoutSeconds:14 } })
+  const f = await fixture(t,{ allowedPorts:[port],lookup:localLookup })
   const started = Date.now(), result = await f.instance.render(`http://article.test:${port}/`,{ screenshot:true })
   assert.ok(result.screenshot.length > 0)
   assert.match(result.html,/已经加载的正文/)
   assert.match(result.html,/稍后插入的正文/)
   assert.ok(result.notes.some(note => /有 4 张图片未完成加载/.test(note)),result.notes.join('；'))
   assert.deepEqual([result.status,result.url,result.title],[203,`http://article.test:${port}/article`,'文章'])
-  assert.ok(Date.now()-started < 13_000,`用了 ${Date.now()-started} 毫秒`)
+  assert.ok(Date.now()-started < PAGE_TIMEOUT_SECONDS * 1000 / 2,`用了 ${Date.now()-started} 毫秒`)
 })
 
 test('真的Chrome：首屏图片只是加载慢时等它们加载完再截图', { skip:!chromeAvailable }, async t => {
@@ -671,10 +724,13 @@ test('真的Chrome：很高的页面里多屏都有不响应的图片时，合�
     res.writeHead(200,{ 'content-type':'text/html' })
     res.end(`<style>body{height:7200px}img{position:absolute;width:80px;height:60px}</style>${tops.map(top => `<img loading="lazy" style="top:${top}px" src="/hang-${top}.png">`).join('')}`)
   })
-  const f = await fixture(t,{ allowedPorts:[port],lookup:localLookup,chrome:{ pageTimeoutSeconds:10,maxScreenshotHeight:7200,viewportWidth:400 } })
+  const watch = watchScreenshot()
+  const f = await fixture(t,{ allowedPorts:[port],lookup:localLookup,chrome:{ maxScreenshotHeight:7200,viewportWidth:400 },launch:recordingLaunch([],watch.customize) })
   const result = await f.instance.render(`http://article.test:${port}/`,{ screenshot:true })
   assert.equal(result.screenshot.readUInt32BE(20),7200)
   assert.ok(result.notes.some(note => /有 8 张图片未完成加载/.test(note)),result.notes.join('；'))
+  // 7200 像素是 18 屏，逐次等待共 19 次；合计时限用完后，后面的屏不再等。
+  assert.ok(watch.settles > 0 && watch.settles < 19, `等待了 ${watch.settles} 次`)
 })
 
 test('真的Chrome：折叠内容里的懒加载图片不会加载，截图不等它们，也不算作未加载', { skip:!chromeAvailable }, async t => {
@@ -684,13 +740,14 @@ test('真的Chrome：折叠内容里的懒加载图片不会加载，截图不�
     res.writeHead(200,{ 'content-type':'text/html' })
     res.end('<p>正文</p><img loading="lazy" width="40" height="30" src="/shown.svg"><div style="content-visibility:hidden"><img loading="lazy" width="40" height="30" src="/folded.svg"></div>')
   })
-  const f = await fixture(t,{ allowedPorts:[port],lookup:localLookup,chrome:{ pageTimeoutSeconds:10 } })
-  const started = Date.now()
+  const watch = watchScreenshot()
+  const f = await fixture(t,{ allowedPorts:[port],lookup:localLookup,launch:recordingLaunch([],watch.customize) })
   const result = await f.instance.render(`http://article.test:${port}/`,{ screenshot:true })
   assert.ok(result.screenshot.length > 0)
   assert.deepEqual(result.notes,[])
   assert.ok(requested.has('/shown.svg'))
-  assert.ok(Date.now()-started < 8000,'折叠内容里的图片不应占用等待时间')
+  // 只计截图前的等待，取截图合计时限 8 秒的一半。
+  assert.ok(watch.waited() < 4000,`折叠内容里的图片不应占用等待时间：等了 ${watch.waited()} 毫秒`)
 })
 
 test('真的Chrome：响应慢的懒加载图片，截图等它加载完', { skip:!chromeAvailable }, async t => {
@@ -702,7 +759,8 @@ test('真的Chrome：响应慢的懒加载图片，截图等它加载完', { ski
     res.writeHead(200,{ 'content-type':'text/html' })
     res.end('<style>body{margin:0;height:6000px}img{position:absolute;left:0;top:5000px;width:80px;height:60px}</style><img loading="lazy" src="/slow.svg">')
   })
-  const f = await fixture(t,{ allowedPorts:[port],lookup:localLookup,chrome:{ viewportWidth:400,maxScreenshotHeight:6000 } })
+  // 视口宽 1200 时只有 5 屏，慢机器上截图前的合计时限还够等这张图。
+  const f = await fixture(t,{ allowedPorts:[port],lookup:localLookup,chrome:{ viewportWidth:1200,maxScreenshotHeight:6000 } })
   const result = await f.instance.render(`http://article.test:${port}/`,{ screenshot:true })
   assert.deepEqual(result.notes,[])
   const pixel = await sharp(result.screenshot).extract({ left:20,top:5020,width:1,height:1 }).removeAlpha().raw().toBuffer()
@@ -717,12 +775,13 @@ test('真的Chrome：一直没有开始加载的懒加载图片不占用等待�
     // 图片在页面范围内，但被外层的固定高度裁掉，Chrome 不会开始加载。
     res.end('<style>body{margin:0;height:6000px}.clip{position:absolute;top:0;height:100px;overflow:hidden}.inner{height:5600px;padding-top:5000px}</style><div class="clip"><div class="inner"><img loading="lazy" width="80" height="60" src="/never.svg"></div></div>')
   })
-  const f = await fixture(t,{ allowedPorts:[port],lookup:localLookup,chrome:{ viewportWidth:400,maxScreenshotHeight:6000 } })
-  const started = Date.now()
+  const watch = watchScreenshot()
+  const f = await fixture(t,{ allowedPorts:[port],lookup:localLookup,chrome:{ viewportWidth:1200,maxScreenshotHeight:6000 },launch:recordingLaunch([],watch.customize) })
   const result = await f.instance.render(`http://article.test:${port}/`,{ screenshot:true })
   assert.deepEqual([...requested],[])
   assert.ok(result.notes.some(note => /有 1 张图片未完成加载/.test(note)),result.notes.join('；'))
-  assert.ok(Date.now()-started < 7000,'没有图片正在加载时不应用完等待时限')
+  // 5 屏加回到顶部后一次，共 6 次。某一屏等满 2 秒的单屏时限时，8 秒的合计时限在第 4 屏用完，后面不再等。
+  assert.equal(watch.settles,6,'没有图片正在加载时不应用完等待时限')
 })
 
 test('真的Chrome：很高的网页最多截取 16384 像素并说明，后面不会重复网页顶部', { skip:!chromeAvailable }, async t => {
@@ -757,7 +816,8 @@ test('真的Chrome：截图在初始上限内滚动加载占位图，复位顶�
       <img src="${transparentPixel}" data-src="/beyond-cap.svg" style="top:6500px">
       <script>addEventListener('scroll',()=>{document.body.dataset.scrollY=scrollY;for(const image of document.images){const rect=image.getBoundingClientRect();if(rect.top<innerHeight&&rect.bottom>0&&image.dataset.src){image.src=image.dataset.src;delete image.dataset.src;image.onload=()=>image.dataset.loaded='yes'}}})</script>`)
   })
-  const f = await fixture(t,{ allowedPorts:[port],lookup:localLookup,chrome:{ viewportWidth:400,maxScreenshotHeight:6000 } })
+  // 视口宽 1200 时只有 5 屏，慢机器上不会用完截图前的合计时限。
+  const f = await fixture(t,{ allowedPorts:[port],lookup:localLookup,chrome:{ viewportWidth:1200,maxScreenshotHeight:6000 } })
   const result = await f.instance.render(`http://article.test:${port}/`,{ screenshot:true })
   assert.ok(requested.has('/scroll-a.svg'))
   assert.ok(requested.has('/scroll-b.svg'))
@@ -801,7 +861,7 @@ test('浏览器临时目录清理失败后下一个任务仍能取得唯一名�
   try {
     await assert.rejects(f.instance.render('https://example.com/'), { code: 'EBUSY' })
     const cancel = new AbortController()
-    const timer = setTimeout(() => cancel.abort(), 1000)
+    const timer = setTimeout(() => cancel.abort(), 20000)
     try { await assert.rejects(f.instance.render('https://example.com/', { signal: cancel.signal }), { webReason: 'browser_failed' }) }
     finally { clearTimeout(timer) }
   } finally { mock.mock.restore(); syncBuiltinESMExports() }

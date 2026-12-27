@@ -115,14 +115,14 @@ test('Windows Office 从私有目录执行套件并移走输出，离线模式�
     "export async function createConverter(options) {",
     "  if (process.cwd() !== process.env.TEMP || process.cwd() !== process.env.USERPROFILE || process.env.APPDATA !== process.cwd() || process.env.MEDIA_LOOK_TEST_SECRET) throw Error('environment')",
     // process.maxOutputMB 只限子进程的 stdout。Kit 写到磁盘的页面图用它自己的默认上限，和 Mac 一样。
-    "  if (options.timeoutMs !== 3000 || options.maxOutputBytes !== undefined) throw Error('limits')",
+    "  if (options.timeoutMs !== 120000 || options.maxOutputBytes !== undefined) throw Error('limits')",
     "  return { convert: async ({ inputPath, outputPath }) => {",
     "    if (inputPath !== join(process.cwd(), 'input.doc') || (await readFile(inputPath, 'utf8')) !== 'sample') throw Error('input')",
     "    await writeFile(outputPath, 'converted')",
     "  }, dispose: async () => {} }",
     "}",
   ].join('\n'))
-  const config = configAt(dir, { doc: { office: { kit, timeoutSeconds: 3 } }, process: { maxOutputMB: 1 } })
+  const config = configAt(dir, { doc: { office: { kit, timeoutSeconds: 120 } }, process: { maxOutputMB: 1 } })
   const options = { config, tmpDir: dir, platform, windowsTempRoot: dir, env: { SystemRoot: 'C:\\Windows', MEDIA_LOOK_TEST_SECRET: 'synthetic' } }
   const office = createOffice(options)
   try {
@@ -182,7 +182,7 @@ test('Windows 文件夹和 ZIP 工具不依赖 /dev/fd，读取条目且拒绝 W
   }
   syncBuiltinESMExports()
   t.after(() => { fs.open = open; syncBuiltinESMExports() })
-  const service = createLookService({ config, platform, sharp, tmpDir: work, waitMs: 2000,
+  const service = createLookService({ config, platform, sharp, tmpDir: work, waitMs: 60000,
     guard: createPathGuard({ allowedRoots: [dir], deniedPaths: [], configFile: 'fixture' }),
     jobs: createJobs({ keepMs: 0 }), docs: createDocs({ config, tmpDir: work, sharp, platform }),
   })

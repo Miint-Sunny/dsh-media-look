@@ -93,12 +93,13 @@ test('真的 puppeteer：web.chrome.path 指向不存在的文件时报浏览器
 })
 
 test('浏览器已启动后网页打不开，或启动超过网页超时，仍报原来的网页浏览器错误', async t => {
-  const config = withChrome(defaults, { path: chromeExe, pageTimeoutSeconds: 0.05 })
+  // 前两种失败要在网页超时之前发生，超时只用于最后一种。
+  const config = withChrome(defaults, { path: chromeExe, pageTimeoutSeconds: 60 })
   const network = await renderer(t, config, startedBrowser(async () => { throw Error('net::ERR_NAME_NOT_RESOLVED at https://example.com/') }))
   await assert.rejects(network.instance.render('https://example.com/'), { code: 'fetch_failed', webReason: 'network_error', message: '网页浏览器无法完成读取' })
   const page = await renderer(t, config, startedBrowser(async () => { throw Error('Navigating frame was detached') }))
   await assert.rejects(page.instance.render('https://example.com/'), error => error.code === 'fetch_failed' && error.webReason === undefined && error.message === '网页浏览器无法完成读取')
-  const slow = await renderer(t, config, options => new Promise((_resolve, reject) => setTimeout(() => reject(Object.assign(Error('Timed out'), { name: 'TimeoutError' })), options.timeout + 50)))
+  const slow = await renderer(t, withChrome(defaults, { path: chromeExe, pageTimeoutSeconds: 0.05 }), options => new Promise((_resolve, reject) => setTimeout(() => reject(Object.assign(Error('Timed out'), { name: 'TimeoutError' })), options.timeout + 50)))
   await assert.rejects(slow.instance.render('https://example.com/'), { code: 'fetch_failed', webReason: 'timeout', message: '网页浏览器处理超时' })
 })
 

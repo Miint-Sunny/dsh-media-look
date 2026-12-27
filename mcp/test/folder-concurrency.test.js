@@ -61,7 +61,7 @@ async function fixture(t, { metadataConcurrency = 2, maxItems = 5 } = {}) {
       const changed = () => { if (started.length >= count) ready.resolve() }
       observed.add(changed)
       // 仅为缺少进展的实现结束测试；并发与完成顺序由闸门决定。
-      const deadline = setTimeout(ready.resolve, 5000)
+      const deadline = setTimeout(ready.resolve, 20000)
       try { await ready.promise; assert.ok(started.length >= count, `已启动 ${started.length} 项，预期至少 ${count} 项`) }
       finally { clearTimeout(deadline); observed.delete(changed) }
     },

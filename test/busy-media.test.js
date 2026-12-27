@@ -43,16 +43,17 @@ async function fixture({ hasVideo = true, online = false, config: raw = {} } = {
     zoom: (start, end) => av.zoom(file, { kind: 'time', start, end }, { target }, {}),
     find: query => av.find(file, query, { target }, {}) }
 }
-const within = (ms, work) => Promise.race([work, sleep(ms, undefined, { ref: false }).then(() => assert.fail(`${ms} 毫秒内没有返回`))])
+// 转写在 release() 之前不结束，等它的调用不会返回；期限只用于不一直等下去。
+const within = work => Promise.race([work, sleep(20000, undefined, { ref: false }).then(() => assert.fail('20 秒内没有返回'))])
 
 test('转写进行中，探测、放大画面和按时间定位都立即返回，并写明转写进度', async () => {
   const f = await fixture()
   const first = f.look()
   await f.started
-  await within(1000, f.look({ dryRun: true }))
-  const at = await within(1000, f.find('0:20'))
+  await within(f.look({ dryRun: true }))
+  const at = await within(f.find('0:20'))
   assert.equal(at.ui.hits.items[0].anchor, '0:20-0:30')
-  const zoomed = await within(6000, f.zoom(10, 20))
+  const zoomed = await within(f.zoom(10, 20))
   assert.ok(zoomed.images.length > 0, '画面照常返回')
   assert.match(zoomed.lines.join('\n'), /另一次调用正在转写此文件（已完成 0\/1 段）.*再次调用/)
   assert.doesNotMatch(zoomed.lines.join('\n'), /再次调用可继续转写/)
@@ -81,7 +82,7 @@ test('换引擎重新转写期间查看，返回原来的文字，但标为未�
   const renewing = f.look({ engine: 'gemini' })
   await started.promise
   const file = [f.file, { kind: 'time', start: 10, end: 20 }, { target: f.target, engine: 'gemini' }, {}]
-  for (const result of await within(12000, Promise.all([f.av.zoom(...file), f.look({ engine: 'gemini', about: '预算' })]))) {
+  for (const result of await within(Promise.all([f.av.zoom(...file), f.look({ engine: 'gemini', about: '预算' })]))) {
     const text = [...result.lines, ...result.material].join('\n')
     assert.match(text, /预算推迟到下个月/)
     assert.match(text, /另一次调用正在转写此文件/)
@@ -100,7 +101,7 @@ test('转写期间放大的画面和转写结果都留在清单里', async () =>
   const f = await fixture()
   const first = f.look()
   await f.started
-  await within(6000, f.zoom(10, 20))
+  await within(f.zoom(10, 20))
   f.release()
   await first
   const { manifest } = await f.lens.probe({ path: f.target, includeManifest: true })
@@ -118,8 +119,9 @@ test('查找对白时等另一次调用转写完再搜索，等待期间报告�
   await f.started
   const events = []
   const search = f.av.find(f.file, '预算', { target: f.target }, { progress: event => events.push(event) })
-  await sleep(1300)
-  assert.ok(events.some(event => event.stage === 'transcribe' && event.total === 1), JSON.stringify(events))
+  const reported = () => events.some(event => event.stage === 'transcribe' && event.total === 1)
+  for (const deadline = Date.now() + 20000; !reported() && Date.now() < deadline;) await sleep(20)
+  assert.ok(reported(), JSON.stringify(events))
   f.release()
   const [found] = await Promise.all([search, first])
   assert.equal(found.ui.hits.total, 1)

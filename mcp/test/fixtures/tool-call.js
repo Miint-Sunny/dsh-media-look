@@ -6,6 +6,6 @@ export function nextCall(text) {
   if (!match) return undefined
   let name
   const context=Object.fromEntries(['look','look_zoom','look_find','look_fetch'].map(tool=>[tool,()=>{name=tool}]))
-  runInNewContext(text.slice(match.index,text.lastIndexOf(')')+1),context,{timeout:1000})
+  runInNewContext(text.slice(match.index,text.lastIndexOf(')')+1),context,{timeout:20000})
   return {name,...Object.fromEntries(Object.entries(context).filter(([,value])=>typeof value!=='function'))}
 }

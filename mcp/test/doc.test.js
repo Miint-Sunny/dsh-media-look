@@ -544,10 +544,17 @@ test('扫描件首页持续失败时优先搜索尚未尝试的页面并限制�
 /** 每页都没有文字层的 PDF；识别每页用 20 毫秒，页码越小越慢，记下同时识别的最大页数。 */
 async function scanned(t, pages, options = {}) {
   const seen = { now: 0, peak: 0, calls: [] }
+  // 页数够时，前几次识别等到同时有 3 次在进行才往下走，并发数不取决于各页准备得多快。期限只用于并发不到 3 时不一直等。
+  const full = Promise.withResolvers()
+  if (pages < 3) full.resolve()
+  const guard = setTimeout(full.resolve, 20000)
+  t.after(() => clearTimeout(guard))
   const list = Array.from({ length: pages }, (_, i) => i + 1)
   const run = fakePdfRun({ pages, outline: [], sizes: list.map(() => [30, 30]) }, list.map(page => ({ page, text: '' })))
   const f = await setup(t, { readPage: async (_, { page, kind }) => {
     seen.calls.push(page); seen.peak = Math.max(seen.peak, ++seen.now)
+    if (seen.now >= 3) full.resolve()
+    await full.promise
     await new Promise(done => setTimeout(done, 20 + (pages - page) * 8))
     seen.now--
     if (options.fails?.includes(page)) throw Error('示例失败')

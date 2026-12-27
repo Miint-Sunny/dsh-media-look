@@ -20,12 +20,12 @@ async function fixture(t, platform = process.platform) {
   for(const dir of [allowed,denied,tmp]) await mkdir(dir)
   const config=createConfig(Schema).resolveConfig({ffprobePath:'/opt/homebrew/bin/ffprobe'})
   const guard=createPathGuard({allowedRoots:[allowed],deniedPaths:[denied],configFile:'fixture'})
-  const run=(command,args,options)=>runProcess(command,args,{timeoutMs:2000,maxBytes:100000,killGraceMs:20,...options})
+  const run=(command,args,options)=>runProcess(command,args,{timeoutMs:60000,maxBytes:100000,killGraceMs:20,...options})
   const probe=platform==='win32'?probeMedia:async(path,options)=>{
     const result=await options.run('/opt/homebrew/bin/ffprobe',['-v','error','-show_entries','format=duration','-of','json',path],{signal:options.signal})
     return {durationSec:Number(JSON.parse(result.stdout).format.duration),hasVideo:false}
   }
-  return {root,allowed,denied,guard,service:createLookService({config,guard,sharp,run,probe,platform,jobs:createJobs({keepMs:0}),tmpDir:tmp,waitMs:2000,av:{}})}
+  return {root,allowed,denied,guard,service:createLookService({config,guard,sharp,run,probe,platform,jobs:createJobs({keepMs:0}),tmpDir:tmp,waitMs:60000,av:{}})}
 }
 
 /** 某一项刚通过禁止路径核对就改动文件，复现核对与读取之间的更换。 */

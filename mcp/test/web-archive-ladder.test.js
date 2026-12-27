@@ -73,7 +73,8 @@ for(const mode of ['gzip','truncated','hanging','gzip200']) test(`拒绝状态�
   });server.listen(0,'127.0.0.1');await once(server,'listening')
   t.after(()=>new Promise(resolve=>{server.closeAllConnections();server.close(resolve)}))
   const port=server.address().port
-  const config=createConfig(Schema).resolveConfig({web:{allowedPorts:[port],timeoutSeconds:0.1}})
+  // 时限内要收到响应头，状态码才能记下；进程里第一次发请求在慢机器上要几百毫秒。
+  const config=createConfig(Schema).resolveConfig({web:{allowedPorts:[port],timeoutSeconds:2}})
   const fetcher=createFetcher({config,lookup:createLookup({isAllowed:ip=>ip==='127.0.0.1'})})
   let failure;try{await fetcher.get(`http://127.0.0.1:${port}/`)}catch(error){failure=error}
   assert.ok(failure,mode)

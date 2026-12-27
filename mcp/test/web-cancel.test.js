@@ -3,11 +3,11 @@ import assert from 'node:assert/strict'
 import { spawn } from 'node:child_process'
 import { fileURLToPath } from 'node:url'
 
-test('MCP cancellation 传到网页服务，正常返回进行中不会中止后台信号', {timeout:15000}, async t=>{
+test('MCP cancellation 传到网页服务，正常返回进行中不会中止后台信号', {timeout:120000}, async t=>{
   const child=spawn(process.execPath,[fileURLToPath(new URL('./fixtures/cancel-server.mjs',import.meta.url))],{env:{PATH:process.env.PATH,MEDIA_LOOK_TEST_CANCEL_SERVER:'1'},stdio:['pipe','pipe','pipe']})
   let buffer='',stderr='',id=0;const waiting=new Map(),notices=new Map()
   const exited=new Promise(resolve=>child.once('exit',resolve))
-  t.after(async()=>{child.stdin.end();const timer=setTimeout(()=>child.kill('SIGKILL'),1000);await exited;clearTimeout(timer)})
+  t.after(async()=>{child.stdin.end();const timer=setTimeout(()=>child.kill('SIGKILL'),20000);await exited;clearTimeout(timer)})
   child.stdout.on('data',chunk=>{
     buffer+=chunk
     let at

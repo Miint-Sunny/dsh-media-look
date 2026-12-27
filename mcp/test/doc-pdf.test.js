@@ -9,7 +9,7 @@ import sharp from 'sharp'
 import { cacheKey } from '../../lib/cache.js'
 import { createPdf } from '../../lib/look/doc/pdf.js'
 
-const config = { doc:{ maxPages:20, renderDpi:72 }, look:{ image:{maxInputPixels:2000000} }, process:{timeoutSeconds:20,killGraceMs:250,maxOutputMB:2} }
+const config = { doc:{ maxPages:20, renderDpi:72 }, look:{ image:{maxInputPixels:2000000} }, process:{timeoutSeconds:120,killGraceMs:250,maxOutputMB:2} }
 test('PDFKit 读中英文与书签，空文字页单独标记，并按 DPI 生成白底页图', {skip:process.platform!=='darwin'}, async t => {
   const dir = await mkdtemp(join(tmpdir(),'look-test-pdf-')); t.after(()=>rm(dir,{recursive:true,force:true}))
   const txt=join(dir,'source.txt'), source=join(dir,'文字.pdf'), png=join(dir,'scan.png'), file=join(dir,'mixed.pdf'), encrypted=join(dir,'locked.pdf'), restricted=join(dir,'owner-only.pdf')

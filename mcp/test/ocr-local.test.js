@@ -33,7 +33,7 @@ async function example(t, opts={}) {
   const {createLocalOcr} = await import('../../lib/look/ocr/local.js')
   const dir = await mkdtemp(join(tmpdir(),'ocr-test-'))
   t.after(()=>rm(dir,{recursive:true,force:true}))
-  const config = {cache:{dir:join(dir,'cache'),maxGB:1,ttlDays:14},ocr:{minScore:0.6,lowScoreRatio:0.3,maxInputPixels:10000,local:{python:process.execPath,modelsDir:join(dir,'paddlex'),engine:'onnxruntime',model:'small',retryModel:'medium',timeoutSeconds:3,idleSeconds:3,...opts}}}
+  const config = {cache:{dir:join(dir,'cache'),maxGB:1,ttlDays:14},ocr:{minScore:0.6,lowScoreRatio:0.3,maxInputPixels:10000,local:{python:process.execPath,modelsDir:join(dir,'paddlex'),engine:'onnxruntime',model:'small',retryModel:'medium',timeoutSeconds:600,idleSeconds:3,...opts}}}
   await models(config,['PP-OCRv6_small_det','PP-OCRv6_small_rec','PP-OCRv5_mobile_det','korean_PP-OCRv5_mobile_rec'])
   const children=[], speeds=[]
   const make=()=>createLocalOcr({config,recordSpeed:row=>speeds.push(row),spawn:(cmd,args,options)=>{
@@ -112,10 +112,23 @@ test('崩溃只重试一次，失败后下一页仍能识别',async t=>{
   assert.equal((await ocr.recognize(await img('good'))).lines[0].text,'auto small')
 })
 
-test('超时终止当前进程，下一次请求完成后闲置退出',{timeout:20000},async t=>{
-  // 预算按 worker 启动和机器繁忙时的调度余量取 3 秒；卡住的请求仍会超时并被终止。
-  const {ocr,img,children}=await example(t,{timeoutSeconds:3,idleSeconds:0.3})
-  await assert.rejects(ocr.recognize(await img('hang')),/超时/)
+test('超时终止当前进程，下一次请求完成后闲置退出',{timeout:120000},async t=>{
+  // 接管请求的时限定时器，发出请求后由用例触发，结果与 worker 启动快慢无关。时长取别处没有用到的值。
+  const seconds=617,real=globalThis.setTimeout
+  let expire
+  t.mock.method(globalThis,'setTimeout',(callback,ms,...args)=>{
+    if(ms!==seconds*1000) return real(callback,ms,...args)
+    expire=callback
+    return real(()=>{},0)
+  })
+  const {ocr,img,children}=await example(t,{timeoutSeconds:seconds,idleSeconds:0.3})
+  const hung=assert.rejects(ocr.recognize(await img('hang')),/超时/)
+  for(const deadline=Date.now()+20000;!expire;) {
+    assert.ok(Date.now()<deadline,'应已设置请求时限')
+    await new Promise(resolve=>real(resolve,5))
+  }
+  expire()
+  await hung
   assert.equal(children.length,1)
   await ocr.recognize(await img('good'))
   await once(children[1],'close')
@@ -129,7 +142,7 @@ test('已取消的请求不启动进程',async t=>{
 })
 
 test('一页卡住时，取消排在后面的请求能立即返回',async t=>{
-  const {ocr,img,children}=await example(t,{timeoutSeconds:10})
+  const {ocr,img,children}=await example(t)
   const canceled=new AbortController(), active=new AbortController()
   const first=ocr.recognize(await img('hang'),{signal:active.signal})
   const rejected=assert.rejects(first,/abort/i)
@@ -137,7 +150,7 @@ test('一页卡住时，取消排在后面的请求能立即返回',async t=>{
   const queued=ocr.recognize(await img('good'),{signal:canceled.signal})
   canceled.abort()
   try {
-    const outcome=await Promise.race([queued.then(()=>'resolved',()=>'canceled'),new Promise(resolve=>setTimeout(()=>resolve('still waiting'),300))])
+    const outcome=await Promise.race([queued.then(()=>'resolved',()=>'canceled'),new Promise(resolve=>setTimeout(()=>resolve('still waiting'),20000).unref())])
     assert.equal(outcome,'canceled')
   } finally {active.abort(); await rejected}
 })

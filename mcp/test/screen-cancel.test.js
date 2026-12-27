@@ -11,7 +11,7 @@ test('取消状态查询会停止合成查询进程，且不会开始截图', as
   const screen=createScreen({config:{look:{screen:{enabled:true}}},store:{path(){throw Error('不应请求截图路径')}},run:(command,args,options)=>{
     assert.equal(command,'/usr/bin/osascript')
     return runProcess(process.execPath,['-e',"console.log('ready');setTimeout(()=>{},5000)"],{
-      timeoutMs:1000,killGraceMs:25,maxBytes:1024,...options,
+      timeoutMs:60000,killGraceMs:25,maxBytes:1024,...options,
       spawn:(...values)=>{const child=spawn(...values);child.stdout.once('data',ready);return child},
     })
   }})

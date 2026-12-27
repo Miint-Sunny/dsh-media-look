@@ -183,7 +183,7 @@ test('Cookie CRLF 注入在发送前被拒绝且不会进入错误消息', async
   assert.equal(visits, 0)
 })
 
-test('超过体积上限立即关掉仍在发送的连接', { timeout: 5000 }, async t => {
+test('超过体积上限立即关掉仍在发送的连接', { timeout: 20000 }, async t => {
   let closed
   const disconnected = new Promise(resolve => { closed = resolve })
   const { fetcher, url } = await fixture(t, (request, response) => {
@@ -194,7 +194,7 @@ test('超过体积上限立即关掉仍在发送的连接', { timeout: 5000 }, a
   await disconnected
 })
 
-test('超时包含等待响应头和 DNS，不留下仍在读取的请求', { timeout: 5000 }, async t => {
+test('超时包含等待响应头和 DNS，不留下仍在读取的请求', { timeout: 20000 }, async t => {
   let closed
   let connected = false
   const disconnected = new Promise(resolve => { closed = resolve })
@@ -204,7 +204,7 @@ test('超时包含等待响应头和 DNS，不留下仍在读取的请求', { ti
   await assert.rejects(createFetcher({ config, lookup: () => {} }).get(url), error => error.code === 'fetch_failed' && /超时/.test(error.message))
 })
 
-test('取消正在读的压缩响应会关闭连接，预先取消不会发送请求', { timeout: 5000 }, async t => {
+test('取消正在读的压缩响应会关闭连接，预先取消不会发送请求', { timeout: 20000 }, async t => {
   const controller = new AbortController()
   let visits = 0
   let closed
@@ -222,7 +222,7 @@ test('取消正在读的压缩响应会关闭连接，预先取消不会发送�
   assert.equal(visits, 1)
 })
 
-test('htmlOnly 立即结束成功的非 HTML 响应，但仍读取 HTML 和错误页', { timeout: 5000 }, async t => {
+test('htmlOnly 立即结束成功的非 HTML 响应，但仍读取 HTML 和错误页', { timeout: 20000 }, async t => {
   let closed
   const disconnected = new Promise(resolve => { closed = resolve })
   const { fetcher, url } = await fixture(t, (request, response) => {

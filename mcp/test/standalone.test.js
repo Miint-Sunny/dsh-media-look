@@ -44,7 +44,7 @@ async function lookThrough(cli, env, target, beforeLook) {
     }
   })
   const request = (method, params) => new Promise((resolve, reject) => {
-    const timer = setTimeout(() => reject(new Error(`${method} 没有回应；stderr：${stderr}`)), 20000)
+    const timer = setTimeout(() => reject(new Error(`${method} 没有回应；stderr：${stderr}`)), 120000)
     waiting.set(++id, message => { clearTimeout(timer); resolve(message) })
     child.stdin.write(JSON.stringify({ jsonrpc: '2.0', id, method, params }) + '\n')
   })
@@ -69,7 +69,7 @@ test('MCP npm pack 显式离线运行并跳过生命周期脚本', () => {
   ])
 })
 
-test('打包：npm 包不带依赖；安装包带好依赖，放到仓库外解开也能启动并查看图片', { timeout: 120000 }, async () => {
+test('打包：npm 包不带依赖；安装包带好依赖，放到仓库外解开也能启动并查看图片', { timeout: 600000 }, async () => {
   const out = await realpath(await tempDir('look-pack-'))
   const packed = await packMcp({ root: repo, out, bundle: true })
   const platform = process.platform === 'darwin' ? 'macos' : process.platform

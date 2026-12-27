@@ -41,7 +41,7 @@ async function start({ allowedRoots = dir => [dir], dir: existing, keep = false,
   let nextId = 1
   const request = (method, params) => new Promise((resolve, reject) => {
     const id = nextId++
-    const timer = setTimeout(() => reject(Error(`${method} 没有回应；stderr：${stderr}`)), 15000)
+    const timer = setTimeout(() => reject(Error(`${method} 没有回应；stderr：${stderr}`)), 60000)
     waiting.set(id, message => { clearTimeout(timer); resolve(message) })
     child.stdin.write(JSON.stringify({ jsonrpc: '2.0', id, method, params }) + '\n')
   })
@@ -283,7 +283,7 @@ test('MCP 入口：重启后，上一个进程解压出的 ZIP 条目仍能按�
 
 for (const [ending, cacheDir] of [['完成', undefined], ['完成', '~/custom-cache'], ['取消', 'relative-cache']]) {
   test(`TM-001 返工：MCP 后台下载临时目录和 Cookie 拒读，${ending}清理（${cacheDir ?? '默认缓存'}）`,
-    { timeout: 20000, skip: process.platform === 'win32' || !existsSync('/opt/homebrew/bin/ffmpeg') }, async t => {
+    { timeout: 120000, skip: process.platform === 'win32' || !existsSync('/opt/homebrew/bin/ffmpeg') }, async t => {
       const home = await realpath(await mkdtemp(join(tmpdir(), 'look-private-download-')))
       let mcp
       t.after(async () => { try { await mcp?.stop() } finally { await rm(home, { recursive: true, force: true }) } })
@@ -337,7 +337,7 @@ for (const [ending, cacheDir] of [['完成', undefined], ['完成', '~/custom-ca
 }
 
 async function eventually(check) {
-  const until = Date.now() + 10000
+  const until = Date.now() + 60000
   while (Date.now() < until) {
     const value = await check()
     if (value) return value

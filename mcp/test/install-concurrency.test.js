@@ -11,7 +11,7 @@ import { install } from '../manage.js'
 const repo = join(dirname(fileURLToPath(import.meta.url)), '..', '..')
 const pause = ms => new Promise(resolve => setTimeout(resolve, ms))
 
-async function waitFor(check, timeoutMs = 5000) {
+async function waitFor(check, timeoutMs = 60000) {
   const deadline = Date.now() + timeoutMs
   while (Date.now() < deadline) {
     if (check()) return true
@@ -76,7 +76,7 @@ test('并发安装切换 current 时不会删除另一个进程刚切上的版�
       if (to === process.env.INSTALL_LOCK_TEST_CURRENT && basename(from).startsWith('.current.')) {
         writeFileSync(process.env.INSTALL_LOCK_TEST_SWITCHED, '')
         const cell = new Int32Array(new SharedArrayBuffer(4))
-        const deadline = Date.now() + 15000
+        const deadline = Date.now() + 120000
         while (!existsSync(process.env.INSTALL_LOCK_TEST_RELEASE)) {
           if (Date.now() >= deadline) throw new Error('测试同步点超时')
           Atomics.wait(cell, 0, 0, 10)

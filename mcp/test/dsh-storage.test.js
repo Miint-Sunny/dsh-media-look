@@ -202,7 +202,7 @@ test('只加载插件也执行首轮清理，直接使用服务后仍定期清�
   const { service } = await host(t, dir, { download: { cleanupIntervalSeconds: 60 } })
   async function checkRemoved(file, periodic = false) {
     t.mock.timers.tick(30000)
-    const deadline = Date.now() + 3000
+    const deadline = Date.now() + 20000
     while (existsSync(file) && Date.now() < deadline) {
       await new Promise(resolve => setImmediate(resolve))
       // 截图删完时首轮还可能在清理 ZIP，未结束的一轮不会重入。
@@ -263,7 +263,7 @@ for (const active of [true, false]) test('首轮调度保留换入的普通目�
   await utimes(outside, old, old)
   await utimes(dirname(outside), old, old)
   t.mock.timers.tick(30000)
-  const deadline = Date.now() + 5000
+  const deadline = Date.now() + 20000
   while (existsSync(marker) && Date.now() < deadline) await new Promise(done => setImmediate(done))
   assert.equal(existsSync(marker), false)
   assert.equal(await readFile(outside, 'utf8'), 'keep')

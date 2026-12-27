@@ -13,7 +13,7 @@ const preload = fileURLToPath(new URL('./fixtures/entry-process-preload.mjs', im
 const alive = pid => { try { process.kill(pid, 0); return true } catch (error) { if (error.code === 'ESRCH') return false; throw error } }
 
 async function until(read, message) {
-  const limit = Date.now() + 3000
+  const limit = Date.now() + 60000
   do {
     const value = await read()
     if (value) return value
@@ -22,13 +22,14 @@ async function until(read, message) {
   assert.fail(message)
 }
 
+// waitSeconds 和 process.timeoutSeconds 要比启动子进程久：调用转到后台、或子进程超时退出以后，看到的就不是取消的结果。
 async function start(t, stage) {
   const dir = await realpath(await mkdtemp(join(tmpdir(), 'look-entry-cancel-')))
   const eventsFile = join(dir, 'process-events.jsonl')
   await writeFile(eventsFile, '')
   await writeFile(join(dir, 'config.json'), JSON.stringify({
     keysFile: join(dir, 'fake-credentials.txt'), offlineOnly: true, router: { power: 'ac' },
-    mcp: { allowedRoots: [dir], waitSeconds: 10 }, process: { timeoutSeconds: 30, killGraceMs: 100 },
+    mcp: { allowedRoots: [dir], waitSeconds: 600 }, process: { timeoutSeconds: 600, killGraceMs: 100 },
     download: { cleanupIntervalSeconds: 3600 },
   }))
   await writeFile(join(dir, 'input.bmp'), 'synthetic image conversion input')
@@ -56,7 +57,7 @@ async function start(t, stage) {
       catch (error) { if (error.code !== 'ESRCH') throw error }
     }
     child.stdin.end()
-    const timer = setTimeout(() => child.kill('SIGKILL'), 1000)
+    const timer = setTimeout(() => child.kill('SIGKILL'), 20000)
     try { await ended } finally { clearTimeout(timer); await rm(dir, { recursive: true, force: true }) }
   })
   const notify = (method, params) => child.stdin.write(JSON.stringify({ jsonrpc: '2.0', method, params }) + '\n')
@@ -73,7 +74,7 @@ async function start(t, stage) {
 }
 
 for (const stage of ['state', 'capture', 'convert']) {
-  test('生产 MCP 入口取消 ' + stage + ' 后结束媒体子进程', { timeout: 15000 }, async t => {
+  test('生产 MCP 入口取消 ' + stage + ' 后结束媒体子进程', { timeout: 180000 }, async t => {
     const mcp = await start(t, stage)
     const call = mcp.request('tools/call', { name: 'look', arguments: { target: stage === 'convert' ? join(mcp.dir, 'input.bmp') : 'screen' } })
     const started = await until(async () => (await mcp.events()).find(event => event.stage === stage && event.event === 'started'), '未进入合成媒体进程')

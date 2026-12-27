@@ -162,12 +162,13 @@ test('看图返回图片和下一步的照抄写法', async () => {
 })
 
 test('超过等待时间先返回进行中，再调一次拿到结果', async () => {
-  const { dir, service, png } = await setup({ waitSeconds: 0.05, testDelayMs: 200 })
+  const { dir, service, png, jobs } = await setup({ waitSeconds: 0.05, testDelayMs: 200 })
   await writeFile(join(dir, 'a.png'), await png(80, 60))
   const first = await service.look({ target: 'a.png' })
   assert.equal(first.kind, 'pending')
   assert.match(first.lines.join('\n'), /再次调用/)
-  await sleep(300)
+  const deadline = Date.now() + 20000
+  while (jobs.busy()) { assert.ok(Date.now() < deadline, '后台任务应已做完'); await sleep(5) }
   const second = await service.look({ target: 'a.png' })
   assert.equal(second.kind, 'image')
 })
@@ -436,7 +437,7 @@ for (const entry of ['目录项', '直接路径']) test('音频快照逐字使�
 })
 
 for (const target of ['audio.wav', 'clip.bin']) {
-  test('后台结果已完成但未领取时等长同时间换入新文件：' + target, { timeout: 10000 }, async () => {
+  test('后台结果已完成但未领取时等长同时间换入新文件：' + target, { timeout: 60000 }, async () => {
     let release
     const read = async file => {
       const title = await readFile(file.realPath, 'utf8')
@@ -456,7 +457,7 @@ for (const target of ['audio.wav', 'clip.bin']) {
       const args = { target, at: '0:00', query: 'speech' }
       await replace('one')
       release = Promise.withResolvers()
-      const deadline = setTimeout(release.resolve, 3000)
+      const deadline = setTimeout(release.resolve, 20000)
       try { assert.equal((await service[method](args)).kind, 'pending') }
       finally { clearTimeout(deadline); release.resolve() }
       while (jobs.busy()) await sleep(2)
