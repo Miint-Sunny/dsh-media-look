@@ -186,11 +186,11 @@ test('语音转写的运行位置：云端优先在线就先用云端，离线�
  for(const power of ['ac','battery']){
   const routed=await routeAsr({config:localOnly,environment:environment(power,false)})
   assert.equal(routed.args.prefer,'moss',power);assert.ok(routed.args.fallback.every(id=>!localOnly.asr[id]?.baseURL),power)
-  if(power==='ac') assert.match(routed.notes.join(' '),/语音转写的运行位置设置为「只用本机」：使用本机 moss/,power)
-  else {assert.match(routed.notes.join(' '),/电池供电：语音转写的运行位置设置为「只用本机」，在本机转写，耗电较多/,power);assert.doesNotMatch(routed.notes.join(' '),/：使用本机/,power)}
+  if(power==='ac') assert.match(routed.notes.join(' '),/语音转写的运行位置设置为“只用本机”：使用本机 moss/,power)
+  else {assert.match(routed.notes.join(' '),/电池供电：语音转写的运行位置设置为“只用本机”，在本机转写，耗电较多/,power);assert.doesNotMatch(routed.notes.join(' '),/：使用本机/,power)}
  }
  assert.match((await routeAsr({config:localOnly,environment:environment('battery',true)})).notes.join(' '),/只用本机.*耗电较多/)
- assert.match((await routeAsr({config:configOf({offlineOnly:true}),environment:environment('ac',false)})).notes.join(' '),/已开启「仅本地处理」：使用本机 moss/)
+ assert.match((await routeAsr({config:configOf({offlineOnly:true}),environment:environment('ac',false)})).notes.join(' '),/已开启“仅本地处理”：使用本机 moss/)
  await assert.rejects(routeAsr({config:localOnly,environment:environment('ac',true),engine:'mimo'}),{code:'unsupported'})
  assert.equal(visited.length,before)
  assert.doesNotMatch((await routeAsr({config:configOf({}),environment:environment('ac',true)})).notes.join(' '),/只用本机|仅本地处理/)

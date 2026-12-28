@@ -24,11 +24,19 @@ test('textutil 超出实际输出字节上限时给出可读的 too_large，并�
   await assert.rejects(readOfficeText(path,{config,tmpDir:dir,signal}),{name:'AbortError'})
 })
 
-test('iWork 的 -1744 表示需要自动化授权',async t=>{
+test('iWork 的 -1744 表示需要自动化授权，并带上自动化标记',async t=>{
   const path=await zipFixture(t,'sample.key',{'Index/Document.iwa':'doc','Metadata/Properties.plist':'plist'})
   const office=createOffice({config,run:async()=>{throw Object.assign(Error('osascript'),{stderr:'AppleEvent -1744'})}})
   t.after(()=>office.close())
-  await assert.rejects(office.exportWithApp('Keynote',path,'pdf'), error=>error.code==='needs_permission' && /自动化/.test(error.message))
+  await assert.rejects(office.exportWithApp('Keynote',path,'pdf'), error=>error.code==='needs_permission' && /自动化/.test(error.message) && error.permission==='automation')
+})
+
+test('关闭 iWork 自动化时的错误写明修改方法和原应用导出的替代做法，不带自动化权限标记', async t => {
+  const path = await zipFixture(t, 'sample.key', { 'Index/Document.iwa': 'doc', 'Metadata/Properties.plist': 'plist' })
+  const office = createOffice({ config: { ...config, doc: { ...config.doc, office: { ...config.doc.office, automation: false } } } })
+  t.after(() => office.close())
+  await assert.rejects(async () => office.exportWithApp('Keynote', path, 'pdf'), error =>
+    error.code === 'needs_permission' && error.message === 'iWork 自动化已关闭。请把 config.json 中的 doc.office.automation 设为 true，或在原应用中导出为 PDF 后重新查看。' && error.permission === undefined)
 })
 
 test('旧版幻灯片和表格无法转换时不会声称仍可提取文字',async t=>{
@@ -75,7 +83,7 @@ test('转换进程超时、输出超限和出错分别写明原因，都按不�
   const failure=interruption=>conversionFailure(Object.assign(Error('x'),{code:interruption?'PROCESS_INTERRUPTED':'PROCESS_FAILED',interruption}),120)
   assert.deepEqual([failure('timeout'),failure('output_limit'),failure()].map(error=>[error.code,error.message]),[
     ['unavailable','LibreOffice 转换超时（120 秒）'],
-    ['unavailable','LibreOffice 转换输出超过上限'],
+    ['unavailable','LibreOffice 转换输出超过上限（配置项 process.maxOutputMB）'],
     ['unavailable','LibreOffice 转换进程出错'],
   ])
 })

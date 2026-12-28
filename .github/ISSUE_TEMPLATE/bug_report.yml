@@ -24,27 +24,27 @@ body:
   - type: input
     id: system
     attributes:
-      label: macOS 版本和芯片 / macOS version and chip
-      placeholder: macOS 15.0, Apple M2
+      label: 系统版本和芯片（macOS 或 Windows） / System version and chip (macOS or Windows)
+      placeholder: macOS 15.0, Apple M2 / Windows 11, Intel Core i5
     validations:
       required: true
   - type: textarea
     id: steps
     attributes:
-      label: 做了什么 / Steps to reproduce
+      label: 复现步骤 / Steps to reproduce
       description: 包括安装方式：npm 包名或本地 tgz / Include how you installed it, by npm package name or local tgz.
     validations:
       required: true
   - type: textarea
     id: actual
     attributes:
-      label: 看到什么 / Actual result
+      label: 实际结果 / Actual result
     validations:
       required: true
   - type: textarea
     id: expected
     attributes:
-      label: 期望什么 / Expected result
+      label: 预期结果 / Expected result
     validations:
       required: true
   - type: textarea

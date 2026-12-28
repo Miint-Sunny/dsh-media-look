@@ -202,7 +202,7 @@ export const serverPathOf = dataDir => join(dataDir, 'app', 'current', 'mcp', 's
  */
 export async function install({ from = packageRoot(), dataDir }) {
   const pkg = JSON.parse(await readFile(join(from, 'package.json'), 'utf8'))
-  if (pkg.name !== PACKAGE_NAME) throw new Error(`${from} 不是 ${PACKAGE_NAME} 的安装包。源码仓库先运行 node scripts/pack-mcp.mjs --out <目录> --bundle，再从打出的包里运行 install`)
+  if (pkg.name !== PACKAGE_NAME) throw new Error(`${from} 不是 ${PACKAGE_NAME} 的安装包。在源码仓库中先运行 node scripts/pack-mcp.mjs --out <目录> --bundle，再从生成的安装包中运行 install`)
   const name = packageVersion(pkg)
   if (!/^[0-9A-Za-z][0-9A-Za-z.+-]*$/.test(name)) throw new Error(`${name} 不能用作目录名`)
   const app = join(dataDir, 'app')
@@ -333,7 +333,7 @@ const REGISTER = {
 
 function requireInstalled(dataDir) {
   const server = serverPathOf(dataDir)
-  if (!existsSync(server)) throw new Error(`还没有安装：没有 ${server}。先运行 media-look-mcp install`)
+  if (!existsSync(server)) throw new Error(`尚未安装：未找到 ${server}。请先运行 media-look-mcp install`)
   return server
 }
 
@@ -408,7 +408,7 @@ async function registerClient({ file, saved, client, registered }, update) {
     try {
       await restoreRegistration(file, saved, client)
     } catch (failure) {
-      throw new Error(`${error.message}。恢复原登记失败（${failure.code ?? '配置无法写入'}）。请从备份 ${saved} 恢复。`)
+      throw new Error(`${error.message}。恢复原登记失败（${failure.code ?? '原因见错误详情'}）。请从备份 ${saved} 恢复。`)
     }
     throw new Error(`${error.message}。已恢复原登记。备份位于 ${saved}。`)
   }
@@ -427,7 +427,7 @@ function clientEnvironment(runtime, dataDir, home) {
 export async function setupClaude({ dataDir, env, home, runtime = runtimeCommand({ env }) }) {
   const server = requireInstalled(dataDir)
   const cli = claudeCommand({ env, home })
-  if (!cli) throw new Error('没找到 Claude Code 的命令行 claude。装好 Claude Code 或 Claude 桌面端后再运行，或照 README 手动登记')
+  if (!cli) throw new Error('未找到 Claude Code 的命令行 claude。请安装 Claude Code 或 Claude 桌面端后重新运行，或按 README 手动登记')
   const file = claudeConfigFile({ env, home })
   const saved = await backup(file, dataDir, 'claude.json')
   const registered = existsSync(file) && JSON.parse(await readFile(file, 'utf8')).mcpServers?.[SERVER_NAME]
@@ -460,7 +460,7 @@ async function setToolTimeout(file, seconds) {
   else lines.splice(header + 1, 0, `tool_timeout_sec = ${seconds}`)
   const output = lines.join('\n')
   expected.mcp_servers[SERVER_NAME].tool_timeout_sec = seconds
-  if (!isDeepStrictEqual(codexConfig(output), expected)) throw new Error('无法单独设置 media-look 的超时时间。')
+  if (!isDeepStrictEqual(codexConfig(output), expected)) throw new Error('无法在不改动其他设置的情况下写入 media-look 的超时时间。')
   const { atomicWrite } = await import('../lib/io.js')
   await atomicWrite(file, output)
 }
@@ -473,7 +473,7 @@ async function setToolTimeout(file, seconds) {
 export async function setupCodex({ dataDir, env, home, runtime = runtimeCommand({ env }) }) {
   const server = requireInstalled(dataDir)
   const cli = codexCommand({ env })
-  if (!cli) throw new Error('没找到 Codex 的命令行 codex。装好 Codex 或 ChatGPT App 后再运行，或照 README 手动登记')
+  if (!cli) throw new Error('未找到 Codex 的命令行 codex。请安装 Codex 或 ChatGPT App 后重新运行，或按 README 手动登记')
   const file = codexConfigFile({ env, home })
   const saved = await backup(file, dataDir, 'codex-config.toml')
   const registered = run(cli, ['mcp', 'get', SERVER_NAME, '--json'], env).status === 0
@@ -488,7 +488,7 @@ export async function setupCodex({ dataDir, env, home, runtime = runtimeCommand(
     const envMatches = Object.entries(clientEnvironment(runtime, dataDir, home)).every(([key, value]) => entry?.env?.[key] === value)
     if (!envMatches || entry?.command !== runtime.command || entry?.args?.[0] !== server ||
       got.tool_timeout_sec !== CODEX_TOOL_TIMEOUT_SECONDS || got.transport?.args?.[0] !== server) {
-      throw new Error(`Codex 登记以后读回来的内容不对：超时 ${got.tool_timeout_sec}，入口 ${got.transport?.args?.[0]}；改前的配置在 ${saved}`)
+      throw new Error(`Codex 登记后读回的内容与预期不一致：超时 ${got?.tool_timeout_sec ?? '未返回'}，入口 ${got?.transport?.args?.[0] ?? '未返回'}；${saved ? `修改前的配置在 ${saved}` : '此前没有配置文件，未生成备份'}`)
     }
   })
   return { cli, command: runtime.command, server, backup: saved }
@@ -509,28 +509,28 @@ function executable(command, env) {
 /** 检查可选外部程序、组件与密钥文件；缺失会列出影响与装法，但不影响 doctor 的 healthy 结论。 */
 function checkOptionalCapabilities({ config, env, home, ocrInstaller, good, missing, lines }) {
   const tools = [
-    ['ffmpeg', config.ffmpegPath, '查看音视频要用', 'brew install ffmpeg'],
-    ['ffprobe', config.ffprobePath, '查看音视频要用', 'brew install ffmpeg'],
-    ['yt-dlp', config.download.command, '下载视频网站的链接要用', 'brew install yt-dlp'],
-    ['speech', config.asr.moss.command, '本机语音转写要用', 'brew install speech'],
+    ['ffmpeg', config.ffmpegPath, '查看音视频需要此程序', 'brew install ffmpeg'],
+    ['ffprobe', config.ffprobePath, '查看音视频需要此程序', 'brew install ffmpeg'],
+    ['yt-dlp', config.download.command, '下载视频网站链接需要此程序', 'brew install yt-dlp'],
+    ['speech', config.asr.moss.command, '本机语音转写需要此程序', 'brew install speech'],
   ]
   for (const [label, command, use, fix] of tools) {
     const found = executable(command, env)
     if (found) good(label, found)
-    else missing(label, `没找到 ${command}（${use}）`, fix)
+    else missing(label, `未找到 ${command}（${use}）`, fix)
   }
   const files = [
-    ['转写模型', join(mossModelDir(config.asr.moss.model, home), 'decoder.safetensors'), '本机语音转写要用，约 1 GB', speechModelCommand()],
-    ['Chrome', config.web.chrome.path, '渲染网页要用', '装 Google Chrome，或在配置的 web.chrome.path 里填浏览器路径'],
-    ['LibreOffice Kit', config.doc.office.kit, '查看 Word 和幻灯片的页面图、打开旧版 Office 文件要用', '它随 DeepSeek Harness App 安装；没装 App 时在配置的 doc.office.kit 里填套件路径'],
-    ['本机文字识别', config.ocr.local.python, '扫描件和图片里的文字识别要用', `运行 ${ocrInstaller} --preflight 查看要下载的清单`],
+    ['转写模型', join(mossModelDir(config.asr.moss.model, home), 'decoder.safetensors'), '本机语音转写需要此模型，约 1 GB', speechModelCommand()],
+    ['Chrome', config.web.chrome.path, '渲染网页需要此程序', '请安装 Google Chrome，或在配置项 web.chrome.path 中填写浏览器路径'],
+    ['LibreOffice Kit', config.doc.office.kit, '查看 Word 和幻灯片的页面图、打开旧版 Office 文件需要此组件', '它随 DeepSeek Harness App 安装；未安装 App 时，请在配置项 doc.office.kit 中填写套件路径'],
+    ['本机文字识别', config.ocr.local.python, '识别扫描件和图片中的文字需要此组件', `运行 ${ocrInstaller} --preflight 查看要下载的清单`],
   ]
   for (const [label, file, use, fix] of files) {
     if (file && existsSync(file)) good(label, file)
-    else missing(label, `没找到 ${file || '（未配置）'}（${use}）`, fix)
+    else missing(label, `未找到 ${file || '（未配置）'}（${use}）`, fix)
   }
   if (existsSync(config.keysFile)) good('云端密钥文件', config.keysFile)
-  else lines.push(`– 云端密钥文件：没有 ${config.keysFile}，只用本机处理时不需要`)
+  else lines.push(`– 云端密钥文件：未找到 ${config.keysFile}，只用本机处理时不需要`)
 }
 
 /** 检查 Claude Code 与 Codex 是否至少有一个登记到当前安装版入口。 */
@@ -554,7 +554,7 @@ async function checkClientRegistrations({ dataDir, env, home, installed, good, m
     claudeConfigFailed = true
   }
   if (!claudeConfigFailed) {
-    if (!claude) missing('Claude Code', '没有登记', add('claude'))
+    if (!claude) missing('Claude Code', '未登记', add('claude'))
     else if (!matchesServer(claude)) missing('Claude Code', '登记的命令或入口无效', redo('claude'))
     else if (!matchesHome(claude)) missing('Claude Code', '登记的 MEDIA_LOOK_HOME 与数据目录不一致', redo('claude'))
     else { good('Claude Code', `已登记（${claude.command}）`); registered = true }
@@ -569,7 +569,7 @@ async function checkClientRegistrations({ dataDir, env, home, installed, good, m
   let entry
   try { entry = codexEntry(codexText) }
   catch (error) { missing('Codex', error.message); return registered }
-  if (!entry) missing('Codex', '没有登记', add('codex'))
+  if (!entry) missing('Codex', '未登记', add('codex'))
   else if (!matchesServer(entry)) missing('Codex', '登记的入口不是安装版', redo('codex'))
   else if (!matchesHome(entry)) missing('Codex', '登记的 MEDIA_LOOK_HOME 与数据目录不一致', redo('codex'))
   else { good('Codex', '已登记'); registered = true }
@@ -605,7 +605,7 @@ export async function doctor({ dataDir, env, home, from = packageRoot() }) {
   try {
     config = await loadLookConfig({ home, env, Schema })
   } catch (error) {
-    requiredMissing('配置', error.message, `改好 ${join(dataDir, 'config.json')} 再检查`)
+    requiredMissing('配置', error.message, `请修正 ${join(dataDir, 'config.json')} 后重新运行 doctor`)
     return { lines, healthy }
   }
   good('配置', join(dataDir, 'config.json'))

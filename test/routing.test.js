@@ -26,7 +26,7 @@ test('offlineOnly 拒绝降级到云端，取消也不会触发降级', async ()
   let cloudCalls = 0
   const local = { id: 'moss', location: 'local', transcribe: async () => { throw Error('本地失败') } }
   const cloud = { id: 'mimo', location: 'cloud', transcribe: async () => { cloudCalls++; return {} } }
-  await assert.rejects(runAsrChain([local, cloud], { chunk: { start: 0, end: 20 } }, { config: resolveConfig({ offlineOnly: true }), io: {}, silence: [] }), /offlineOnly/)
+  await assert.rejects(runAsrChain([local, cloud], { chunk: { start: 0, end: 20 } }, { config: resolveConfig({ offlineOnly: true }), io: {}, silence: [] }), /仅本地处理/)
   assert.equal(cloudCalls, 0)
   const abort = new AbortController()
   local.transcribe = async () => { abort.abort(); throw Error('中止') }

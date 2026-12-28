@@ -181,7 +181,7 @@ test('清单的整份锁哈希不是已知的前一版时停止，不改清单',
   await mkdir(root)
   const text = JSON.stringify({ lockSha256: 'b'.repeat(64), artifacts: {}, gates: {}, stage: 'complete' })
   await writeFile(join(root, 'manifest.json'), text)
-  await assert.rejects(install(shipped, root, temp, { groups: ['line'], gate: noGate }), /安装目录已有不同的清单，停止/)
+  await assert.rejects(install(shipped, root, temp, { groups: ['line'], gate: noGate }), /安装目录中已有另一版本的安装清单，安装已停止。可用 --root 指定其他目录/)
   assert.equal(await readFile(join(root, 'manifest.json'), 'utf8'), text)
 })
 
@@ -198,7 +198,7 @@ test('认领已有的 LightOn 权重：逐个核对后登记，不下载；之�
   assert.deepEqual((await install(lock, root, temp, { groups: ['lighton'], gate: noGate })).groups, { lighton: 'keep' })
   const changed = structuredClone(lock)
   changed.models[0].revision = 'c'.repeat(40)
-  await assert.rejects(install(changed, root, temp, { groups: ['lighton'], gate: noGate }), /lighton 组按另一版清单装过，停止/)
+  await assert.rejects(install(changed, root, temp, { groups: ['lighton'], gate: noGate }), /lighton 组是按另一版本的清单安装的，安装已停止。可用 --root 指定其他目录/)
   assert.deepEqual(fetches, [])
 })
 
@@ -257,8 +257,8 @@ test('已装好的组少了模型文件：改为重新安装，先联网预检�
 test('认领时模型文件的字节数或哈希不对、或者缺文件，就停下报告，不登记也不改目录', async t => {
   const lock = tinyLock([tinyModel('vlm', 'lightonai/Tiny-Test')])
   for (const [problem, files, message] of [
-    ['字节数', { ...tinyFiles, 'model.safetensors': 'weight' }, /model\.safetensors 与锁不符/],
-    ['哈希', { ...tinyFiles, 'config.json': '{"a":2}\n' }, /config\.json 与锁不符/],
+    ['字节数', { ...tinyFiles, 'model.safetensors': 'weight' }, /model\.safetensors 与版本锁定清单不一致/],
+    ['哈希', { ...tinyFiles, 'config.json': '{"a":2}\n' }, /config\.json 与版本锁定清单不一致/],
     ['缺文件', { 'config.json': tinyFiles['config.json'] }, /model\.safetensors 不存在/],
   ]) {
     const { root, temp } = await scratch(t)
@@ -297,7 +297,7 @@ test('核对已有 venv 时，包名和版本要和锁一一相同', { skip: ven
   const venv = join(root, 'venv')
   await tinyVenv(venv, temp, [['tiny-pkg', '1.0']])
   await verifyVenv(venv, [{ name: 'tiny-pkg', version: '1.0' }], temp)
-  await assert.rejects(verifyVenv(venv, [{ name: 'tiny-pkg', version: '1.1' }], temp), /tiny-pkg 装的是 1\.0，锁里是 1\.1/)
+  await assert.rejects(verifyVenv(venv, [{ name: 'tiny-pkg', version: '1.1' }], temp), /venv 中的包与版本锁定清单不一致：tiny-pkg 的已安装版本是 1\.0，版本锁定清单中是 1\.1/)
   await assert.rejects(verifyVenv(venv, [], temp), /多出 tiny-pkg==1\.0/)
   await assert.rejects(verifyVenv(venv, [{ name: 'tiny-pkg', version: '1.0' }, { name: 'other', version: '2.0' }], temp), /缺少 other==2\.0/)
 })
@@ -308,7 +308,7 @@ test('认领 paddle-vl 时 venv 里的版本和锁不同就停止，模型核对
   await writeFiles(join(root, 'paddle-vl', 'models', 'Tiny-VL'), tinyFiles)
   await tinyVenv(join(root, 'paddle-vl', 'venv'), temp, [['tiny-pkg', '1.0']])
   const before = await snapshot(root)
-  await assert.rejects(install(lock, root, temp, { groups: ['paddle-vl'], gate: noGate }), /认领 paddle-vl 失败.*tiny-pkg 装的是 1\.0，锁里是 1\.1/)
+  await assert.rejects(install(lock, root, temp, { groups: ['paddle-vl'], gate: noGate }), /沿用 paddle-vl 组的已有文件失败，文件未改动：.*tiny-pkg 的已安装版本是 1\.0，版本锁定清单中是 1\.1/)
   assert.deepEqual(await snapshot(root), before)
   await assert.rejects(access(join(root, 'manifest.json')), { code: 'ENOENT' })
   assert.deepEqual(fetches, [])
@@ -430,7 +430,7 @@ test('按上一版锁装好的 paddle-vl 再装时只换模型：核对 venv 和
   assert.deepEqual(manifest.groups['paddle-vl'], { lockSha256: groupHash(lock, 'paddle-vl'), stage: 'complete', upgradedFrom: vlPrevious['paddle-vl'].lockSha256, gate: GATE_VERSIONS['paddle-vl'] })
   assert.equal(manifest.artifacts['Fake/Tiny-VL-18/model.safetensors'].sha256, lfs(vlFiles.new['model.safetensors']).sha256)
   assert.equal(manifest.artifacts['Fake/Tiny-Layout/inference.pdiparams'].adopted, true)
-  assert.match(logs.at(-1), /^paddle-vl 已完成：模型换成 Fake\/Tiny-VL-18，paddle-vl\/models\/Tiny-VL-16 不再使用，配置里没有指向它时可以删除$/)
+  assert.match(logs.at(-1), /^paddle-vl 已完成：模型已更换为 Fake\/Tiny-VL-18，paddle-vl\/models\/Tiny-VL-16 不再使用，配置中没有指向它时可以删除$/)
   fetches.length = 0
   assert.deepEqual((await install(lock, root, temp, { groups: ['paddle-vl'], previous: vlPrevious, gate: noGate })).groups, { 'paddle-vl': 'keep' })
   assert.deepEqual(fetches, [])
@@ -455,11 +455,11 @@ test('没登记、目录里有上一版 VL 模型目录的 paddle-vl 也只换�
 test('换模型前先核对：venv 里的版本和锁不同、已有的模型文件哈希不符、Hugging Face 的元数据和锁不同时都停下，不下载，清单不变', { skip: venvSkip }, async t => {
   const lock = vlLock('new')
   for (const [problem, prepare, message] of [
-    ['venv', ({ root, temp }) => vlInstalled(root, temp, { version: '1.1' }), /换 paddle-vl 的模型失败，这一组的文件没有改动：venv 的包和锁不同：tiny-pkg 装的是 1\.1，锁里是 1\.0/],
+    ['venv', ({ root, temp }) => vlInstalled(root, temp, { version: '1.1' }), /更换 paddle-vl 组的模型失败，这一组的文件未改动：venv 中的包与版本锁定清单不一致：tiny-pkg 的已安装版本是 1\.1，版本锁定清单中是 1\.0/],
     ['版面模型', async ({ root, temp }) => { await vlInstalled(root, temp); await writeFile(join(root, 'paddle-vl', 'models', 'Tiny-Layout', 'inference.pdiparams'), 'other!') },
-      /换 paddle-vl 的模型失败，这一组的文件没有改动：paddle-vl\/models\/Tiny-Layout\/inference\.pdiparams 与锁不符/],
+      /更换 paddle-vl 组的模型失败，这一组的文件未改动：paddle-vl\/models\/Tiny-Layout\/inference\.pdiparams 与版本锁定清单不一致/],
     ['元数据', async ({ root, temp }) => { await vlInstalled(root, temp); responder = vlHub(row => row.path === 'model.safetensors' ? { ...row, size: row.size + 1 } : row) },
-      /模型元数据与锁不符：Fake\/Tiny-VL-18\/model\.safetensors/],
+      /模型元数据与版本锁定清单不一致：Fake\/Tiny-VL-18\/model\.safetensors/],
   ]) {
     const dirs = await scratch(t)
     responder = undefined

@@ -114,7 +114,7 @@ async function main(){
   const config=await loadLookConfig({home,env:{},Schema}),settings=config.ocr.cloud.gemini
   if(settings.baseURL.replace(/\/$/,'')!=='https://generativelanguage.googleapis.com/v1beta'||settings.model!=='gemini-3.1-flash-lite') throw Error('云基准仅使用获准的 Google Gemini 3.1 Flash-Lite 官方端点')
   const authorizedFile=join(home,'.media-look','private','keys.env')
-  if(config.keysFile!==authorizedFile) throw Error('基准仅使用默认的私有凭据文件')
+  if(config.keysFile!==authorizedFile) throw Error('基准仅使用默认的私有密钥文件')
   try { if(await realpath(authorizedFile)!==authorizedFile) throw Error('基准凭据路径不能重定向') }
   catch(error){if(error.code!=='ENOENT')throw error}
   const io=createIo(config),budget=new CloudBudget({store:new FileStore(join(io.root,'usage')),now:Date.now,withLock:io.withLock,config:config.cloud})

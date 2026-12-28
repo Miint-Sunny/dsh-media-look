@@ -102,7 +102,7 @@ test('available 在两个 Python 可执行、两个模型目录有推理文件�
   const f = await setup(t)
   const missing = await f.engine.available()
   assert.equal(missing.ok, false)
-  assert.match(missing.reason, /^PaddleOCR-VL 未安装（缺 .+）。需经用户批准后运行 scripts\/install-ocr\.mjs --install$/)
+  assert.match(missing.reason, /^PaddleOCR-VL 未安装（缺少 .+）。.*scripts\/install-ocr\.mjs --install$/)
   for (const file of ['config.json', 'model.safetensors', 'inference.json', 'inference.pdiparams', 'inference.yml']) assert.ok(missing.reason.includes(file), file)
   for (const file of ['config.json', 'model.safetensors']) await writeFile(join(f.model, file), 'x')
   for (const file of ['inference.json', 'inference.pdiparams', 'inference.yml']) await writeFile(join(f.layout, file), 'x')

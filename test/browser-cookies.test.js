@@ -34,7 +34,7 @@ test('download.cookiesFromBrowser 写一个或按顺序写几个浏览器：ego 
   assert.deepEqual(cookieSources('firefox', 'darwin'), [{ browser: 'yt-dlp', value: 'firefox' }])
   assert.deepEqual(cookieSources('chrome', 'win32'), [{ browser: 'yt-dlp', value: 'chrome' }])
   assert.throws(() => cookieSources(['ego lite', 'firefox'], 'darwin'), /按顺序检测只支持 ego lite、chrome、edge、safari：firefox/)
-  assert.throws(() => cookieSources(['chrome', 'edge'], 'win32'), /多个浏览器只支持 macOS/)
+  assert.throws(() => cookieSources(['chrome', 'edge'], 'win32'), /download\.cookiesFromBrowser：只有 macOS 支持按顺序检测多个浏览器/)
   assert.throws(() => cookieSources('ego lite', 'linux'), /ego lite 只支持 macOS/)
   assert.throws(() => cookieSources('safari:工作', 'darwin'), /safari 不接受个人资料名称/)
   assert.throws(() => cookieSources(['chrome', 'Chrome '], 'darwin'), /重复的一项：Chrome/)
@@ -77,7 +77,7 @@ test('Safari 的 Cookie 文件：解析出域名、名称、路径、值、到�
     { host: 'api.bilibili.com', name: 'h', path: '/x', value: '1', expires, secure: false, httpOnly: false },
   ])
   assert.throws(() => parseBinaryCookies(Buffer.from('nope')), /不是 Safari 的 Cookie 文件/)
-  assert.throws(() => parseBinaryCookies(binaryCookies([LOGIN]).subarray(0, 40)), /页头不对/)
+  assert.throws(() => parseBinaryCookies(binaryCookies([LOGIN]).subarray(0, 40)), /页头格式无效/)
 })
 
 test('导出 Chrome 的 Cookie：钥匙串读「Chrome Safe Storage」，只解密并导出允许下载的网站的有效 Cookie，文件只有本人可读', async () => {
@@ -124,7 +124,7 @@ test('允许下载的网站的 Cookie 一条都解不开时报错（其他网站
 test('钥匙串拒绝或超时时报需要授权，写明钥匙串项目和「始终允许」；不在 macOS 上不导出', async () => {
   const { paths, workDir } = await browserFixture({ edge: { cookies: [LOGIN] } })
   const { calls, exportFrom } = exporter(paths, workDir, { keychain: async () => { throw Object.assign(Error('User canceled'), { exitCode: 128 }) } })
-  await assert.rejects(exportFrom('edge'), error => error.code === 'needs_permission' && /^读取 Edge「默认」的 Cookie 需要访问登录钥匙串中的「Microsoft Edge Safe Storage」/.test(error.message) && /始终允许/.test(error.message))
+  await assert.rejects(exportFrom('edge'), error => error.code === 'needs_permission' && /^无法读取登录钥匙串中的“Microsoft Edge Safe Storage”，不能解密 Edge「默认」的 Cookie/.test(error.message) && /始终允许/.test(error.message))
   assert.deepEqual(calls, [KEYCHAIN.edge])
   await assert.rejects(exportFrom('edge', { platform: 'linux' }), error => error.code === 'bad_config' && /macOS/.test(error.message))
   assert.equal(calls.length, 1)

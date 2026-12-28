@@ -11,6 +11,7 @@ import { createConfig } from '../../lib/config.js'
 import { createJobs } from '../../lib/look/jobs.js'
 import { createPathGuard } from '../../lib/look/paths.js'
 import { createLookService } from '../../lib/look/service.js'
+import { LookError } from '../../lib/look/errors.js'
 
 async function setup({ waitSeconds = 40, testDelayMs = 0, av = fakeAv(), web = fakeWeb(), docs = fakeDocs(), run = async () => { throw Error('sips not expected') }, probe, settings = {} } = {}) {
   const dir = await realpath(await tempDir('media-look-service-'))
@@ -434,6 +435,17 @@ for (const entry of ['目录项', '直接路径']) test('音频快照逐字使�
     await writeFile(join(parent, ' f.wav'), 'third')
     assert.equal((await service.look({ target: 'pair/ f.wav' })).title, 'third')
   }
+})
+
+test('needs_permission 错误的 permission 标记经服务层进入界面数据', async () => {
+  const permission = Object.assign(new LookError('needs_permission', '请在“系统设置 → 隐私与安全性 → 自动化”中允许控制对应的 iWork App'), { permission: 'automation' })
+  const { service } = await setup({ web: { look: async () => { throw permission } } })
+  const result = await service.look({ target: 'https://example.com/a' })
+  assert.equal(result.code, 'needs_permission')
+  assert.equal(result.ui?.permission, 'automation')
+  const plain = await setup({ web: { look: async () => { throw new LookError('needs_permission', '没有权限') } } })
+  const failed = await plain.service.look({ target: 'https://example.com/a' })
+  assert.equal(failed.ui?.permission, undefined)
 })
 
 for (const target of ['audio.wav', 'clip.bin']) {

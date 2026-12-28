@@ -1,5 +1,27 @@
 # 更新说明 / Changelog
 
+## 0.4.3
+
+此版本修改界面文字，并更正几处与实际情况不符的说明。功能、配置和已保存的数据不变。
+
+- **文字**：界面、报错、配置说明和说明文档统一使用书面语。补充部分配置错误和超限提示，写明相关配置项、取值限制或处理方法。
+- **查找**：`look_find` 的卡片标题由“搜索”改为“查找”，与 DSH 0.4 一致。
+- **Intel Mac**：安装脚本只支持 Apple 芯片的 Mac，因此 Intel Mac 不能在本机识别文字和解析版面，请使用云端引擎。0.4.2 的说明把本机文字识别写成尚未验证。
+- **电池供电的两个开关**：说明写明了关闭后的做法。运行位置为“自动”时，语音转写和文字识别只用本机，版面解析优先使用本机；调用中明确指定云端的，仍会上传。
+- **卡片**：跳过转写时，卡片提示到“说明”中查看原因，不再一律写成电池供电且离线。
+- **时间轴**：`timeline.md` 中的“听到”和“看到”标签改为“语音”和“画面”。时间码和字幕格式不变。
+
+---
+
+This version revises the wording and corrects a few descriptions that didn't match what actually happens. Features, settings and saved data are unchanged.
+
+- **Wording**: the interface, error messages, setting descriptions and documentation use consistent terms. Several configuration and limit errors now identify the relevant setting, its allowed values or how to resolve the issue.
+- **Find**: in the Chinese interface, the `look_find` card title changed from 搜索 to 查找, matching DSH 0.4. The English title remains Find.
+- **Intel Macs**: the installer supports Apple silicon only, so Intel Macs can't recognize text or analyze layouts locally. Use cloud engines instead. The 0.4.2 documentation described local text recognition as unverified.
+- **The two battery switches**: each one now says what happens when it is off. In Automatic mode, transcription and text recognition run only on this Mac, and layout analysis tries this Mac first. Calls that explicitly ask for the cloud still upload.
+- **Cards**: when transcription is skipped, the card points to the reason under **Notes** instead of always attributing it to being offline on battery power.
+- **Timeline**: in `timeline.md`, the Chinese labels 听到 and 看到 are now 语音 and 画面. Timecodes and subtitle formatting are unchanged.
+
 ## 0.4.2
 
 更新 DeepSeek Harness 到 0.4.0 之前，请先更新 media look，否则 DSH 会跳过它。DSH 插件和 MCP 入口都在使用的，请将两者都更新到 0.4.2，并重启仍在运行的会话。
@@ -10,7 +32,7 @@
 - **云端转写更快**：录音分段转写，第一段成功后，其余分段可以同时提交，默认最多同时 3 段，可用 `asr.<引擎>.concurrency` 修改。每段的长度由首选引擎和备用引擎中较短的上限决定。使用默认设置自动选择 Gemini 时，录音超过 18 分钟才会同时提交，最多 2 段；调用时指定了德语、法语等由 Parakeet 备用的语言的，每段不超过 30 秒，较短的录音也会同时提交。提供方返回请求过多时会稍后重发，最多两次；密钥被拒绝时不再提交其余分段。上传前的询问和费用上限不变。
 - **读大文件时 DSH 不再停顿**：查看、放大和查找网页、Office 文档、电子书和大文本时，改在后台线程中解析，期间其他会话和界面照常响应，也可以随时取消。用 `look_fetch` 导出大文本和大表格时仍会短暂停顿，文件越大停顿越长。20 秒内识别不出正文范围的网页，会改为返回整页文字，并在结果中说明。
 - **文件夹和压缩包**：文件很多的文件夹和条目很多的 ZIP 打开更快。
-- **不支持图片的模型只下载音频**：在 DSH 中使用不支持图片的模型查看视频网站的链接时，优先只下载音频，不再下载用不到的画面；没有单独音频的视频，下载低清晰度版本。换成支持图片的模型后，再次查看同一链接会下载画面，音轨相同时沿用已有的转写，不再次上传。MCP 入口无法判断模型是否支持图片，只需要语音时，请调用 `look_fetch` 并设置 `focus: 'audio'`。
+- **不支持图片的模型只下载音频**：在 DSH 中使用不支持图片的模型查看视频网站的链接时，优先只下载音频，不再下载不需要的画面；没有单独音频的视频，下载低清晰度版本。换成支持图片的模型后，再次查看同一链接会下载画面，音轨相同时沿用已有的转写，不再次上传。MCP 入口无法判断模型是否支持图片，只需要语音时，请调用 `look_fetch` 并设置 `focus: 'audio'`。
 - **移动硬盘上的文件**：其他卷上的大文件只复制一次，副本在最后一次使用 10 分钟后删除。可以用 `cache.sourceCopyMinutes` 修改，0 表示用完即删。副本另外占用磁盘空间，不计入 2 GB 的缓存上限，空闲的副本合计最多 4 GB。Windows 上仍然每次复制，用完即删。
 - **网页截图**：修复有图片一直加载不完时没有截图的问题，例如英文维基百科的条目。现在等待几秒后照常截图，并说明有几张图片没有加载完。截图最高 16,384 像素，修复超出这个高度的部分重复显示网页顶部的问题。
 - **云端转写的断句**：修复连续说话、没有长停顿时，Gemini 的转写合成几分钟一大句的问题。现在遇到句末标点就断句，查找能定位到实际说话的时间，跨分段的说话人编号也能对上。已经转写过的录音不会重新上传，仍保留原来的断句。Gemini 转写的韩语、德语等语言，转写稿的句子之间不再缺少空格。
@@ -64,9 +86,9 @@ DSH 插件和 MCP 入口都在使用的，请将两者都更新到 0.4.1，并�
 
 ## 0.4.0
 
-- **改从 npm 安装**：DeepSeek Harness 里输入 `dsh-media-look`；Claude Code、Codex 用 `npm install -g media-look-mcp`。以前用链接装的 `@miint-sunny/dsh-media-look` 先卸载再装，设置和缓存不受影响。
-- **支持 DeepSeek Harness 0.3.0**：需要 `>=0.3.0-rc.1 <0.4.0-0`。还在用 0.2.x 的，请继续用 media look 0.3.0。
-- **缺什么就写出怎么装**：没有转写模型、FFmpeg、yt-dlp 或本机文字识别时，结果里直接写出要运行的命令，由模型来问你。
+- **改从 npm 安装**：DeepSeek Harness 在“插件 → 添加插件”中输入 `dsh-media-look`；Claude Code、Codex 运行 `npm install -g media-look-mcp`。此前通过链接安装的 `@miint-sunny/dsh-media-look` 先卸载再装，设置和缓存不受影响。
+- **支持 DeepSeek Harness 0.3.0**：需要 `>=0.3.0-rc.1 <0.4.0-0`。仍使用 0.2.x 的用户，请继续使用 media look 0.3.0。
+- **缺什么就写出怎么装**：没有转写模型、FFmpeg、yt-dlp 或本机文字识别时，结果中直接给出安装命令，由模型征求同意后运行。
 - **MCP 命令行**：新增 `media-look-mcp install-ocr`，安装本机文字识别；`media-look-mcp doctor` 认得 npm 安装，并检查转写模型。
 - **日语**：修复搜索、引擎选择和词间空格。
 - **英文界面**：卡片标题里的类型、有没有声音、页数有了英文。

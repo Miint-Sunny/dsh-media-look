@@ -66,7 +66,7 @@ test('文件已经不在的登记在清理时去掉，不再占下载额度', as
   const { manager, io, removed } = setup()
   manager.config.download.maxTotalGB = 0.105
   const first = await manager.download({url:'https://www.bilibili.com/video/BV123/'})
-  await assert.rejects(manager.download({url:'https://www.bilibili.com/video/BV456/'}),/总容量/)
+  await assert.rejects(manager.download({url:'https://www.bilibili.com/video/BV456/'}),/剩余容量不足/)
   io.missing = async record => record.path === first.path
   const cleanup = await manager.cleanup()
   assert.deepEqual(cleanup.removedUrls,['https://www.bilibili.com/video/BV123/'])
@@ -99,7 +99,7 @@ test('下载 dryRun 只查计划；offlineOnly 和超过容量时不下载', asy
   io.metadata = async url => ({url,title:'太大',durationSec:600,estimatedBytes:200_000_000})
   await assert.rejects(manager.download({url:'https://www.bilibili.com/video/BV123/'}),/大小/)
   manager.config.offlineOnly = true
-  await assert.rejects(manager.download({url:'https://www.bilibili.com/video/BV123/'}),/offlineOnly/)
+  await assert.rejects(manager.download({url:'https://www.bilibili.com/video/BV123/'}),/仅本地处理/)
   assert.equal(downloads,0)
 })
 

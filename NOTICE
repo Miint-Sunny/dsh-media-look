@@ -1,4 +1,4 @@
-dsh-media-lens 中的媒体探测、场景切换检测、时间表达式与关键词定位、OpenAI 兼容视觉请求部分，移植自 dsh-video-lens。
+dsh-media-look 中的媒体探测、场景切换检测、时间表达式与关键词定位、OpenAI 兼容视觉请求部分，移植自 dsh-video-lens。
 来源：https://github.com/dundunhan/dsh-video-lens
 提交：cc8e9a0cfae73c904d463ccbc7610967ef6547f1（v0.3.2）
 
@@ -28,7 +28,7 @@ Windows 的 PDF 文字层使用 Mozilla PDF.js。来源和许可见 lib/vendor/p
 
 随包附带的第三方依赖
 
-npm pack 打出的插件包在 node_modules/ 里带着运行时依赖 defuddle、linkedom、puppeteer-core 和它们的依赖。这些包各按自己的许可发布，许可文本在各包的目录里，版本以 package-lock.json 为准。puppeteer-core 和 @puppeteer/browsers 的包里没有许可文本，它们按 Apache-2.0 发布，许可全文附在本包的 LICENSES/Apache-2.0.txt。
+npm pack 生成的插件包在 node_modules/ 中包含运行时依赖 defuddle、linkedom、puppeteer-core 和它们的依赖。这些包各按自己的许可发布，许可文本在各包的目录里，版本以 package-lock.json 为准。puppeteer-core 和 @puppeteer/browsers 的包里没有许可文本，它们按 Apache-2.0 发布，许可全文附在本包的 LICENSES/Apache-2.0.txt。
 
 包名和许可：
 - @mixmark-io/domino：BSD-2-Clause

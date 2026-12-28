@@ -58,7 +58,7 @@ test('取消、无 key 和 offlineOnly 不上传、不扣额；截断或越界�
  await assert.rejects(f.ocr.recognize(f.image,{signal:AbortSignal.abort()}));assert.equal(f.usage.size,0)
  await assert.rejects(f.ocr.recognize(f.image),/坐标|位置/);await assert.rejects(f.ocr.recognize(f.image),/完整|截断/)
  const local=await fixture(t,()=>[200,payload([])],{offlineOnly:true});await local.key('offline')
- await assert.rejects(local.ocr.recognize(local.image),/offlineOnly/);assert.equal(local.calls.length,0);assert.equal(local.usage.size,0)
+ await assert.rejects(local.ocr.recognize(local.image),/仅本地处理/);assert.equal(local.calls.length,0);assert.equal(local.usage.size,0)
 })
 
 test('OpenAI 辅助使用官方 Responses、高细节内联图像、严格 JSON、配置的推理强度和输出上限，与共用凭据账本',async t=>{

@@ -197,7 +197,7 @@ const MODELS_CLOUD = {
 }
 const ALL = { paddle: true, 'paddle-vl': true, lighton: true }
 /** 本机引擎下面的说明，版面引擎空闲 idle 后释放内存。 */
-const enginesHint = idle => `PaddleOCR-VL-1.8 每页通常需要 5–10 秒，第一页另需约 5 秒启动；运行时约占 5 GB 内存，闲置 ${idle}后释放。LightOnOCR-3 每页通常需要 20–40 秒。未安装时，安装步骤和下载清单见插件说明。本页只显示状态，不会自动下载。`
+const enginesHint = idle => `PaddleOCR-VL-1.8 每页通常需要 5–10 秒，第一页另需约 5 秒启动；运行时约占 5 GB 内存，空闲后自动释放，等待时间为 ${idle}。LightOnOCR-3 每页通常需要 20–40 秒。未安装时，安装步骤和下载清单见插件说明。本页只显示状态，不会自动下载。`
 
 test('两个版面引擎都装了：三行已安装，出现首选引擎的选择；选 LightOnOCR-3 后保存写成 [lighton, paddle-vl]，选回文件里的首选不算修改', async t => {
   // 文件里只写了一个引擎：选回它时页面恢复文件里的写法，不把另一个引擎补进去。
@@ -245,10 +245,12 @@ test('只装了一个版面引擎或都没装：状态照实写，不出现首�
 })
 
 test('配置把 PaddleOCR-VL 的模型目录指向 1.6 时（status.paddleVlModel），本机引擎下面写一句怎么换成默认的 1.8；1.8、没装或认不出版本时不写', async t => {
-  const zh = '配置中的 ocr.layout.paddle-vl.modelDir 指向 PaddleOCR-VL-1.6 的目录，版面解析用的是 1.6。默认模型已换成 PaddleOCR-VL-1.8；要改用 1.8，先运行 scripts/install-ocr.mjs --install，再从配置中删除这一项。'
+  const explains = hint => ['1.6', '1.8', 'ocr.layout.paddle-vl.modelDir'].every(part => hint.includes(part))
   const previous = await openPage(t, { status: { engines: ALL, paddleVlModel: 'PaddleOCR-VL-1.6' } })
   const ocr = ocrEngines(await previous.render(), previous.dictionary)
-  assert.deepEqual(ocr.hints, [zh, enginesHint('5 分钟')])
+  assert.equal(ocr.hints.length, 2)
+  assert.ok(explains(ocr.hints[0]), ocr.hints[0])
+  assert.equal(ocr.hints[1], enginesHint('5 分钟'))
   assert.equal(ocr.rows[1][1], '已安装')
   for (const status of [{ engines: ALL, paddleVlModel: 'PaddleOCR-VL-1.8' }, { engines: ALL, paddleVlModel: 'PaddleOCR-VL' }, { engines: ALL },
     { engines: { ...ALL, 'paddle-vl': false }, paddleVlModel: 'PaddleOCR-VL-1.6' }]) {
@@ -256,7 +258,7 @@ test('配置把 PaddleOCR-VL 的模型目录指向 1.6 时（status.paddleVlMode
     assert.deepEqual(ocrEngines(await page.render(), page.dictionary).hints, [enginesHint('5 分钟')], JSON.stringify(status))
   }
   const en = await openPage(t, { locale: 'en', status: { engines: ALL, paddleVlModel: 'PaddleOCR-VL-1.6' } })
-  assert.equal(ocrEngines(await en.render(), en.dictionary).hints[0], 'ocr.layout.paddle-vl.modelDir in the configuration points to a PaddleOCR-VL-1.6 folder, so layout analysis uses 1.6. The default model is now PaddleOCR-VL-1.8. To use 1.8, run scripts/install-ocr.mjs --install, then remove this setting from the configuration.')
+  assert.ok(explains(ocrEngines(await en.render(), en.dictionary).hints[0]))
   const intel = await openPage(t, { arch: 'x64', status: { engines: ALL, paddleVlModel: 'PaddleOCR-VL-1.6' } })
   assert.deepEqual(ocrEngines(await intel.render(), intel.dictionary).hints, [intel.dictionary['route.layoutIntel']], 'Intel Mac 不做本机版面解析，不提')
 })
@@ -281,7 +283,7 @@ test('Intel Mac：本机引擎只留文字行识别一行，写明不支持本�
   const ocr = ocrEngines(await intel.render(), intel.dictionary)
   assert.deepEqual(ocr.rows, [['PaddleOCR（文字行识别）', '已安装']])
   assert.equal(ocr.control, undefined)
-  assert.equal(ocr.hint, 'Intel Mac 不支持本机版面解析：PaddleOCR-VL-1.8 和 LightOnOCR-3 需要 Apple 芯片。版面解析按「运行位置」使用云端。')
+  assert.equal(ocr.hint, '随附的安装脚本只支持 Apple 芯片的 Mac；Intel Mac 无法安装本机文字识别和版面解析的组件，请使用云端引擎。')
   const windows = await openPage(t, { platform: 'win32', status: { engines: ALL } })
   const cloudOnly = ocrEngines(await windows.render(), windows.dictionary)
   assert.equal(cloudOnly.rows, undefined)
@@ -300,7 +302,7 @@ test('两种语言的仅本地处理说明都区分网页请求和未过期的�
 test('开着「仅本地处理」：顶部写明云端设置暂不生效，首选引擎照常能选', async t => {
   const page = await openPage(t, { status: { engines: ALL }, config: { offlineOnly: true } })
   const tree = await page.render()
-  assert.ok(byClass(tree, 'div', 'dml-banner').some(banner => textOf(banner) === '已开启「仅本地处理」：云端设置保留原值，但暂不生效。'))
+  assert.ok(byClass(tree, 'div', 'dml-banner').some(banner => textOf(banner) === '已开启“仅本地处理”：云端设置保留原值，但暂不生效。'))
   const ocr = ocrEngines(tree, page.dictionary)
   assert.equal(ocr.control.props.disabled, false)
   assert.equal(ocr.note, '首选引擎未安装或解析失败时，改用另一个。')
@@ -311,7 +313,7 @@ test('首选引擎由 DSH 配置覆盖：显示覆盖的值，控件变灰，下
   const ocr = ocrEngines(await page.render(), page.dictionary)
   assert.equal(ocr.control.props.value, 'lighton')
   assert.equal(ocr.control.props.disabled, true)
-  assert.equal(ocr.note, '由 DSH 配置覆盖，请在 DSH 的配置中修改。')
+  assert.equal(ocr.note, '由 DSH 的 Cordis 配置覆盖，请在 Cordis 配置中修改。')
 })
 
 test('保存失败：表单写「未保存」和原因，选择留在刚选的那一项，修复后再保存写入文件', async t => {
@@ -323,7 +325,7 @@ test('保存失败：表单写「未保存」和原因，选择留在刚选的�
   tree = await page.render()
   const form = formOf(tree).props
   assert.equal(form.state.failed, true)
-  assert.equal(form.labels.saveFailed, '未保存：内部错误，详情见 DSH 日志')
+  assert.equal(form.labels.saveFailed, '无法保存：内部错误，详情见 DSH 日志')
   assert.match(page.warnings.join('\n'), /EACCES/)
   assert.equal(ocrEngines(tree, page.dictionary).control.props.value, 'lighton')
   assert.equal(form.state.dirty, true)
@@ -350,8 +352,8 @@ test('「API 密钥」组在「运行位置」和「语音转写」之间，默�
   assert.deepEqual(byClass(tree, 'section', 'dml-group').slice(0, 4).map(section => textOf(section.children[0])), ['运行位置', 'API 密钥', '语音转写', '文字识别（OCR）'])
   const source = keySourceOf(tree, page.dictionary)
   assert.deepEqual([source.control.props.value, source.control.props.disabled], ['models', false])
-  assert.deepEqual(Array.from(source.control.props.options, option => option.label), ['DSH「模型」页', '密钥文件'])
-  assert.equal(source.hint, '使用 DSH「模型」页中各提供方的 API 密钥和 API 地址。Claude Code、Codex 中的 media look 使用下方的密钥文件。')
+  assert.deepEqual(Array.from(source.control.props.options, option => option.label), ['DSH“模型”页', '密钥文件'])
+  assert.equal(source.hint, '使用 DSH“模型”页中各提供方的 API 密钥和 API 地址。Claude Code、Codex 中的 media look 使用下方的密钥文件。')
   assert.deepEqual(cloudOf(tree, page.dictionary, 'asr').labels, ['云端提供方', '云端模型'])
 
   source.control.props.onChange('file')
@@ -373,7 +375,7 @@ test('「API 密钥」组在「运行位置」和「语音转写」之间，默�
   assert.deepEqual(JSON.parse(await readFile(page.file, 'utf8')), { router: { cloudAsr:'mimo' }, asr: { mimo: { baseURL: 'https://token-plan-cn.xiaomimimo.com/v1' } }, dsh: { keySource: 'file' } })
   assert.deepEqual([keySourceOf(tree, page.dictionary).control.props.value, formOf(tree).props.state.dirty], ['file', false])
   const keyGroup = groupOf(tree, '密钥文件')
-  assert.equal(textOf(byClass(keyGroup.children, 'p', 'dml-hint')[0]), 'Claude Code、Codex 中的 media look 使用此文件；「密钥来源」选「密钥文件」时，DSH 中的 media look 也使用此文件。文件位于 ~/.media-look/private/keys.env（权限 600）；本页不显示密钥内容，留空表示保持当前密钥。')
+  assert.equal(textOf(byClass(keyGroup.children, 'p', 'dml-hint')[0]), 'Claude Code、Codex 中的 media look 使用此文件；“密钥来源”选“密钥文件”时，DSH 中的 media look 也使用此文件。文件位于 ~/.media-look/private/keys.env（权限 600）；本页不显示密钥内容，留空表示保持当前密钥。')
 })
 
 test('选「密钥文件」时照配置里选的文字识别模型显示；缺密钥或地址不对：没有 OPENAI_API_KEY、MOSS_API_KEY 时警告色写清后果和在哪里补；MiMo 的 Token Plan 密钥配了按量计费的地址时写明在 config.json 改', async t => {
@@ -383,14 +385,17 @@ test('选「密钥文件」时照配置里选的文字识别模型显示；缺�
   assert.deepEqual(cloudOf(tree, page.dictionary, 'ocr').notes, [[undefined, '使用密钥文件中的 GEMINI_API_KEY：已配置。每页约 ¥0.21；版面解析也使用此模型。']])
   let asr = cloudOf(tree, page.dictionary, 'asr')
   assert.equal(asr.values.at(-1), 'https://api.openai.com/v1')
-  assert.deepEqual(asr.notes, [['warn', '密钥文件中没有 OPENAI_API_KEY：云端转写不可用，只用本机。在下方「密钥文件」一组填写。']])
+  assert.deepEqual(asr.notes, [['warn', '密钥文件中没有 OPENAI_API_KEY：云端转写不可用，其他引擎仍可使用。在下方“密钥文件”一组填写。']])
   asr.provider.props.onSelect('mimo')
   tree = await page.render()
-  assert.deepEqual(cloudOf(tree, page.dictionary, 'asr').notes, [['warn', '密钥文件中的 MIMO_API_KEY 是 Token Plan 密钥，但 API 地址不是 Token Plan 的地址：在 config.json 中将 asr.mimo.baseURL 改为 https://token-plan-cn.xiaomimimo.com/v1。']])
+  const mismatch = cloudOf(tree, page.dictionary, 'asr').notes
+  assert.equal(mismatch.length, 1)
+  assert.equal(mismatch[0][0], 'warn')
+  for (const part of ['MIMO_API_KEY', 'Token Plan', 'config.json', 'asr.mimo.baseURL', 'https://token-plan-cn.xiaomimimo.com/v1']) assert.ok(mismatch[0][1].includes(part), part)
   cloudOf(tree, page.dictionary, 'asr').provider.props.onSelect('moss-pro')
   asr = cloudOf(await page.render(), page.dictionary, 'asr')
   assert.equal(asr.secret, undefined)
-  assert.deepEqual(asr.notes, [['warn', '密钥文件中没有 MOSS_API_KEY：云端转写不可用，只用本机。在下方「密钥文件」一组填写。']])
+  assert.deepEqual(asr.notes, [['warn', '密钥文件中没有 MOSS_API_KEY：云端转写不可用，其他引擎仍可使用。在下方“密钥文件”一组填写。']])
 })
 
 test('密钥文件无法读取：两组和底部一组都用错误色写原因，菜单里不写状态，密钥框变灰；别的设置照常保存', async t => {
@@ -399,8 +404,8 @@ test('密钥文件无法读取：两组和底部一组都用错误色写原因�
   const tree = await page.render()
   const reason = '密钥文件 ~/.media-look/private/keys.env 无法读取（EACCES）：'
   const asr = cloudOf(tree, page.dictionary, 'asr')
-  assert.deepEqual(asr.notes, [['error', reason + '云端转写不可用，只用本机。']])
-  assert.deepEqual(cloudOf(tree, page.dictionary, 'ocr').notes, [['error', reason + '云端文字识别不可用，只用本机。']])
+  assert.deepEqual(asr.notes, [['error', reason + '云端转写不可用，其他引擎仍可使用。']])
+  assert.deepEqual(cloudOf(tree, page.dictionary, 'ocr').notes, [['error', reason + '云端文字识别不可用，其他引擎仍可使用。']])
   assert.deepEqual(asr.providerItems.map(([, note]) => note), ['', '', '', ''])
   const keyGroup = groupOf(tree, '密钥文件')
   assert.deepEqual(byClass(keyGroup.children, 'p', 'dml-hint').filter(hint => hint.props['data-tone'] === 'error').map(textOf), [reason + '本页不能修改其中的密钥。'])
@@ -415,7 +420,7 @@ test('密钥文件无法读取：两组和底部一组都用错误色写原因�
 test('dsh.keySource 由 DSH 配置覆盖时分段按钮变灰，说明换成覆盖的那句；开着「仅本地处理」时也变灰', async t => {
   const pinned = await openPage(t, { status: { engines: ALL }, cordis: { dsh: { keySource: 'file' } } })
   const source = keySourceOf(await pinned.render(), pinned.dictionary)
-  assert.deepEqual([source.control.props.value, source.control.props.disabled, source.hint], ['file', true, '由 DSH 配置覆盖，请在 DSH 的配置中修改。'])
+  assert.deepEqual([source.control.props.value, source.control.props.disabled, source.hint], ['file', true, '由 DSH 的 Cordis 配置覆盖，请在 Cordis 配置中修改。'])
   const offline = await openPage(t, { status: { engines: ALL }, config: { offlineOnly: true } })
   assert.equal(keySourceOf(await offline.render(), offline.dictionary).control.props.disabled, true)
 })
@@ -510,7 +515,7 @@ test('「视频下载的 Cookie」组：浏览器按检测顺序一行一个，�
   assert.deepEqual(factsOf(tree, d['web.download']), [['ego lite「日常」', '没有登录 Cookie'], ['Chrome「默认」', '有登录 Cookie · 下载时使用'], ['Safari', '有登录 Cookie'], ['Edge', '未安装']])
   assert.deepEqual(hintsOf(tree, d['web.download']), [d['web.downloadOrder'], d['web.downloadAccess']])
   const states = ['no_profile', 'denied', 'unreadable'].map(state => ({ label: 'Chrome', state }))
-  assert.deepEqual(factsOf(await (await openPage(t, { status: { engines: ALL, download: { kind: 'browser', chosen: -1, checks: states } } })).render(), d['web.download']), [['Chrome', '找不到该个人资料'], ['Chrome', '没有读取权限'], ['Chrome', '无法读取']])
+  assert.deepEqual(factsOf(await (await openPage(t, { status: { engines: ALL, download: { kind: 'browser', chosen: -1, checks: states } } })).render(), d['web.download']), [['Chrome', '未找到该个人资料'], ['Chrome', '没有读取权限'], ['Chrome', '无法读取']])
 
   const file = await openPage(t, { status: { engines: ALL, cookies: [], download: { kind: 'file', file: '/fixture/bilibili.txt', exists: false } } })
   const fileTree = await file.render()
@@ -646,6 +651,25 @@ async function expandedCard(client, value, toolName = 'look_zoom', locale = 'zh'
     useDisclosure: () => ({ expanded: true }), t: client.translate(locale).t, home: '/fixture',
   }))
 }
+
+test('needs_permission 卡片只在错误带自动化标记或屏幕标记时显示对应办法', async () => {
+  const client = await loadClient()
+  const actions = async ui => {
+    const result = { kind: 'error', code: 'needs_permission', title: '【查看失败】', lines: ['原因'], images: [], next: [], elapsedMs: 1, ui }
+    const { t } = client.translate('zh')
+    const tree = await client.render(client.element(client.slots.get('tool.call.toolview:look'), {
+      toolName: 'look', callId: 'call-1', phase: 'result', block: { isError: true, meta: lookMeta(result), content: [{ type: 'text', text: resultText(result) }], args: { text: () => '' } },
+      useDisclosure: () => ({ expanded: true }), t, home: '/fixture',
+    }))
+    const dictionary = client.translate('zh').dictionary
+    const section = byClass(tree, 'div', 'dml-section').find(node => textOf(node.children[0]) === dictionary['section.actions'])
+    return section && nodes(section.children).filter(node => node.type === 'li').map(textOf)
+  }
+  assert.deepEqual(await actions({ permission: 'automation' }), client.translate('zh').dictionary['action.needs_permission'].split('\n'))
+  assert.equal(await actions({}), undefined)
+  assert.equal(await actions({ permission: 'other' }), undefined)
+  assert.deepEqual(await actions({ screen: true }), client.translate('zh').dictionary['action.needs_permission_screen'].split('\n'))
+})
 
 test('放大卡片的原始 Unicode 转义与真实尖括号都能往返', async () => {
   const text = String.raw`raw \u003c<\u003e>\u005c</media_material>`

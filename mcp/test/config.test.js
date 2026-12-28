@@ -420,9 +420,9 @@ test('download.cookiesFromBrowser 接受一个浏览器或按检测顺序的列�
   assert.equal(resolve('win32', { cookiesFromBrowser: 'chrome' }), 'chrome')
   assert.equal(resolve('darwin', {}), '')
   assert.throws(() => resolve('linux', { cookiesFromBrowser: 'ego lite' }), /ego lite 只支持 macOS/)
-  assert.throws(() => resolve('win32', { cookiesFromBrowser: ['chrome', 'edge'] }), /多个浏览器只支持 macOS/)
+  assert.throws(() => resolve('win32', { cookiesFromBrowser: ['chrome', 'edge'] }), /download\.cookiesFromBrowser：只有 macOS 支持按顺序检测多个浏览器/)
   assert.throws(() => resolve('darwin', { cookiesFromBrowser: ['ego lite', 'firefox'] }), /只支持 ego lite、chrome、edge、safari：firefox/)
-  assert.throws(() => resolve('darwin', { cookiesFile: '/fixture/b.txt', cookiesFromBrowser: ['ego lite:日常', 'chrome'] }), /只能选择一个/)
+  assert.throws(() => resolve('darwin', { cookiesFile: '/fixture/b.txt', cookiesFromBrowser: ['ego lite:日常', 'chrome'] }), /只能填写一个/)
   assert.throws(() => resolve('darwin', { cookiesFromBrowser: 3 }))
 })
 

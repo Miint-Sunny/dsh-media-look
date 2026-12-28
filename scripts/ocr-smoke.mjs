@@ -24,7 +24,7 @@ function loadPeer(name) {
       if (error.code!=='MODULE_NOT_FOUND') throw error
     }
   }
-  throw Error('找不到 '+name+'。请用 App 自带的运行时运行，见插件说明')
+  throw Error('未找到 '+name+'。请用 App 自带的运行时运行，见插件说明')
 }
 const samples=[
   ['zh','春天的花开了','PingFang SC'], ['en','April rain','Helvetica'],
@@ -124,7 +124,7 @@ async function checkServerKey() {
   const {stdout}=await exec('/bin/ps',['-axo','pid=,ppid=,args='],{maxBuffer:8_000_000})
   const line=stdout.split('\n').find(row=>Number(row.trim().split(/\s+/)[1])===process.pid && row.includes('paddle_vl_server.py'))
   const port=Number(/--port (\d+)/.exec(line??'')?.[1])
-  if (!port) throw Error('没有找到本次启动的 PaddleOCR-VL 服务进程')
+  if (!port) throw Error('未找到本次启动的 PaddleOCR-VL 服务进程')
   const status=(method,path)=>new Promise((ok,fail)=>{
     const sent=httpRequest({host:'127.0.0.1',port,path,method,agent:false,headers:{'content-type':'application/json'}},response=>{response.resume();ok(response.statusCode)})
     sent.once('error',fail)
@@ -155,7 +155,7 @@ async function run() {
     if (!row.passed) throw Error(failure+'。报告在 '+dir)
   }
   async function sample(group, lang, expected, image, text, ms, passed) {
-    await record({group,lang,image,expected,text,ms,passed},group+' '+lang+' 门槛未通过：预期「'+expected+'」，识别「'+text+'」')
+    await record({group,lang,image,expected,text,ms,passed},group+' '+lang+' 验收检查未通过：预期“'+expected+'”，识别“'+text+'”')
   }
   async function generate(lang,image,prompt,expected) {
     const {stdout}=await exec('/usr/bin/sandbox-exec',['-p','(version 1)(allow default)(deny network*)',
@@ -172,7 +172,7 @@ async function run() {
     const calls=r.calls.length>0 && r.calls.every(c=>c.finish!=='length' && c.maxTokens===paddleSettings.maxBlockTokens)
     await record({group:'paddle-vl',lang,image,expected,text:r.text,model:r.model,ms:r.ms,cold:r.cold,...(r.startup?{startup:r.startup}:{}),attempts:r.attempts,
       blocks:r.blocks.length,calls:r.calls,passed:normalize(r.text).includes(normalize(expected)) && boxed && calls},
-    'paddle-vl '+lang+' 门槛未通过：预期「'+expected+'」，识别「'+r.text+'」，块 '+r.blocks.length+' 个，块请求 '+JSON.stringify(r.calls))
+    'paddle-vl '+lang+' 验收检查未通过：预期“'+expected+'”，识别“'+r.text+'”，块 '+r.blocks.length+' 个，块请求 '+JSON.stringify(r.calls))
   }
   const temp=await mkdtemp(join(tmpdir(),'ocr-smoke-'))
   try {
@@ -207,9 +207,9 @@ async function run() {
     }
     if (paddle) {
       const key=await checkServerKey()
-      await record({group:'auth',...key},'PaddleOCR-VL 服务的口令门槛未通过：'+JSON.stringify({requests:key.requests,keyInArgs:key.keyInArgs}))
+      await record({group:'auth',...key},'PaddleOCR-VL 服务的鉴权检查未通过：'+JSON.stringify({requests:key.requests,keyInArgs:key.keyInArgs}))
       const check=await checkWorkerRule(paddleSettings.python,temp)
-      await record({group:'sandbox',...check},'PaddleOCR-VL worker 的沙箱规则门槛未通过：'+JSON.stringify(check.targets))
+      await record({group:'sandbox',...check},'PaddleOCR-VL worker 的沙箱规则检查未通过：'+JSON.stringify(check.targets))
     }
   } finally {
     try { await ocr?.close() }

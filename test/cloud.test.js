@@ -24,7 +24,7 @@ test('云端预算从空状态累计，超过分钟或花费上限时不提交�
   const work = () => { calls++; return { value: true } }
   await budget.run({ minutes: 1, yuan: 0.6 }, work)
   await assert.rejects(budget.run({ minutes: 1, yuan: 0.6 }, work), /费用上限/)
-  await assert.rejects(budget.run({ minutes: 2, yuan: 0.1 }, work), /分钟/)
+  await assert.rejects(budget.run({ minutes: 2, yuan: 0.1 }, work), /音视频上传上限/)
   assert.equal(calls, 1)
   now += 86400000
   await budget.run({ minutes: 1, yuan: 0.6 }, work)
@@ -42,7 +42,7 @@ test('云端每日额度的时区默认跟随系统时区；配置里写了就�
 test('请求失败仍保留可能已经产生的预算用量', async () => {
   const { budget } = context(resolveConfig({ cloud: { maxMinutesPerDay: 1 } }))
   await assert.rejects(budget.run({ minutes: 1, yuan: 0.1 }, async () => { throw Error('网络中断') }))
-  await assert.rejects(budget.run({ minutes: 1, yuan: 0.1 }, async () => ({})), /分钟/)
+  await assert.rejects(budget.run({ minutes: 1, yuan: 0.1 }, async () => ({})), /音视频上传上限/)
 })
 
 test('MiMo 使用 data URI 和语言字段，结果只有分段时间', async () => {
@@ -61,7 +61,7 @@ test('MiMo 使用 data URI 和语言字段，结果只有分段时间', async ()
 
 test('offlineOnly 在联网前拒绝；MiMo 的 Token Plan 密钥配按量计费的地址时也在联网前报错，并写明要改成 Token Plan 的地址', async () => {
   let calls = 0
-  for (const [raw, key, reason] of [[{ offlineOnly: true }, 'test', /offlineOnly/], [{}, 'tp-test', /token-plan-cn\.xiaomimimo\.com/], [{}, 'ttp-test', /token-plan-cn/], [{}, '  tp-test  ', /token-plan-cn/]]) {
+  for (const [raw, key, reason] of [[{ offlineOnly: true }, 'test', /仅本地处理/], [{}, 'tp-test', /token-plan-cn\.xiaomimimo\.com/], [{}, 'ttp-test', /token-plan-cn/], [{}, '  tp-test  ', /token-plan-cn/]]) {
     const { config, client } = context(resolveConfig(raw), async () => { calls++; return json({}) }, key)
     await assert.rejects(createMimo(client).transcribe({ audioPath: '/audio', language: 'auto', chunk: { start: 0, end: 1 }, config: config.asr.mimo }), reason)
   }
@@ -309,7 +309,7 @@ test('DSH 的 MiMo 地址不匹配时指向模型页', async () => {
   const client = createCloudClient({ config, budget, resolveKey: async () => ({
     value: 'tp-fixture', baseURL: config.asr.mimo.baseURL,
   }) })
-  await assert.rejects(client.authorize('mimo', config.asr.mimo), /DSH「模型」页/)
+  await assert.rejects(client.authorize('mimo', config.asr.mimo), /DSH“模型”页/)
 })
 
 test('纽约夏令时切换前后的用量按当地日历日逐日列出', async () => {
@@ -524,6 +524,46 @@ test('密钥被拒绝时写明在哪里更新，不回显服务器的内容；Ge
     const error = await gemini(step => step === 'start' ? reply() : undefined, { where }).run().then(() => null, e => e)
     assert.equal(error.message, message)
   }
-  const host = await gemini(step => step === 'start' ? refused(401) : undefined, { where: 'DSH「模型」页中 OpenAI 的 API 密钥' }).run().then(() => null, e => e)
-  assert.match(host.message, /请更新 DSH「模型」页中 OpenAI 的 API 密钥，/)
+  const host = await gemini(step => step === 'start' ? refused(401) : undefined, { where: 'DSH“模型”页中 OpenAI 的 API 密钥' }).run().then(() => null, e => e)
+  assert.match(host.message, /请更新 DSH“模型”页中 OpenAI 的 API 密钥，/)
+})
+
+test('每日额度不足时，单次请求超限和加上今日用量才超限分开写，分钟和费用都写明数值', async () => {
+  const make = async ({ limits, used }) => {
+    const store = new MemoryStore()
+    if (used) await store.write('2026-11-02', JSON.stringify(used))
+    return new CloudBudget({ store, withLock: async (_key, _signal, fn) => fn(), now: () => Date.UTC(2026, 10, 2), config: { maxMinutesPerDay: 2, maxCostPerDay: 2, timeZone: 'UTC', ...limits } })
+  }
+  const send = async budget => {
+    let called = false
+    const error = await budget.run({ minutes: 3, yuan: 3 }, () => { called = true }).then(() => null, e => e)
+    return { error, called }
+  }
+  const singleMinutes = await send(await make({ limits: { maxMinutesPerDay: 1, maxCostPerDay: 10 } }))
+  assert.equal(singleMinutes.called, false)
+  assert.equal(singleMinutes.error.message, '本次需上传 3 分钟音频，超过每日上限 1 分钟，未提交。请缩短处理时段或调高 cloud.maxMinutesPerDay。')
+  const singleCost = await send(await make({ limits: { maxMinutesPerDay: 10, maxCostPerDay: 1 } }))
+  assert.equal(singleCost.called, false)
+  assert.equal(singleCost.error.message, '本次请求预计费用 3.00 元，超过每日云端费用上限 1.00 元，未提交。请缩短处理时段或调高 cloud.maxCostPerDay。')
+
+  const dailyMinutesBudget = await make({ limits: { maxMinutesPerDay: 2, maxCostPerDay: 10 }, used: { minutes: 1, yuan: 0 } })
+  await assert.rejects(dailyMinutesBudget.run({ minutes: 1.5, yuan: 0.1 }, () => assert.fail('不应提交')), error =>
+    error.message === '本次请求将超过每日音视频上传上限，未提交：今日已用 1 分钟，本次还需 1.5 分钟，上限 2 分钟。请调高“额度”中的上限（cloud.maxMinutesPerDay）或次日重试。')
+  const dailyCostBudget = await make({ limits: { maxMinutesPerDay: 10, maxCostPerDay: 2 }, used: { minutes: 0, yuan: 1.8 } })
+  await assert.rejects(dailyCostBudget.run({ minutes: 0.5, yuan: 0.5 }, () => assert.fail('不应提交')), error =>
+    error.message === '本次请求将超过每日云端费用上限，未提交：今日已用 1.80 元，本次还需 0.50 元，上限 2.00 元。请调高“额度”中的上限（cloud.maxCostPerDay）或次日重试。')
+})
+
+test('云端音轨为空和超过大小上限分开报，超过上限时提示调小对应引擎的 chunkSeconds', async () => {
+  const config = resolveConfig({})
+  const client = bytes => createCloudClient({
+    config,
+    budget: new CloudBudget({ store: new MemoryStore(), withLock: async (_key, _signal, fn) => fn(), now: () => 0, config: config.cloud }),
+    resolveKey: async (_provider, name) => ({ name, value: 'test-key' }),
+    fetch: async () => json({}),
+    readAudio: async () => bytes,
+  })
+  const request = { audioPath: '/audio.wav', chunk: { start: 0, end: 1 }, config: config.asr.mimo }
+  await assert.rejects(client(Buffer.alloc(0)).audio('mimo', request, 10, async () => ({})), error => error.message === 'mimo 音轨为空')
+  await assert.rejects(client(Buffer.alloc(11)).audio('mimo', request, 10, async () => ({})), error => error.message === 'mimo 的单段音频超过大小上限，请调小 asr.mimo.chunkSeconds')
 })

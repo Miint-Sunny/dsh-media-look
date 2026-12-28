@@ -26,6 +26,7 @@ test('MOSS 参数固定 MLX 和 FP16，模型不完整时绝不启动', async ()
   assert.deepEqual(calls[0].args.slice(0, 8), ['transcribe', '/audio.wav', '--engine', 'moss', '--backend', 'mlx', '--model', '/models/moss'])
   assert.ok(calls[0].args.includes('7000'))
   assert.deepEqual(calls[0].args.slice(-2), ['--kv-cache', 'fp16'])
+  assert.equal(calls[0].options.timeoutSetting, 'asr.moss.timeoutSeconds')
   io.assertModel = async () => { throw Error('模型文件不完整') }
   await assert.rejects(engine.transcribe({ audioPath: '/audio.wav', chunk: { start: 0, end: 1 }, config: {} }), /不完整/)
   assert.equal(calls.length, 1)
@@ -120,5 +121,5 @@ test('引擎写出的句子都在分段音频结束之后：这一段记整段�
   const io = { withAudio: async (_path, _chunk, action) => action('/tail.wav') }
   const result = await runAsrChain([engine], { audioPath: '/a.wav', chunk: { index: 0, start: 0, end: 60 } }, { config, io, silence: [] })
   assert.deepEqual(result.gaps, [{ start: 0, end: 60, reason: '识别文字都在分段音频结束之后' }])
-  assert.match(result.warnings.join(''), /都在分段音频结束之后/)
+  assert.match(result.warnings.join(''), /句子时间都超出该段末尾/)
 })

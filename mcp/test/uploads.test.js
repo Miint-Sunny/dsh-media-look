@@ -150,7 +150,7 @@ test('专用密钥文件不询问，费用上限和仅本地处理仍生效',asy
   f.config.cloud.maxCostPerDay=0
   await assert.rejects(f.audio(),/上限/)
   f.config.offlineOnly=true
-  await assert.rejects(f.page(),/offlineOnly/)
+  await assert.rejects(f.page(),/仅本地处理/)
   assert.equal(f.sent.length,2)
   assert.equal(f.questions.length,0)
   await assert.rejects(readFile(f.record),{code:'ENOENT'})

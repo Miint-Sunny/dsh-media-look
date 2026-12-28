@@ -110,7 +110,8 @@ test('普通和压缩响应按解压后的 maxBytes 限制读取', async t => {
     response.writeHead(200, { 'Content-Encoding': encoding })
     response.end(encodings[encoding])
   })
-  for (const encoding of Object.keys(encodings)) await assert.rejects(fetcher.get(`${url}/${encoding}`, { maxBytes: 1024 }), isCode('too_large'))
+  for (const encoding of Object.keys(encodings)) await assert.rejects(fetcher.get(`${url}/${encoding}`, { maxBytes: 1024 }), error =>
+    error.code === 'too_large' && ['web.maxPageMB', 'look.image.maxInputMB', 'web.maxDownloadMB'].every(name => error.message.includes(name)))
   assert.equal((await fetcher.get(`${url}/gzip`, { maxBytes: 4096 })).body.length, 4096)
 })
 
@@ -122,11 +123,13 @@ test('压缩数据在线上的字节也受 maxBytes 限制，解压后很小也�
     response.end(members)
   })
   assert.ok(members.length > 64 * 1024)
-  await assert.rejects(fetcher.get(url, { maxBytes: 64 * 1024 }), isCode('too_large'))
+  const names = error => error.code === 'too_large' && ['web.maxPageMB', 'look.image.maxInputMB', 'web.maxDownloadMB'].every(name => error.message.includes(name))
+  await assert.rejects(fetcher.get(url, { maxBytes: 64 * 1024 }), names)
 })
 test('未指定 maxBytes 时使用 web.maxPageMB', async t => {
   const { fetcher, url } = await fixture(t, (request, response) => response.end('x'.repeat(2048)), { maxPageMB: 0.001 })
-  await assert.rejects(fetcher.get(url), isCode('too_large'))
+  const names = error => error.code === 'too_large' && ['web.maxPageMB', 'look.image.maxInputMB', 'web.maxDownloadMB'].every(name => error.message.includes(name))
+  await assert.rejects(fetcher.get(url), names)
 })
 
 test('gzip、deflate、br 和多层 Content-Encoding 正确还原', async t => {

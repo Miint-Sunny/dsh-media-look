@@ -22,7 +22,7 @@ def pipeline_for(lang, model):
     dirs = [base / (name + suffix) for name in names]
     for directory in dirs:
         if not (directory / ("inference.onnx" if suffix else "inference.pdiparams")).is_file():
-            raise ValueError(f"缺少本地模型 {directory.name}，需经用户批准后运行 scripts/install-ocr.mjs --install")
+            raise ValueError(f"缺少本机模型 {directory.name}，需经用户批准后，按插件 README 的“本机 OCR 和版面解析”一节，在插件目录中运行 scripts/install-ocr.mjs --install")
     from paddleocr import PaddleOCR
     pipeline = current = None
     pipeline = PaddleOCR(engine=engine, device="cpu", text_detection_model_name=names[0],

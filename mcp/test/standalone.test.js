@@ -203,7 +203,7 @@ test('setup：两个客户端都登记到 current 的入口，重复登记先删
   await mkdir(join(home, '.codex'), { recursive: true })
   const log = join(base, 'calls.jsonl')
   const env = { PATH: (await fakeClients(base)) + ':/usr/bin:/bin', HOME: home, CODEX_HOME: join(home, '.codex'), FAKE_LOG: log }
-  await assert.rejects(setupClaude({ dataDir, env, home }), /还没有安装/)
+  await assert.rejects(setupClaude({ dataDir, env, home }), /尚未安装/)
   await install({ from: await fakePackage(base, '2.0.0'), dataDir })
   const server = serverPathOf(dataDir)
 
@@ -228,7 +228,7 @@ test('setup：两个客户端都登记到 current 的入口，重复登记先删
   assert.equal(backups.filter(name => name.startsWith('codex-config.toml-')).length, 2)
 
   // PATH 上没有 claude、主目录下也没有 Claude 桌面端自带的命令行。
-  await assert.rejects(setupClaude({ dataDir, env: { PATH: '/usr/bin:/bin', HOME: home }, home }), /没找到 Claude Code 的命令行/)
+  await assert.rejects(setupClaude({ dataDir, env: { PATH: '/usr/bin:/bin', HOME: home }, home }), /未找到 Claude Code 的命令行/)
 })
 
 test('doctor：缺的外部程序写明影响和装法；没装、没登记都说出来；配置写错时 healthy 为 false', async () => {
@@ -239,10 +239,10 @@ test('doctor：缺的外部程序写明影响和装法；没装、没登记都�
   const env = { PATH: '/usr/bin:/bin', HOME: home, MEDIA_LOOK_HOME: dataDir }
   const report = await doctor({ dataDir, env, home })
   assert.equal(report.healthy, false)
-  assert.ok(report.lines.includes(`✗ ffmpeg：没找到 ${join(home, 'no-ffmpeg')}（查看音视频要用）。brew install ffmpeg`), report.lines.join('\n'))
+  assert.ok(report.lines.includes(`✗ ffmpeg：未找到 ${join(home, 'no-ffmpeg')}（查看音视频需要此程序）。brew install ffmpeg`), report.lines.join('\n'))
   assert.ok(report.lines.some(line => line.startsWith('✗ 安装：') && line.endsWith('运行 npm install -g media-look-mcp')))
-  assert.ok(report.lines.includes('✗ Claude Code：没有登记。运行 claude mcp add media-look -s user -- media-look-mcp'))
-  assert.ok(report.lines.includes('✗ Codex：没有登记。运行 codex mcp add media-look -- media-look-mcp'))
+  assert.ok(report.lines.includes('✗ Claude Code：未登记。运行 claude mcp add media-look -s user -- media-look-mcp'))
+  assert.ok(report.lines.includes('✗ Codex：未登记。运行 codex mcp add media-look -- media-look-mcp'))
 
   await writeFile(join(dataDir, 'config.json'), JSON.stringify({ mcp: { waitSecond: 40 } }))
   const broken = await doctor({ dataDir, env, home })
@@ -525,3 +525,22 @@ for (const style of ['混合表头', '单引号表头', '行内服务表', '查�
     assert.match(error.message, /9.*已恢复.*backups/)
   })
 }
+
+test('Codex 首次登记读回的内容与预期不一致时写明没有备份，缺失的超时和入口写未返回', async () => {
+  const home = await tempDir('look-codex-first-')
+  const dataDir = join(home, 'data'), codexHome = join(home, '.codex')
+  await mkdir(codexHome, { recursive: true })
+  await install({ from: await fakePackage(home, '2.0.0'), dataDir })
+  const cli = join(home, 'codex')
+  await writeFile(cli, `#!${process.execPath}
+    import fs from 'node:fs'
+    const op = process.argv[3]
+    const file = process.env.CODEX_HOME + '/config.toml'
+    if (op === 'get') { if (!fs.existsSync(file)) process.exit(1); console.log('{}'); process.exit(0) }
+    if (op === 'add') { fs.writeFileSync(file, '[mcp_servers.media-look]\\ncommand = "other"\\nargs = ["other.js"]\\n'); process.exit(0) }
+    if (op === 'remove') { fs.rmSync(file, { force: true }); process.exit(0) }
+  `, { mode: 0o755 })
+  const error = await setupCodex({ dataDir, home, env: { HOME: home, CODEX_HOME: codexHome, PATH: home }, runtime: { command: '/opt/node/bin/node', env: {} } }).catch(e => e)
+  assert.match(error.message, /超时 未返回，入口 未返回；此前没有配置文件，未生成备份/)
+  assert.doesNotMatch(error.message, /undefined/)
+})

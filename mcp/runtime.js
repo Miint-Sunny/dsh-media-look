@@ -70,7 +70,7 @@ export async function createRuntime({ config, warn }) {
       { label: '临时目录清理', work: () => io.sweepTemp() },
       { label: '屏幕截图清理', work: () => screenStore.cleanup() },
       { label: '解压条目清理', work: async () => cleanupZipEntries(await outputRoots.get(zipDir)(), { ttlMs: config.cache.mediaFileTtlHours * 3600000 }) },
-    ], { intervalMs: config.download.cleanupIntervalSeconds * 1000, warn: message => warn('到期清理时' + message) })
+    ], { intervalMs: config.download.cleanupIntervalSeconds * 1000, warn: message => warn('到期清理：' + message) })
     const close = async () => {
       await Promise.allSettled([maintenance.stop(), docs.close(), web.close(), lens.dispose()])
       await io.sourceCopies.close()

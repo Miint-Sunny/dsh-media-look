@@ -33,8 +33,8 @@ test('doctor CLI exits non-zero when the MCP package is not installed', async t 
   const result = spawnSync(process.execPath, [cli, 'doctor'], { cwd: root, env, encoding: 'utf8' })
   assert.equal(result.status, 1, result.stdout + result.stderr)
   assert.match(result.stdout, /✗ 安装：/)
-  assert.match(result.stdout, /✗ Claude Code：没有登记/)
-  assert.match(result.stdout, /✗ Codex：没有登记/)
+  assert.match(result.stdout, /✗ Claude Code：未登记/)
+  assert.match(result.stdout, /✗ Codex：未登记/)
 })
 
 test('doctor marks the installation unhealthy when no supported client is registered', async t => {
@@ -42,8 +42,8 @@ test('doctor marks the installation unhealthy when no supported client is regist
   await installFixture({ dataDir })
   const report = await doctor({ dataDir, env, home })
   assert.equal(report.healthy, false)
-  assert.ok(report.lines.some(line => line.startsWith('✗ Claude Code：没有登记')))
-  assert.ok(report.lines.some(line => line.startsWith('✗ Codex：没有登记')))
+  assert.ok(report.lines.some(line => line.startsWith('✗ Claude Code：未登记')))
+  assert.ok(report.lines.some(line => line.startsWith('✗ Codex：未登记')))
   const result = spawnSync(process.execPath, [cli, 'doctor'], { cwd: home, env, encoding: 'utf8' })
   assert.equal(result.status, 1, result.stdout + result.stderr)
 })
@@ -89,7 +89,7 @@ test('npm 全局安装：命令不在 PATH、登记的是别的包时登记无�
   const lost = await doctor({ dataDir, env, home, from })
   assert.equal(lost.healthy, false)
   assert.ok(lost.lines.includes('✗ Claude Code：登记的命令或入口无效。运行 claude mcp remove media-look -s user，再运行 claude mcp add media-look -s user -- media-look-mcp'), lost.lines.join('\n'))
-  assert.ok(lost.lines.includes('✗ Codex：没有登记。运行 codex mcp add media-look -- media-look-mcp'), lost.lines.join('\n'))
+  assert.ok(lost.lines.includes('✗ Codex：未登记。运行 codex mcp add media-look -- media-look-mcp'), lost.lines.join('\n'))
   await report({ command: 'npx', args: ['-y', 'other-mcp'] })
   assert.equal((await doctor({ dataDir, env: { ...env, PATH: bin }, home, from })).healthy, false)
 })
@@ -122,7 +122,7 @@ test('Claude Code 或 Codex 任一登记当前安装版即可；可选能力缺�
     assert.ok(report.lines.some(line => line.startsWith('✗ ffmpeg：')))
     assert.ok(report.lines.some(line => line.startsWith('✗ yt-dlp：')))
     assert.ok(report.lines.some(line => line.startsWith('✗ 转写模型：') && line.endsWith('speech transcribe /System/Library/Sounds/Glass.aiff --engine moss --backend mlx')), report.lines.join('\n'))
-    assert.ok(report.lines.some(line => line.startsWith(client === 'claude' ? '✗ Codex：没有登记' : '✗ Claude Code：没有登记')))
+    assert.ok(report.lines.some(line => line.startsWith(client === 'claude' ? '✗ Codex：未登记' : '✗ Claude Code：未登记')))
   }
 })
 

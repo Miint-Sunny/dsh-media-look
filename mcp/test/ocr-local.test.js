@@ -81,16 +81,16 @@ test('未安装升档模型保留已有结果，缺基础模型说明安装方�
   const {ocr,config,img}=await example(t)
   const r=await ocr.recognize(await img('low'))
   assert.equal(r.lines[0].score,0.3)
-  assert.deepEqual(r.notes,['高精度识别模型 medium 不可用。本地 OCR 不可用（缺 PP-OCRv6_medium_det_onnx 的 inference.yml、PP-OCRv6_medium_det_onnx 的 inference.onnx、PP-OCRv6_medium_det_onnx 的 inference.json、'+
-    'PP-OCRv6_medium_rec_onnx 的 inference.yml、PP-OCRv6_medium_rec_onnx 的 inference.onnx、PP-OCRv6_medium_rec_onnx 的 inference.json）。需经用户批准后运行 scripts/install-ocr.mjs --install'])
+  assert.deepEqual(r.notes,['高精度识别模型 medium 不可用。本机 OCR 不可用（缺少 PP-OCRv6_medium_det_onnx 的 inference.yml、PP-OCRv6_medium_det_onnx 的 inference.onnx、PP-OCRv6_medium_det_onnx 的 inference.json、'+
+    'PP-OCRv6_medium_rec_onnx 的 inference.yml、PP-OCRv6_medium_rec_onnx 的 inference.onnx、PP-OCRv6_medium_rec_onnx 的 inference.json）。需经用户批准后，按插件 README 的“本机 OCR 和版面解析”一节，在插件目录中运行 scripts/install-ocr.mjs --install'])
   await rm(join(config.ocr.local.modelsDir,'official_models','PP-OCRv6_small_det_onnx'),{recursive:true})
   const missing=(await ocr.available()).reason
-  assert.equal(missing,'本地 OCR 不可用（缺 PP-OCRv6_small_det_onnx 的 inference.yml、PP-OCRv6_small_det_onnx 的 inference.onnx、PP-OCRv6_small_det_onnx 的 inference.json）。需经用户批准后运行 scripts/install-ocr.mjs --install')
+  assert.equal(missing,'本机 OCR 不可用（缺少 PP-OCRv6_small_det_onnx 的 inference.yml、PP-OCRv6_small_det_onnx 的 inference.onnx、PP-OCRv6_small_det_onnx 的 inference.json）。需经用户批准后，按插件 README 的“本机 OCR 和版面解析”一节，在插件目录中运行 scripts/install-ocr.mjs --install')
   const {createLocalOcr}=await import('../../lib/look/ocr/local.js')
   const unset=createLocalOcr({config:{...config,ocr:{...config.ocr,local:{...config.ocr.local,python:join(config.ocr.local.modelsDir,'missing','python')}}}})
   t.after(()=>unset.close())
   const python=(await unset.available()).reason
-  assert.match(python,/^本地 OCR 不可用（缺 ocr\.local\.python 指向的 Python、PP-OCRv6_small_det_onnx 的 inference\.yml、/)
+  assert.match(python,/^本机 OCR 不可用（缺少 ocr\.local\.python 指向的 Python、PP-OCRv6_small_det_onnx 的 inference\.yml、/)
   // 说明会进给模型的文字，本机路径里可能有用户名。
   for(const text of [...r.notes,missing,python]) assert.equal(text.includes(config.ocr.local.modelsDir),false,text)
 })
@@ -102,7 +102,7 @@ test('文字行识别的 worker 找不到模型时说明安装要加 --install�
   // 只运行 pipeline_for：它在导入 PaddleOCR 之前先查模型文件，系统 Python 不装 PaddleOCR 也能走到这一步。
   const probe=spawnSync('python3',['-I','-c','import runpy,sys\ntry:\n    runpy.run_path(sys.argv[1])["pipeline_for"]("en","small")\nexcept ValueError as error:\n    print(error)',script],
     {encoding:'utf8',env:{PATH:'/usr/bin:/bin:/opt/homebrew/bin',MEDIA_LOOK_OCR_ENGINE:'onnxruntime',PADDLE_PDX_CACHE_HOME:dir}})
-  assert.equal(probe.stdout.trim(),'缺少本地模型 PP-OCRv6_small_det_onnx，需经用户批准后运行 scripts/install-ocr.mjs --install',probe.stderr)
+  assert.equal(probe.stdout.trim(),'缺少本机模型 PP-OCRv6_small_det_onnx，需经用户批准后，按插件 README 的“本机 OCR 和版面解析”一节，在插件目录中运行 scripts/install-ocr.mjs --install',probe.stderr)
 })
 
 test('崩溃只重试一次，失败后下一页仍能识别',async t=>{
@@ -194,8 +194,8 @@ test('文字行识别的 Python 带 -B 启动：识别过一页后 venv 里没�
   t.after(()=>ocr.close())
   const png=join(dir,'page.png');await writeFile(png,'page')
   // 真的 worker 把报错写成「异常类型: 原文」，错误说明只取类型，原文进日志。
-  await assert.rejects(ocr.recognize(png,{lang:'en'}),{message:'本地 OCR 解析出错（ImportError）'})
-  assert.ok(warnings.some(line=>line.startsWith('本地 OCR 解析出错（ImportError）：ImportError: ') && line.includes('PIL')),warnings.join('\n'))
+  await assert.rejects(ocr.recognize(png,{lang:'en'}),{message:'本机 OCR 解析出错（ImportError）'})
+  assert.ok(warnings.some(line=>line.startsWith('本机 OCR 解析出错（ImportError）：ImportError: ') && line.includes('PIL')),warnings.join('\n'))
   await ocr.close()
   assert.deepEqual(await pycache(venv.venv),[])
 })

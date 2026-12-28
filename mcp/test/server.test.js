@@ -163,7 +163,7 @@ test('MCP 入口：处理媒体的部分起不来时照常应答，调用返回�
   for (let attempt = 1; attempt <= 2; attempt++) {
     const look = await mcp.request('tools/call', { name: 'look', arguments: { target: 'a.png' } })
     assert.equal(look.result.isError, true)
-    assert.equal(mcp.stderr().match(/处理媒体的部分没能启动/g)?.length, attempt)
+    assert.equal(mcp.stderr().match(/媒体处理模块启动失败/g)?.length, attempt)
   }
   assert.equal(await mcp.stop(), 0)
 })

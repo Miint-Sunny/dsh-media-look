@@ -45,7 +45,7 @@ test('Cookie 副本里有不安全字符：Cookie 副本一级写明原因和核
   const { error } = await setup(t, (request, response) => { visits++; response.writeHead(403, { 'Content-Type': 'text/html' }); response.end('<html><body>Forbidden</body></html>') },
     { cookies: [{ name: 'sid', value: 'secret marker', domain: 'article.test', path: '/', secure: false, expires: 0, hostOnly: true }] })
   assert.deepEqual(reasons(error), { direct: 'http_403', cookie: 'cookie_header_invalid' })
-  assert.match(error.message, /使用 Cookie 副本请求：Cookie 副本含有不安全字符，无法写入请求头，核对 web\.cookies 登记的文件/)
+  assert.match(error.message, /使用 Cookie 副本请求：Cookie 副本含有不安全字符，无法写入请求头，请检查 web\.cookies 登记的文件/)
   assert.doesNotMatch(error.message, /secret marker/)
   assert.equal(visits, 1)
 })

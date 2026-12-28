@@ -74,7 +74,7 @@ test('缓存父目录别名改指后，缓存与用量仍使用已核对的目�
   await mkdir(join(dir, 'a'))
   await symlink('a', alias)
   const { service, call } = await host(t, dir, { cache: { dir: join(alias, 'cache') } })
-  await assert.rejects(service.download({ url: 'https://b23.tv/test' }), /offlineOnly/)
+  await assert.rejects(service.download({ url: 'https://b23.tv/test' }), /仅本地处理/)
   const date = (await call('settings')).status.usage.days[0].date
   await mkdir(join(dir, 'b/cache/usage'), { recursive: true })
   await writeFile(join(dir, 'b/cache/usage', date + '.json'), '{"minutes":17,"yuan":0}')
@@ -211,7 +211,7 @@ test('只加载插件也执行首轮清理，直接使用服务后仍定期清�
     assert.equal(existsSync(file), false)
   }
   await checkRemoved(first)
-  await assert.rejects(service.download({ url: 'https://b23.tv/test' }), /offlineOnly/)
+  await assert.rejects(service.download({ url: 'https://b23.tv/test' }), /仅本地处理/)
   await checkRemoved(await expired(), true)
   assert.equal(existsSync(join(root, 'look-tmp')), false)
 })

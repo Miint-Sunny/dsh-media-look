@@ -77,7 +77,7 @@ for(const entry of ['MCP','DSH','DSH-file'])test(entry+' 入口：Gemini 拒绝�
     child.stdin.end()
   }
   const [code]=await exited;assert.equal(code,0,stderr)
-  const where={MCP:`密钥文件 ${file} 中的 GEMINI_API_KEY`,DSH:' DSH「模型」页中 Google（Gemini）的 API 密钥','DSH-file':`密钥文件 ${file} 中的 GEMINI_API_KEY`}[entry]
+  const where={MCP:`密钥文件 ${file} 中的 GEMINI_API_KEY`,DSH:' DSH“模型”页中 Google（Gemini）的 API 密钥','DSH-file':`密钥文件 ${file} 中的 GEMINI_API_KEY`}[entry]
   assert.ok(stdout.includes(`API 密钥被拒绝（HTTP 401），请更新${where}，再用相同参数调用`),stdout)
   assert.doesNotMatch(stdout,/分钟音频|请检查转写引擎/)
   assert.deepEqual(requests,[['POST','/upload/v1beta/files',entry==='DSH'?'host-refused':'file-refused',true]])

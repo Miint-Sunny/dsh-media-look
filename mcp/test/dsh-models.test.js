@@ -156,7 +156,7 @@ test('凭据查找遵循 显式 apiKeyEnv > 派生名 > nativeAuth.env，且写�
     keys: { GOOGLE_API_KEY: 'gk-derived', GEMINI_API_KEY: 'gk-native' },
   })
   assert.equal((await derivedHit.dsh.resolveKey('gemini', defaultConfig())).name, 'GOOGLE_API_KEY')
-  assert.equal((await derivedHit.dsh.resolveKey('gemini', defaultConfig())).where, 'DSH「模型」页中 Google（Gemini）的 API 密钥')
+  assert.equal((await derivedHit.dsh.resolveKey('gemini', defaultConfig())).where, 'DSH“模型”页中 Google（Gemini）的 API 密钥')
 
   const nativeHit = makeHost({
     providers: { google: {} },

@@ -149,14 +149,14 @@ test('默认先用 PaddleOCR-VL；它未安装时改用 LightOnOCR-3，说明写
  const both=createOcrRuntime({...f.options,makePaddleVl:paddleVl.make,makeLightOn:lightOn.make});t.after(()=>both.close())
  const first=await both.readPage(f.a,{kind:'layout',progress})
  assert.deepEqual([first.engine,first.model,first.complete],['PaddleOCR-VL','PaddleOCR-VL-1.8',true])
- assert.deepEqual(first.notes,['已开启「仅本地处理」，使用本机'])
+ assert.deepEqual(first.notes,['已开启“仅本地处理”，使用本机'])
  assert.deepEqual([paddleVl.calls,lightOn.calls],[[1],[]])
  // PaddleOCR-VL 用真的 createPaddleVl 查文件：fixture 的目录是空的。
  const onlyLightOn=createOcrRuntime({...f.options,makeLightOn:lightOn.make});t.after(()=>onlyLightOn.close())
  const second=await onlyLightOn.readPage(f.b,{kind:'layout',progress})
  assert.deepEqual([second.engine,second.model,second.complete],['LightOnOCR','LightOnOCR-3-0.8B',true])
  assert.equal(second.notes.length,2)
- assert.match(second.notes[1],/^PaddleOCR-VL 未安装（缺 .+）。需经用户批准后运行 scripts\/install-ocr\.mjs --install。改用 LightOnOCR-3。$/)
+ assert.match(second.notes[1],/^PaddleOCR-VL 未安装（缺少 .+）。.*scripts\/install-ocr\.mjs --install。改用 LightOnOCR-3。$/)
  assert.equal(second.notes[1].includes(f.dir),false,'说明里不写本机路径')
  assert.deepEqual(engines,['PaddleOCR-VL','LightOnOCR'])
  assert.deepEqual(f.samples.map(s=>[s.engine,s.model,s.ms,s.units]),[['PaddleOCR-VL','PaddleOCR-VL-1.8',1200,1],['LightOnOCR','LightOnOCR-3-0.8B',900,1]])
@@ -249,9 +249,9 @@ test('文字行识别的 worker 对某一页回报错时，说明只写异常类
  const runtime=createOcrRuntime({...f.options,config,makeLocal});t.after(()=>runtime.close())
  const page=await runtime.readPage(f.a,{kind:'lines'})
  assert.equal(page.complete,false)
- assert.ok(page.notes.includes('本机识别未完成：本地 OCR 解析出错（UnidentifiedImageError）'),page.notes.join('\n'))
+ assert.ok(page.notes.includes('本机识别未完成：本机 OCR 解析出错（UnidentifiedImageError）'),page.notes.join('\n'))
  assert.equal(page.notes.some(line=>line.includes('fixture-user')),false,'报错原文不进给模型的说明')
- assert.ok(f.warnings.some(line=>line==='本地 OCR 解析出错（UnidentifiedImageError）：'+error),'报错原文写进插件日志：'+f.warnings.join('\n'))
+ assert.ok(f.warnings.some(line=>line==='本机 OCR 解析出错（UnidentifiedImageError）：'+error),'报错原文写进插件日志：'+f.warnings.join('\n'))
 })
 
 test('两个本机版面引擎都未完成才用云端，云端的回执和原因照旧；说明按引擎写出原因，出错的引擎当场关闭',async t=>{
@@ -262,7 +262,7 @@ test('两个本机版面引擎都未完成才用云端，云端的回执和原�
  assert.equal(read.engine,'gemini')
  assert.deepEqual(read.receipts.map(r=>r.reason),['本机版面解析未完成，改用云端'])
  assert.deepEqual(read.notes,['版面解析优先使用本机','PaddleOCR-VL 未完成：服务启动失败（退出码 4）。改用 LightOnOCR-3。','LightOnOCR-3 未完成：模型加载失败。',
-  '本次向 Gemini（test.invalid）提交 1 页，估算 0.02 元。原因：本机版面解析未完成，改用云端。'])
+  '本次向 Gemini（test.invalid）提交 1 页，估算费用 0.02 元。原因：本机版面解析未完成，改用云端。'])
  assert.deepEqual([paddleVl.closed,lightOn.closed],[[1],[1]])
 })
 
@@ -273,14 +273,14 @@ test('只用本机时两个版面引擎都没有结果，退回文字行和页�
  const failing=createOcrRuntime({...f.options,config,makePaddleVl:paddleVl.make,makeLightOn:lightOn.make});t.after(()=>failing.close())
  const read=await failing.readPage(f.a,{kind:'layout'})
  assert.deepEqual([read.kind,read.complete,read.linesComplete,read.pageImage,read.lines[0].text],['lines',false,true,f.a,'本机'])
- assert.deepEqual(read.notes,['版面解析的运行位置设置为「只用本机」','PaddleOCR-VL 未完成：版面解析超时。改用 LightOnOCR-3。','LightOnOCR-3 未完成：模型加载失败。','本页未能解析公式和插图，可以查看页面图，或联网后重试。'])
+ assert.deepEqual(read.notes,['版面解析的运行位置设置为“只用本机”','PaddleOCR-VL 未完成：版面解析超时。改用 LightOnOCR-3。','LightOnOCR-3 未完成：模型加载失败。','本页未能解析公式和插图。可以查看页面图，或按上述原因处理后重试。'])
  const missing=createOcrRuntime({...f.options,config});t.after(()=>missing.close())
  const none=await missing.readPage(f.b,{kind:'layout'})
  assert.equal(none.kind,'lines')
  assert.equal(none.notes.length,4)
- assert.match(none.notes[1],/^PaddleOCR-VL 未安装（缺 .+）。需经用户批准后运行 scripts\/install-ocr\.mjs --install。$/)
+ assert.match(none.notes[1],/^PaddleOCR-VL 未安装（缺少 .+）。.*scripts\/install-ocr\.mjs --install。$/)
  // 默认安装不带 LightOnOCR-3，说明写出要加的参数。
- assert.match(none.notes[2],/^LightOnOCR-3 未安装（缺 ocr\.layout\.lighton\.python 指向的 Python、LightOnOCR-3-0\.8B 的 config\.json、LightOnOCR-3-0\.8B 的 model\.safetensors）。需经用户批准后运行 scripts\/install-ocr\.mjs --install --with-lighton。$/)
+ assert.match(none.notes[2],/^LightOnOCR-3 未安装（缺少 ocr\.layout\.lighton\.python 指向的 Python、LightOnOCR-3-0\.8B 的 config\.json、LightOnOCR-3-0\.8B 的 model\.safetensors）。.*scripts\/install-ocr\.mjs --install --with-lighton。$/)
  assert.deepEqual(f.seen,['local','local'])
 })
 
@@ -300,7 +300,7 @@ test('改了首选引擎后不复用旧引擎的结果；旧引擎轮到时先�
  lightOnFails=true
  const fallback=await after.readPage(f.b,{kind:'layout'})
  assert.deepEqual([fallback.engine,fallback.reused,fallback.blocks[0].latex],['PaddleOCR-VL',true,'x^2'])
- assert.deepEqual(fallback.notes,['已开启「仅本地处理」，使用本机','LightOnOCR-3 未完成：模型加载失败。改用 PaddleOCR-VL。','复用本页已识别的内容。'])
+ assert.deepEqual(fallback.notes,['已开启“仅本地处理”，使用本机','LightOnOCR-3 未完成：模型加载失败。改用 PaddleOCR-VL。','复用本页已识别的内容。'])
  assert.deepEqual([paddleVl.calls.length,lightOn.calls.length],[2,2])
 })
 
@@ -366,9 +366,9 @@ test('status 给出 PaddleOCR、PaddleOCR-VL 和 LightOnOCR-3 各自能不能用
  const status=await runtime.status()
  assert.deepEqual(Object.keys(status).sort(),['lighton','paddle','paddle-vl'])
  assert.deepEqual([status.paddle.ok,status.lighton.ok,status['paddle-vl'].ok],[true,true,false])
- assert.match(status['paddle-vl'].reason,/^PaddleOCR-VL 未安装（缺 /)
+ assert.match(status['paddle-vl'].reason,/^PaddleOCR-VL 未安装（缺少 /)
  const real=await f.runtime.status()
- assert.match(real.lighton.reason,/^LightOnOCR-3 未安装（缺 /)
+ assert.match(real.lighton.reason,/^LightOnOCR-3 未安装（缺少 /)
  const config=structuredClone(f.options.config);config.ocr.layout.enabled=false
  const off=createOcrRuntime({...f.options,config,makeLightOn:lightOn.make});t.after(()=>off.close())
  const disabled=await off.status()
@@ -403,7 +403,7 @@ test('两个版面引擎各自排队、一次一页，各自空闲 ocr.layout.id
  let active=0,max=0,enter,open,paddleVlOk=true
  const first=new Promise(done=>enter=done),gate=new Promise(done=>open=done)
  const paddleVl=fakeEngine(async()=>{active++;max=Math.max(max,active);enter();await gate;active--;return paddleVlPage()},
-  {available:async()=>paddleVlOk?{ok:true}:{ok:false,reason:'PaddleOCR-VL 未安装（缺 测试用的模型）。'}})
+  {available:async()=>paddleVlOk?{ok:true}:{ok:false,reason:'PaddleOCR-VL 未安装（缺少 测试用的模型）。'}})
  const lightOn=fakeEngine(async()=>lightOnPage())
  const runtime=createOcrRuntime({...f.options,config,makePaddleVl:paddleVl.make,makeLightOn:lightOn.make});t.after(()=>runtime.close())
  const one=runtime.readPage(f.a,{kind:'layout'});await first
@@ -428,7 +428,7 @@ test('另一个引擎启动前先关闭空闲的这一个，两个版面引擎�
  const f=await fixture(t,{offlineOnly:true})
  const config=structuredClone(f.options.config);config.ocr.layout.idleSeconds=600
  const log=[];let paddleVlOk=false
- const paddleVl=fakeEngine(async()=>{log.push('PaddleOCR-VL 解析');return paddleVlPage()},{available:async()=>paddleVlOk?{ok:true}:{ok:false,reason:'PaddleOCR-VL 未安装（缺 测试用的模型）。'},close:async id=>log.push('PaddleOCR-VL '+id+' 关闭')})
+ const paddleVl=fakeEngine(async()=>{log.push('PaddleOCR-VL 解析');return paddleVlPage()},{available:async()=>paddleVlOk?{ok:true}:{ok:false,reason:'PaddleOCR-VL 未安装（缺少 测试用的模型）。'},close:async id=>log.push('PaddleOCR-VL '+id+' 关闭')})
  const lightOn=fakeEngine(async()=>{log.push('LightOnOCR-3 解析');return lightOnPage()},{close:async id=>log.push('LightOnOCR-3 '+id+' 关闭')})
  const runtime=createOcrRuntime({...f.options,config,makePaddleVl:paddleVl.make,makeLightOn:lightOn.make});t.after(()=>runtime.close())
  assert.equal((await runtime.readPage(f.a,{kind:'layout'})).engine,'LightOnOCR')
@@ -444,7 +444,7 @@ test('runtime.close() 取消两个引擎上在途的页，等两个版面引擎�
  let paddleVlStarted,lightOnStarted,checks=0
  const both=[new Promise(done=>paddleVlStarted=done),new Promise(done=>lightOnStarted=done)]
  // 第一页交给 PaddleOCR-VL；第二页时它报未安装，第二页交给 LightOnOCR-3。两页都等到取消。
- const paddleVl=fakeEngine(hang(paddleVlStarted,'PaddleOCR-VL'),{available:async()=>++checks===1?{ok:true}:{ok:false,reason:'PaddleOCR-VL 未安装（缺 测试用的模型）。'},close:slow('PaddleOCR-VL')})
+ const paddleVl=fakeEngine(hang(paddleVlStarted,'PaddleOCR-VL'),{available:async()=>++checks===1?{ok:true}:{ok:false,reason:'PaddleOCR-VL 未安装（缺少 测试用的模型）。'},close:slow('PaddleOCR-VL')})
  const lightOn=fakeEngine(hang(lightOnStarted,'LightOnOCR-3'),{close:slow('LightOnOCR-3')})
  const runtime=createOcrRuntime({...f.options,makePaddleVl:paddleVl.make,makeLightOn:lightOn.make})
  const reading=[assert.rejects(runtime.readPage(f.a,{kind:'layout'})),assert.rejects(runtime.readPage(f.b,{kind:'layout'}))]
@@ -550,7 +550,7 @@ test('要求云端的版面解析，原因只在提交说明里写一次；先�
  const runtime=createOcrRuntime({...f.options,config,makeLightOn:()=>layout});t.after(()=>runtime.close())
  const cloud=await runtime.readPage(f.a,{kind:'layout',cloud:true})
  assert.equal(cloud.engine,'gemini');assert.equal(cloud.receipts[0].reason,'按调用要求使用云端模型进行版面解析')
- assert.deepEqual(cloud.notes.filter(line=>line.includes('按调用要求使用云端模型进行版面解析')),['本次向 Gemini（test.invalid）提交 1 页，估算 0.02 元。原因：按调用要求使用云端模型进行版面解析。'])
+ assert.deepEqual(cloud.notes.filter(line=>line.includes('按调用要求使用云端模型进行版面解析')),['本次向 Gemini（test.invalid）提交 1 页，估算费用 0.02 元。原因：按调用要求使用云端模型进行版面解析。'])
  fail=true
  const fallback=await runtime.readPage(f.b,{kind:'layout'})
  assert.equal(fallback.engine,'gemini');assert.match(fallback.receipts[0].reason,/本机版面解析未完成，改用云端/)

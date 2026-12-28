@@ -421,7 +421,7 @@ test('web.siteMemoryDays 为 0 时停止记录照样保留 1 天；存储写不�
   const write = store.write.bind(store)
   store.write = async (key, value) => { if (key.startsWith('stop-')) throw Object.assign(Error('只读'), { code: 'EROFS' }); return write(key, value) }
   const readonly = setup({ store, render: url => page(busy, url) })
-  await assert.rejects(readonly.read(WEIBO_POST), error => reasonOf(error) === 'social_challenge' && /停止记录未能写入数据目录，本进程内照样不再请求/.test(error.message))
+  await assert.rejects(readonly.read(WEIBO_POST), error => reasonOf(error) === 'social_challenge' && /停止记录未能写入数据目录，本进程内仍不再请求/.test(error.message))
   await assert.rejects(readonly.read(WEIBO_POST), error => error.attempts[0].remembered === true)
   assert.equal(readonly.renders.length, 1)
 })
@@ -459,12 +459,12 @@ test('认不出的页面和超时按这条链接记下，不建议重试；超�
   const loaded = setup({ render: url => { throw Object.assign(timeout(), { partial: weiboPage(url) }) } })
   const record = await loaded.read(WEIBO_POST)
   assert.equal(record.page.byline, '海边记录者')
-  assert.ok(record.warnings.some(line => line.includes('没有加载完，已按加载到的部分读取')), record.warnings.join('\n'))
+  assert.ok(record.warnings.some(line => line.includes('未加载完成，只读取了已加载的部分')), record.warnings.join('\n'))
 })
 
 test('主框架一个响应都没收到就超时（浏览器启动慢、网站没有应答）时不记，说明可以稍后再次调用', async () => {
   const s = setup({ render: () => { throw Object.assign(new LookError('fetch_failed', '网页浏览器处理超时'), { webReason: 'timeout', responded: false }) } })
-  await assert.rejects(s.read(WEIBO_POST), error => reasonOf(error) === 'timeout' && /没有收到网站的任何响应，这次的结果没有记下，可以稍后再次调用/.test(error.message) && !/已记下/.test(error.message))
+  await assert.rejects(s.read(WEIBO_POST), error => reasonOf(error) === 'timeout' && /没有收到网站的任何响应，本次结果未记录，可以稍后再次调用/.test(error.message) && !/已记下/.test(error.message))
   await assert.rejects(s.read(WEIBO_POST), error => reasonOf(error) === 'timeout' && !error.attempts[0].remembered)
   assert.equal(s.renders.length, 2)
   assert.equal(s.store.rows.size, 1)
@@ -538,7 +538,7 @@ test('小红书链接没有 xsec_token 时，得到的「已删除」「需要�
   const [unavailable, login, note] = await Promise.all([fixture('xiaohongshu-unavailable'), fixture('xiaohongshu-captcha').then(() => fixture('weibo-login')), fixture('xiaohongshu-note')])
   const bare = `https://www.xiaohongshu.com/explore/${NOTE_ID}`
   const s = setup({ render: url => (url === bare ? page(unavailable, `https://www.xiaohongshu.com/404?error_code=300031&error_msg=${encodeURIComponent('当前笔记暂时无法浏览')}`) : page(note, url)) })
-  await assert.rejects(s.read(bare), error => reasonOf(error) === 'social_deleted' && /没有 xsec_token 参数/.test(error.message) && /这次的结果没有记下/.test(error.message) && !/已记下这个结果/.test(error.message))
+  await assert.rejects(s.read(bare), error => reasonOf(error) === 'social_deleted' && /没有 xsec_token 参数/.test(error.message) && /本次结果未记录/.test(error.message) && !/已记下这个结果/.test(error.message))
   assert.equal((await s.read(NOTE_URL)).page.title, '潮汐观察笔记')
   assert.equal(s.renders.length, 2)
 
@@ -550,7 +550,7 @@ test('小红书链接没有 xsec_token 时，得到的「已删除」「需要�
 test('小红书链接没有 xsec_token 或取值为空时，认不出的页面、超时和需要登录同样不记，完整链接照常读取', async () => {
   const [shell, login, note] = await Promise.all([fixture('blank-shell'), fixture('weibo-login'), fixture('xiaohongshu-note')])
   const bare = `https://www.xiaohongshu.com/explore/${NOTE_ID}`, empty = `${bare}?xsec_token=&xsec_source=pc_share`
-  const unmarked = error => /没有 xsec_token 参数/.test(error.message) && /这次的结果没有记下/.test(error.message) && !/已记下这个结果/.test(error.message)
+  const unmarked = error => /没有 xsec_token 参数/.test(error.message) && /本次结果未记录/.test(error.message) && !/已记下这个结果/.test(error.message)
   // 跳到了发现页、页面里没有这篇：认不出。
   const s = setup({ render: url => (url === NOTE_URL ? page(note, url) : page(shell, 'https://www.xiaohongshu.com/explore')) })
   for (const url of [bare, empty]) await assert.rejects(s.read(url), error => reasonOf(error) === 'social_extract_failed' && unmarked(error), url)
@@ -650,7 +650,7 @@ test('其他读取方式照同一套规矩：任何一级经过登录页、访�
   const redirected = setup({ social: { enabled: false }, get: async () => ({ status: 200, url: VISITOR, redirects: [VISITOR], contentType: 'text/html', body: Buffer.from(shell) }), render: () => assert.fail('不应换无头 Chrome') })
   await assert.rejects(redirected.read(WEIBO_POST), error => {
     assert.deepEqual(lastAttempt(error), ['direct', 'login'])
-    assert.match(error.message, /跳转到登录页或访客页、或者页面需要登录后，不再尝试其他读取方式/)
+    assert.match(error.message, /跳转到登录页、访客页，或页面需要登录时，不再尝试其他读取方式/)
     return true
   })
   // 页面本身是登录页（有密码框）：同样停下。
@@ -790,7 +790,7 @@ test('限速计数读不了或已损坏时从严：按这一分钟的额度已�
     const record = await s.read(WEIBO_POST)
     assert.deepEqual(s.sleeps, [60000])
     assert.equal(s.renders[0].at, start + 60000)
-    assert.ok(record.warnings.includes('限速计数无法读取，按这一分钟的额度已满处理，等待 60 秒后读取。'), record.warnings.join('\n'))
+    assert.ok(record.warnings.includes('限速计数无法读取，按本分钟次数已达上限处理，已等待 60 秒后读取。'), record.warnings.join('\n'))
   }
 })
 

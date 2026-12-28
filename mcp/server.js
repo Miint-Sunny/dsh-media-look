@@ -81,7 +81,7 @@ export async function serve() {
       return await (await import('./runtime.js')).createRuntime({ config, warn })
     } catch (error) {
       // 这次调用照常把错误交回客户端；stderr 这一行进客户端的 MCP 日志，下一次调用会重新加载。
-      warn(`处理媒体的部分没能启动：${error.message}`)
+      warn(`媒体处理模块启动失败：${error.message}`)
       throw error
     }
   })

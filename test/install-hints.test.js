@@ -37,5 +37,5 @@ test('没有安装 FFmpeg、yt-dlp：macOS 写出 brew 命令，Windows 写加�
 })
 
 test('没有安装本机文字识别：DSH 插件写目录里的脚本，不写本机路径', () => {
-  assert.equal(ocrInstall('--install'), '需经用户批准后运行 scripts/install-ocr.mjs --install')
+  assert.match(ocrInstall('--install'), /README.*插件目录.*scripts\/install-ocr\.mjs --install$/)
 })

@@ -122,14 +122,14 @@ export function groupHash(lock, group) {
 export function validateLock(lock) {
   const sizes = {wheels:{}, models:{}}
   function add(kind, key, f) {
-    if (!Number.isSafeInteger(f.bytes) || f.bytes < 1) throw Error('文件大小无效')
+    if (!Number.isSafeInteger(f.bytes) || f.bytes < 1) throw Error('版本锁定清单中的文件大小无效')
     sizes[kind][key] = (sizes[kind][key] ?? 0) + f.bytes
   }
-  if (lock.python !== '3.13' || lock.platform !== 'macOS arm64') throw Error('需要 CPython 3.13 macOS arm64')
-  if (canonical(Object.keys(lock.wheels).sort()) !== canonical(Object.keys(environments).sort())) throw Error('锁里的环境应为 '+Object.keys(environments).join('、'))
+  if (lock.python !== '3.13' || lock.platform !== 'macOS arm64') throw Error('版本锁定清单应声明 CPython 3.13 和 macOS arm64')
+  if (canonical(Object.keys(lock.wheels).sort()) !== canonical(Object.keys(environments).sort())) throw Error('版本锁定清单中的环境应为 '+Object.keys(environments).join('、'))
   for (const [env,rule] of Object.entries(environments)) {
     const files = lock.wheels[env]
-    if (files.length !== rule.count || new Set(files.map(f=>f.name)).size !== rule.count) throw Error(env+' 批准的 wheel 数量为 '+rule.count)
+    if (files.length !== rule.count || new Set(files.map(f=>f.name)).size !== rule.count) throw Error('版本锁定清单中 '+env+' 的 wheel 数量与批准值不一致，应为 '+rule.count)
     for (const w of files) {
       if (!/^[a-z0-9][\w.\-+]*\.whl$/i.test(w.filename) || !/^[a-z0-9-]+$/.test(w.name) ||
           !/^[\da-z.]+$/.test(w.version) || !/^[a-f0-9]{64}$/.test(w.sha256) ||
@@ -174,7 +174,7 @@ export function downloadSizes(lock) {
  * @returns {{groups?:string[],root?:string}} 要装的组和 --root 给的安装目录（已转成绝对路径）；只做预检时两者都没有。
  */
 export function parseArgs(args) {
-  const usage = '用法：node scripts/install-ocr.mjs [--preflight | --install [--with-lighton] [--root 安装目录]]'
+  const usage = '用法：node scripts/install-ocr.mjs [选项]，或 media-look-mcp install-ocr [选项]；选项：--preflight | --install [--with-lighton] [--root 安装目录]'
   const rest = [...args], at = rest.indexOf('--root')
   const root = at === -1 ? undefined : rest.splice(at, 2)[1]
   const flags = new Set(rest), badRoot = at !== -1 && (!root || root.startsWith('--'))
@@ -191,7 +191,7 @@ async function metadata(url,limit=3_000_000) {
   const chunks=[]; let size=0
   for await (const part of response.body) {
     size += part.length
-    if (size>limit) throw Error('元数据超出上限')
+    if (size>limit) throw Error('元数据超过大小上限')
     chunks.push(part)
   }
   return Buffer.concat(chunks)
@@ -211,14 +211,14 @@ async function verifySources(wheelList, models) {
   await each(wheels,async w=>{
     const release=JSON.parse(await metadata('https://pypi.org/pypi/'+w.name+'/'+w.version+'/json'))
     if (!release.urls.some(f=>!f.yanked && f.filename===w.filename && f.url===w.url && f.size===w.bytes && f.digests.sha256===w.sha256))
-      throw Error('PyPI 元数据与锁不符：'+w.filename)
+      throw Error('PyPI 元数据与版本锁定清单不一致：'+w.filename)
   })
   await each(models,async m=>{
     const list=JSON.parse(await metadata('https://huggingface.co/api/models/'+m.repo+'/tree/'+m.revision))
     for (const f of m.files) {
       const row=list.find(x=>x.type==='file' && x.path===f.filename)
       if (!row || row.size!==f.bytes || (f.sha256 ? row.lfs?.oid!==f.sha256 : row.oid!==f.gitBlobSha1))
-        throw Error('模型元数据与锁不符：'+m.repo+'/'+f.filename)
+        throw Error('模型元数据与版本锁定清单不一致：'+m.repo+'/'+f.filename)
     }
   })
 }
@@ -276,13 +276,13 @@ function digestCounter(expected,onBytes) {
   const count=new Transform({transform(chunk,_,next){
     bytes+=chunk.length
     onBytes?.(chunk.length)
-    if (bytes>expected.bytes) {next(Error('文件超过锁定大小'));return}
+    if (bytes>expected.bytes) {next(Error('文件大小超过版本锁定清单中记录的值'));return}
     sha.update(chunk);git?.update(chunk);next(null,chunk)
   }})
   const finish=()=>{
     const sha256=sha.digest('hex')
     if (bytes!==expected.bytes || (expected.sha256 && sha256!==expected.sha256) || (git && git.digest('hex')!==expected.gitBlobSha1))
-      throw Error('下载大小或哈希不符：'+expected.filename)
+      throw Error('文件的大小或哈希与版本锁定清单不一致：'+expected.filename)
     return {bytes,sha256}
   }
   return {count,finish}
@@ -322,7 +322,7 @@ async function acquire(out, f, url, model, onBytes) {
   try {
     const res=await artifactResponse(url,model,signal)
     const length=res.headers.get('content-length')
-    if (length!==null && Number(length)!==f.bytes) {await res.body.cancel();throw Error('下载前响应体积与锁定值不符：'+f.filename)}
+    if (length!==null && Number(length)!==f.bytes) {await res.body.cancel();throw Error('服务器返回的文件大小与版本锁定清单不一致：'+f.filename)}
     const {count,finish}=digestCounter(f,onBytes)
     await pipeline(Readable.fromWeb(res.body),count,createWriteStream(tmp,{flags:'wx',mode:0o600}),{signal})
     const actual=finish();await rename(tmp,out)
@@ -344,10 +344,10 @@ async function writeManifest(path,manifest) {
  */
 function upgradeManifest(manifest) {
   if (plain(manifest) && manifest.format === 2) {
-    if (!plain(manifest.groups) || !plain(manifest.artifacts) || !plain(manifest.gates)) throw Error('manifest.json 的格式无效，停止')
+    if (!plain(manifest.groups) || !plain(manifest.artifacts) || !plain(manifest.gates)) throw Error('manifest.json 的格式无效，安装已停止')
     return manifest
   }
-  if (!plain(manifest) || manifest.format !== undefined || manifest.lockSha256 !== legacy.lockSha256) throw Error('安装目录已有不同的清单，停止')
+  if (!plain(manifest) || manifest.format !== undefined || manifest.lockSha256 !== legacy.lockSha256) throw Error('安装目录中已有另一版本的安装清单，安装已停止。可用 --root 指定其他目录')
   const gates = plain(manifest.gates) ? manifest.gates : {}, passed = {line:Boolean(gates.line), layout:Boolean(gates.layout), lighton:Boolean(gates.layout)}
   const record = (group, hash) => !passed[group] ? {lockSha256:hash, stage:'installing'}
     : {lockSha256:hash, stage:'complete', ...(Object.hasOwn(legacy.gates,group) && {gate:legacy.gates[group]})}
@@ -379,10 +379,10 @@ export async function verifyVenv(venv, wheels, temp) {
   const problems=[
     ...[...locked].filter(([n])=>!installed.has(n)).map(([n,v])=>'缺少 '+n+'=='+v),
     ...[...installed].filter(([n])=>!locked.has(n)).map(([n,v])=>'多出 '+n+'=='+v),
-    ...[...locked].filter(([n,v])=>installed.has(n) && installed.get(n)!==v).map(([n,v])=>n+' 装的是 '+installed.get(n)+'，锁里是 '+v),
+    ...[...locked].filter(([n,v])=>installed.has(n) && installed.get(n)!==v).map(([n,v])=>n+' 的已安装版本是 '+installed.get(n)+'，版本锁定清单中是 '+v),
     ...unknown.map(line=>'无法核对的条目 '+line),
   ]
-  if (problems.length) throw Error('venv 的包和锁不同：'+problems.slice(0,10).join('；')+(problems.length>10?'；另有 '+(problems.length-10)+' 项':''))
+  if (problems.length) throw Error('venv 中的包与版本锁定清单不一致：'+problems.slice(0,10).join('；')+(problems.length>10?'；另有 '+(problems.length-10)+' 项':''))
   await sandbox(offline,uv,['pip','check','--python',bin],temp)
 }
 
@@ -398,7 +398,7 @@ async function adopt(lock, root, temp, group) {
       const path=join(modelDir(root,m),f.filename)
       let actual
       try {actual=await verifyCachedFile(path,f)}
-      catch(error) {throw Error(relative(root,path)+(error.code==='ENOENT' ? ' 不存在' : ' 与锁不符（'+error.message+'）'))}
+      catch(error) {throw Error(relative(root,path)+(error.code==='ENOENT' ? ' 不存在' : ' 与版本锁定清单不一致（'+error.message+'）'))}
       artifacts[m.repo+'/'+f.filename]={...f,repo:m.repo,revision:m.revision,url:origin(m)+f.filename,sha256:actual.sha256,actualBytes:actual.bytes,adopted:true}
     }
     if (GROUPS[group].env) {
@@ -408,7 +408,7 @@ async function adopt(lock, root, temp, group) {
       await verifyVenv(venv,groupWheels(lock,group),temp)
     }
     await runChecks(root,temp,group)
-  } catch(error) {throw Error('认领 '+group+' 失败，这一组的文件没有改动：'+error.message)}
+  } catch(error) {throw Error('沿用 '+group+' 组的已有文件失败，文件未改动：'+error.message)}
   return artifacts
 }
 
@@ -426,7 +426,7 @@ async function upgrade(lock, root, temp, group, {transferred, record}) {
       try {actual=await verifyCachedFile(path,f)}
       catch(error) {
         if (error.code==='ENOENT') {missing.push([m,f]);continue}
-        throw Error(relative(root,path)+' 与锁不符（'+error.message+'）')
+        throw Error(relative(root,path)+' 与版本锁定清单不一致（'+error.message+'）')
       }
       artifacts[m.repo+'/'+f.filename]={...f,repo:m.repo,revision:m.revision,url:origin(m)+f.filename,sha256:actual.sha256,actualBytes:actual.bytes,adopted:true}
     }
@@ -434,7 +434,7 @@ async function upgrade(lock, root, temp, group, {transferred, record}) {
     try {await access(bin)}
     catch(error) {throw error.code==='ENOENT' ? Error(relative(root,bin)+' 不存在或指向的解释器不存在') : error}
     await verifyVenv(venv,groupWheels(lock,group),temp)
-  } catch(error) {throw Error('换 '+group+' 的模型失败，这一组的文件没有改动：'+error.message)}
+  } catch(error) {throw Error('更换 '+group+' 组的模型失败，这一组的文件未改动：'+error.message)}
   if (missing.length) await verifySources([],[...new Set(missing.map(([m])=>m))])
   for (const [m,f] of missing) {
     const url=origin(m)+f.filename
@@ -480,7 +480,7 @@ async function planGroup(lock, root, manifest, group, previous) {
     const runnable=await access(join(root,GROUPS[group].venv,'bin','python')).then(()=>true,error=>{if (error.code==='ENOENT') return false; throw error})
     return (record.stage==='complete' || record.adopted) && runnable ? 'upgrade' : 'install'
   }
-  if (record.lockSha256!==groupHash(lock,group)) throw Error(group+' 组按另一版清单装过，停止')
+  if (record.lockSha256!==groupHash(lock,group)) throw Error(group+' 组是按另一版本的清单安装的，安装已停止。可用 --root 指定其他目录')
   if (record.stage==='complete') {
     if (!await present(lock,root,group)) return 'install'
     return mode && record.gate!==GATE_VERSIONS[mode] ? 'recheck' : 'keep'
@@ -540,7 +540,7 @@ export async function install(lock, root, temp, {groups, gate=runGate, log=()=>{
   if (await realpath(root)!==root) throw Error('安装目录不能经过符号链接')
   const claim=new DatabaseSync(join(root,'.install-lock.sqlite'))
   try {claim.exec('BEGIN IMMEDIATE')}
-  catch(error) {claim.close();throw Error('不能取得 OCR 安装锁：'+error.message)}
+  catch(error) {claim.close();throw Error('无法取得安装锁，可能有另一个安装进程正在运行：'+error.message)}
   const receipt=join(root,'manifest.json'), actions={}
   let manifest, written=false, failure, downloaded=0
   const save=async()=>{await writeManifest(receipt,manifest);written=true}
@@ -584,7 +584,7 @@ export async function install(lock, root, temp, {groups, gate=runGate, log=()=>{
       }
       manifest.groups[group].stage='complete'
       await save()
-      log(group+' 已完成'+(actions[group]==='upgrade' ? '：模型换成 '+previous[group].repo+'，'+previous[group].modelDir+' 不再使用，配置里没有指向它时可以删除' : ''))
+      log(group+' 已完成'+(actions[group]==='upgrade' ? '：模型已更换为 '+previous[group].repo+'，'+previous[group].modelDir+' 不再使用，配置中没有指向它时可以删除' : ''))
     }
     manifest.stage='complete'
   } catch(error) {
@@ -612,11 +612,11 @@ async function main() {
   const temp=await mkdtemp(join(tmpdir(),'ocr-lock-'))
   try {
     const {stdout}=await sandbox(offline,python,['-I','-c','import platform,sys;print(str(sys.version_info[:2]),platform.machine())'],temp)
-    if(stdout.trim()!=='(3, 13) arm64') throw Error('需要本机已有的 Homebrew Python 3.13 arm64')
+    if(stdout.trim()!=='(3, 13) arm64') throw Error('Homebrew 的 Python 不是 3.13 arm64。请运行 brew reinstall python@3.13 后重试')
     if (!groups) {
       await preflight(lock,Object.keys(GROUPS),temp)
       console.error('已核对元数据、uv 闭包和批准的下载量。各组下载量（字节）：'+JSON.stringify(downloadSizes(lock))+
-        '。--install 装 '+defaultGroups.join('、')+'，加 --with-lighton 再装 lighton')
+        '。使用 --install 安装 '+defaultGroups.join('、')+'，加 --with-lighton 同时安装 lighton')
       return
     }
     console.log(JSON.stringify(await install(lock,root,temp,{groups,log:text=>console.error(text)}),null,2))

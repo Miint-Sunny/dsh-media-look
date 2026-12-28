@@ -22,6 +22,13 @@ test('子进程环境剔除凭据', () => {
   assert.deepEqual(safeEnvironment({ PATH: '/bin', API_KEY: 'secret', token: 'secret', HOME: '/home' }), { PATH: '/bin', HOME: '/home' })
 })
 
+test('超时报错写实际秒数和调用方给的配置项；没有配置项时只写秒数', { skip: process.platform === 'win32', timeout: 20000 }, async () => {
+  const run = extra => runProcess(process.execPath, ['-e', 'setTimeout(() => {}, 5000)'], { timeoutMs: 100, maxBytes: 1024, killGraceMs: 10, env: {}, ...extra })
+  await assert.rejects(run({}), error => error.interruption === 'timeout' && error.message === '媒体处理超时（上限 0.1 秒，配置项 process.timeoutSeconds）')
+  await assert.rejects(run({ timeoutSetting: 'asr.moss.timeoutSeconds' }), error => error.interruption === 'timeout' && error.message === '媒体处理超时（上限 0.1 秒，配置项 asr.moss.timeoutSeconds）')
+  await assert.rejects(run({ timeoutSetting: null }), error => error.interruption === 'timeout' && error.message === '媒体处理超时（上限 0.1 秒）')
+})
+
 for (const [interruption, label] of [['cancelled', '取消'], ['timeout', '超时'], ['output_limit', '输出超限']]) {
   test(`${label}后主进程先退出，也会终止忽略 TERM 的后代再返回`, { skip: process.platform === 'win32', timeout: 120000 }, async t => {
     const abort = new AbortController()

@@ -82,7 +82,7 @@ test('云端转写成功后保存失败，报错写明已花的钱和目的地',
   lens.registerAsr(createMimo(cloud(config, ok('云端转写')).client))
   const error = await lens.transcribe({ path: '/work/a.wav', engine: 'mimo' }, { cwd: '/work' }).then(() => null, e => e)
   assert.match(error.message, /缓存容量被活动任务占用/)
-  assert.match(error.message, /本次语音上传估算 0\.\d+ 元，目标：api\.xiaomimimo\.com/)
+  assert.match(error.message, /本次语音上传估算 0\.\d+ 元，发送到：api\.xiaomimimo\.com/)
 })
 
 test('缓存命中的分段不重复记账，也不重复报目的地', async () => {
