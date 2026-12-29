@@ -1,7 +1,7 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import { FRAME_SIGNATURE, differenceHash, deduplicateFrames, maximumBlindSpot, zoomTimes } from '../lib/frames.js'
-import { gridLayout, validateRegion } from '../lib/grids.js'
+import { gridLayout, renderGrid, validateRegion } from '../lib/grids.js'
 import { assertAttachAllowed } from '../lib/vision/index.js'
 
 test('dHash 记 9×8 灰度图里相邻像素的明暗关系', () => {
@@ -31,6 +31,79 @@ test('宫格固定最多 3×3，格号与时间一一对应', () => {
   assert.throws(() => gridLayout(Array(10).fill({time:0}),320,32), /9/)
   assert.equal(maximumBlindSpot([{time:0},{time:10},{time:60}],100),50)
   assert.equal(maximumBlindSpot([{time:0}],null),null)
+})
+
+test('宫格渲染直接向 sharp.composite 传递原始像素，不编码中间 PNG，并保留标签越界校验', async () => {
+  const frames = [
+    { base64: Buffer.from('f1').toString('base64'), width: 640, height: 360, time: 1.25 },
+    { base64: Buffer.from('f2').toString('base64'), width: 640, height: 360, time: 63.5 },
+  ]
+  const config = { gridCell: 320, labelHeight: 32, labelFontSize: 18, fontFamily: 'Arial', gridQuality: 85 }
+  function spySharp({ labelWidth = 140, labelHeight = 20 } = {}) {
+    const calls = { png: 0, raw: 0, texts: [], composites: null, jpeg: null, canvas: null }
+    let frameIndex = 0
+    const sharp = input => {
+      if (Buffer.isBuffer(input)) {
+        const channels = frameIndex++ === 0 ? 3 : 4
+        let size
+        const pipe = {
+          resize(w, h) { size = { width: w, height: h }; return pipe },
+          png() { calls.png++; return pipe },
+          raw() { calls.raw++; return pipe },
+          async toBuffer(opts) {
+            assert.equal(opts?.resolveWithObject, true)
+            return { data: Buffer.from([channels]), info: { width: size.width, height: size.height, channels } }
+          },
+        }
+        return pipe
+      }
+      if (input?.text) {
+        calls.texts.push(input.text)
+        const pipe = {
+          png() { calls.png++; return pipe },
+          raw() { calls.raw++; return pipe },
+          async toBuffer(opts) {
+            assert.equal(opts?.resolveWithObject, true)
+            return { data: Buffer.from([4, 255]), info: { width: labelWidth, height: labelHeight, channels: 4 } }
+          },
+        }
+        return pipe
+      }
+      calls.canvas = input?.create
+      const pipe = {
+        composite(layers) { calls.composites = layers; return pipe },
+        jpeg(opts) { calls.jpeg = opts; return pipe },
+        async toBuffer() { return Buffer.from('jpeg-out') },
+      }
+      return pipe
+    }
+    return { sharp, calls }
+  }
+
+  const ok = spySharp()
+  const out = await renderGrid(frames, config, ok.sharp)
+  assert.deepEqual(out, Buffer.from('jpeg-out'))
+  assert.equal(ok.calls.png, 0)
+  assert.equal(ok.calls.raw, 4)
+  assert.deepEqual(ok.calls.jpeg, { quality: 85 })
+  assert.deepEqual(ok.calls.canvas, { width: 960, height: (180 + 32) * 3, channels: 3, background: '#101214' })
+  assert.equal(ok.calls.texts.length, 2)
+  for (const text of ok.calls.texts) {
+    assert.equal(text.rgba, true)
+    assert.equal(text.font, 'Arial 18')
+    assert.equal(Object.hasOwn(text, 'fontfile'), false)
+  }
+  assert.deepEqual(ok.calls.composites.map(({ raw, left, top }) => ({ raw, left, top })), [
+    { raw: { width: 320, height: 180, channels: 3 }, left: 0, top: 0 },
+    { raw: { width: 140, height: 20, channels: 4 }, left: 8, top: 186 },
+    { raw: { width: 320, height: 180, channels: 4 }, left: 320, top: 0 },
+    { raw: { width: 140, height: 20, channels: 4 }, left: 328, top: 186 },
+  ])
+
+  const wide = spySharp({ labelWidth: 305, labelHeight: 20 })
+  await assert.rejects(renderGrid(frames, config, wide.sharp), /时间码超出标签区域/)
+  const tall = spySharp({ labelWidth: 140, labelHeight: 33 })
+  await assert.rejects(renderGrid(frames, config, tall.sharp), /时间码超出标签区域/)
 })
 
 test('相对裁剪坐标和放大窗口拒绝越界及非有限数值', () => {

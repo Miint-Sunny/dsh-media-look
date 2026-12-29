@@ -1,5 +1,21 @@
 # 更新说明 / Changelog
 
+## 0.4.4
+
+此版本加快关键帧宫格的生成，并完善卡片的键盘操作和读屏标注。配置和已保存的数据不变。
+
+- **关键帧宫格**：生成更快，图片内容不变。用 640×360 的画面生成 8 张宫格，由约 199 毫秒减至约 140 毫秒。
+- **键盘操作**：用键盘选中卡片中的文件名、图片缩略图和设置页的下拉菜单时，显示焦点边框。
+- **“复制”按钮**：复制完成后，以状态消息向读屏软件提示“已复制”。
+
+---
+
+This version generates keyframe grids faster and improves keyboard and screen reader support in cards. Settings and saved data are unchanged.
+
+- **Keyframe grids**: grids are generated faster and the images are identical. Eight grids of 640×360 frames take about 140 ms instead of about 199 ms.
+- **Keyboard**: file names and image thumbnails in cards, and the menus on the settings page, show a focus outline when you reach them with the keyboard.
+- **Copy button**: after copying, **Copied** is announced to screen readers as a status message.
+
 ## 0.4.3
 
 此版本修改界面文字，并更正几处与实际情况不符的说明。功能、配置和已保存的数据不变。

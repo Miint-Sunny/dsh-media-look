@@ -71,14 +71,18 @@ const byClass = (tree, type, className) => nodes(tree).filter(node => node.type 
 
 /** 执行 lib/client.js 的正式注册：React 是上面的最小实现，组件库是占位节点，fetch 由调用方给出。
  * @returns {{render:Function,element:Function,slots:Map<string,Function>,translate:(locale:'zh'|'en')=>{dictionary:object,t:Function}}} */
-async function loadClient({ fetch, inflight = () => 0, visibility, changedState } = {}) {
+async function loadClient({ fetch, inflight = () => 0, visibility, changedState, writeClipboard } = {}) {
   const { React, render } = createReact(inflight, changedState)
   const window = { localStorage: { getItem: () => null, setItem: () => {} } }
-  const document = Object.assign(visibility ?? {}, { head: { appendChild: () => {} }, createElement: () => ({ dataset: {}, remove: () => {} }) })
+  let css = ''
+  const document = Object.assign(visibility ?? {}, {
+    head: { appendChild: node => { if (typeof node?.textContent === 'string') css += node.textContent } },
+    createElement: () => ({ dataset: {}, textContent: '', remove: () => {} }),
+  })
   let loaded
   window.__ModuleLoader__ = { load: module => { loaded = module } }
   runInNewContext(await readFile(new URL('../../lib/client.js', import.meta.url), 'utf8'), { window, document, fetch, AbortController, Date, setTimeout, clearTimeout, setInterval, clearInterval })
-  const ui = new Proxy({}, { get: (_, name) => (typeof name === 'string' ? 'ui:' + name : undefined) })
+  const ui = new Proxy({}, { get: (_, name) => (name === 'writeClipboard' ? writeClipboard : typeof name === 'string' ? 'ui:' + name : undefined) })
   const plugin = loaded.factory(name => ({ react: React, '@deepseek-ai/dsh-client-ui-primitives': ui })[name])
   const slots = new Map()
   let dictionaries
@@ -98,7 +102,7 @@ async function loadClient({ fetch, inflight = () => 0, visibility, changedState 
     }
     return { dictionary, t }
   }
-  return { render, element: React.createElement, slots, translate }
+  return { render, element: React.createElement, slots, translate, css }
 }
 
 /** 打开配置页：页面是 lib/client.js 的正式注册，接口是 lib/routes.js 和临时数据目录里的 createSettings，只有运行状态 status 由测试直接给出；
@@ -823,4 +827,72 @@ for (const option of ['plain', 'offline', 'file']) test('保存时保留刚撤�
   const message = byClass(saved, 'div', 'dml-banner').map(textOf).join(' ')
   assert.ok(message.includes(page.dictionary['page.saved']))
   assert.equal(message.includes(page.dictionary['page.applied.mcp']), option !== 'plain')
+})
+
+test('下一步复制按钮的名称包含可见状态和命令，每次复制成功都更新 role=status', async t => {
+  t.mock.timers.enable({ apis: ['setTimeout'] })
+  const copiedCalls = []
+  for (const locale of ['zh', 'en']) {
+    const client = await loadClient({ writeClipboard: async text => { copiedCalls.push(text); return true } })
+    const { dictionary, t: tr } = client.translate(locale)
+    const call = 'look_zoom(target="report.pdf", at="p2")'
+    const look = { v: 1, head: { type: 'PDF', parts: ['report.pdf'] }, next: [call, 'look_zoom(target="report.pdf", at="p3")'] }
+    const element = client.element(client.slots.get('tool.call.toolview:look'), {
+      toolName: 'look', callId: 'copy-' + locale, phase: 'result',
+      block: { meta: { look }, content: [], args: { text: () => '' } },
+      useDisclosure: () => ({ expanded: true, toggle: () => {} }), t: tr, home: '/fixture',
+    })
+    let tree = await client.render(element)
+    const item = byClass(tree, 'li', 'dml-next')[0]
+    const code = byClass(item.children, 'span', 'dml-code')[0]
+    const button = nodes(item.children).find(node => node.type === 'ui:Button')
+    const status = nodes(item.children).find(node => node.props.role === 'status')
+    /** 按 aria-labelledby 引用的元素拼出按钮的名称。 */
+    const nameOf = row => {
+      const target = nodes(row.children).find(node => node.type === 'ui:Button')
+      return target.props['aria-labelledby'].split(' ').map(id => textOf(nodes(row.children).find(node => node.props.id === id))).join(' ')
+    }
+    const names = byClass(tree, 'li', 'dml-next').map(nameOf)
+    assert.equal(button.props['aria-label'], undefined, '不能用静态 aria-label 遮盖按钮的复制/已复制状态')
+    assert.ok(names[0].startsWith(dictionary['next.copy']) && names[0].includes(textOf(code)), names[0])
+    assert.equal(new Set(names).size, 2, '同一张卡片中的复制按钮名称不同')
+    assert.equal(textOf(button), dictionary['next.copy'])
+    assert.ok(status && status.props.className === 'dml-hidden', '应常驻视觉隐藏的 role=status 区域')
+    assert.equal(textOf(status), '')
+
+    await button.props.onClick()
+    tree = await client.render(element)
+    const after = byClass(tree, 'li', 'dml-next')[0]
+    assert.equal(textOf(nodes(after.children).find(node => node.type === 'ui:Button')), dictionary['next.copied'])
+    assert.equal(textOf(nodes(after.children).find(node => node.props.role === 'status')), dictionary['next.copied'])
+    assert.ok(nameOf(after).startsWith(dictionary['next.copied']), nameOf(after))
+
+    // 1.5 秒内再次复制：状态区域换成新的内容，读屏软件才会再次播报。
+    const messageKey = row => nodes(row.children).find(node => node.props.role === 'status').children.find(child => typeof child !== 'string')?.props.key
+    const first = messageKey(after)
+    await nodes(after.children).find(node => node.type === 'ui:Button').props.onClick()
+    tree = await client.render(element)
+    const again = byClass(tree, 'li', 'dml-next')[0]
+    assert.equal(textOf(nodes(again.children).find(node => node.props.role === 'status')), dictionary['next.copied'])
+    assert.notEqual(messageKey(again), first)
+
+    t.mock.timers.tick(1500)
+    tree = await client.render(element)
+    const reset = byClass(tree, 'li', 'dml-next')[0]
+    assert.equal(textOf(nodes(reset.children).find(node => node.type === 'ui:Button')), dictionary['next.copy'])
+    assert.equal(textOf(nodes(reset.children).find(node => node.props.role === 'status')), '')
+  }
+  assert.equal(copiedCalls.length, 4)
+})
+
+test('自定义交互控件仅在键盘聚焦（:focus-visible）时显示使用 DSH 主题变量的聚焦边框', async () => {
+  const { css } = await loadClient()
+  for (const selector of ['.dml-target:focus-visible', '.dml-thumb:focus-visible', '.dml-select:focus-visible']) {
+    const escaped = selector.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
+    const match = new RegExp(`(^|[,\\n}])${escaped}[^{]*\\{([^}]*)\\}`).exec(css)
+    assert.ok(match, `样式表缺少 ${selector} 规则`)
+    assert.match(match[2], /outline\s*:\s*var\(--dsw-focus-ring-width/, `${selector} 应使用 --dsw-focus-ring-width`)
+    assert.match(match[2], /var\(--dsw-focus-ring-color,\s*var\(--dsw-alias-state-business-primary\)\)/, `${selector} 应使用 DSH 聚焦色变量`)
+  }
+  assert.doesNotMatch(css, /\.(?:dml-target|dml-thumb|dml-select):focus(?!-visible)/, '不能使用 :focus 影响鼠标点击的外观')
 })
